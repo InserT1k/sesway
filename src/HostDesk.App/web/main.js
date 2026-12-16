@@ -1,3 +1,4 @@
+import { tools, logViewer } from './tools.js';
 import { keyManager } from './keys.js';
 import { exchange } from './exchange.js';
 import { $, el, t, call, icon, button, input, modal, confirmAction, notify, state, settings, update, post, init, date } from './ui.js';
@@ -288,12 +289,7 @@ function render() {
   const nav = $('nav');
   nav.replaceChildren(button('profiles',() => filter.focus(),'Server','icon'));
   nav.append(button('keys',keyManager,'KeyRound','icon'));
-  for (const [key,symbol] of [['tools','Wrench'],['log','ScrollText']]) {
-    const disabled = button(key,null,symbol,'icon');
-    disabled.disabled = true;
-    disabled.title += ' · ' + t('later');
-    nav.append(disabled);
-  }
+  nav.append(button('tools',tools,'Wrench','icon'),button('log',logViewer,'ScrollText','icon'));
   nav.append(button('settings',preferences,'Settings','icon','Ctrl+,'));
   $('#heading').replaceChildren(el('h3','grow',t('profiles')),button('exchange',exchange,'ArrowLeftRight','icon'),button('new',() => edit(),'Plus','icon','Ctrl+T'));
   filter.placeholder = t('filter');

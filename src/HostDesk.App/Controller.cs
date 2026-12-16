@@ -5,6 +5,8 @@ using System.Net.Sockets;
 using System.Text.Json;
 
 using HostDesk.Core;
+using HostDesk.Diagnostics;
+using HostDesk.Tools;
 
 using Renci.SshNet;
 using Renci.SshNet.Common;
@@ -38,10 +40,22 @@ internal sealed class Controller(Store store, string local, Action<object> send,
     private readonly ConcurrentDictionary<string, Tab> tabs = new();
     private readonly ConcurrentDictionary<Guid, TaskCompletionSource<string>> requests = new();
     private readonly List<Task> jobs = [];
-    public bool Active => !tabs.IsEmpty;
+    private readonly Journal journal = new(local);
+    private CancellationTokenSource? operation;
+    public bool Active => !tabs.IsEmpty || operation != null;
+
+    private Task Log(string name, string outcome, Guid? profile = null) => Task.Run(() =>
+    {
+        try { journal.Write(name,outcome,profile); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            send(new { kind = "logError" });
+        }
+    });
 
     public async Task Stop()
     {
+        operation?.Cancel();
         foreach (var tab in tabs.Values) tab.Lifetime.Cancel();
         foreach (var pending in requests.Values) pending.TrySetCanceled();
         await Task.WhenAny(Task.WhenAll(jobs), Task.Delay(5000));
@@ -100,6 +114,8 @@ internal sealed class Controller(Store store, string local, Action<object> send,
         var seq = message.GetProperty("seq").GetInt64();
         string Get(string name) => message.GetProperty(name).GetString()!;
         Profile ProfileValue() => message.GetProperty("profile").Deserialize<Profile>(Store.Json)!;
+        bool audit = op is "connect" or "upload" or "download" or "save" or "remove" or "settings" or "import"
+            or "export" or "importKey" or "generateKey" or "removeKey" or "rdp" or "forget" or "bundle";
         try
         {
             object? data = null;
@@ -113,6 +129,49 @@ internal sealed class Controller(Store store, string local, Action<object> send,
                     break;
                 case "copy": desktop.Copy(Get("text")); break;
                 case "load": data = store.Current; break;
+                case "stopOperation": operation?.Cancel(); break;
+                case "check":
+                case "bundle":
+                    if (operation != null) throw new InvalidOperationException();
+                    operation = new CancellationTokenSource();
+                    try
+                    {
+                        var token = operation.Token;
+                        if (op == "check")
+                        {
+                            var method = Get("method");
+                            var path = method == "shaFile" ? desktop.OpenFile() : null;
+                            var result = await Task.Run(() => Checks.Run(method,Get("host"),message.GetProperty("port").GetInt32(),
+                                Get("text"),Get("expected"),path,token),token);
+                            data = result;
+                            await Log(method,result.Status);
+                        }
+                        else
+                        {
+                            var zip = desktop.SaveFile("HostDesk.zip");
+                            var files = message.GetProperty("files").Deserialize<Dictionary<string,string>>(Store.Json)!;
+                            await Task.Run(() => Bundle.Save(zip,files,token),token);
+                        }
+                    }
+                    finally { operation.Dispose(); operation = null; }
+                    break;
+                case "events":
+                    data = await Task.Run(journal.Recent);
+                    break;
+                case "attachment":
+                    var attachment = desktop.OpenFile();
+                    data = await Task.Run(() => ProfileExchange.Read(attachment));
+                    break;
+                case "system":
+                    data = $"{Environment.OSVersion} · .NET {Environment.Version} · HostDesk 0.1.0 · {store.Current.Language}";
+                    break;
+                case "clean":
+                    data = await Task.Run(() => Bundle.Clean(Get("text"), message.GetProperty("hide").GetBoolean()));
+                    break;
+                case "saveText":
+                    var target = desktop.SaveFile("HostDesk.txt");
+                    await File.WriteAllTextAsync(target,Get("text"));
+                    break;
                 case "keys":
                     data = await Task.Run(() => desktop.Vault?.List() ?? []);
                     break;
@@ -227,9 +286,14 @@ internal sealed class Controller(Store store, string local, Action<object> send,
                     break;
                 default: throw new InvalidDataException();
             }
+            if (audit) await Log(op == "connect" ? "disconnect" : op,"success");
             send(new { seq, data });
         }
-        catch (Exception e) { send(new { seq, error = Error(e) }); }
+        catch (Exception e)
+        {
+            if (audit) await Log(op,Error(e));
+            send(new { seq, error = Error(e) });
+        }
     }
 
     private async Task Run(string id, Tab tab, Profile profile, JsonElement message)
@@ -249,6 +313,7 @@ internal sealed class Controller(Store store, string local, Action<object> send,
                     ? desktop.StartShell(profile, message.GetProperty("cols").GetUInt32(), message.GetProperty("rows").GetUInt32())
                     : await Connect(id, profile, file, message, token);
                 if (profile.Id != Guid.Empty) store.Update(w => w.Remember(profile.Id));
+                await Log("connect","success",profile.Id);
                 send(new { id, kind = "connected", data = new { tab.Connection.Algorithms, files = tab.Connection.Files != null } });
                 await tab.Connection.Read(bytes => Ask(id, "output", bytes, token), token);
             }, token);
@@ -287,6 +352,7 @@ internal sealed class Controller(Store store, string local, Action<object> send,
 
         bool Verify(HostKey presented) => store.Verify(profile.Endpoint, presented, old =>
         {
+            Log(old == null ? "trust" : "changed","verify",profile.Id).GetAwaiter().GetResult();
             var result = Ask(id, "trust", new { profile.Endpoint, presented, old }, token).GetAwaiter().GetResult();
             return result switch
             {

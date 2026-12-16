@@ -10,6 +10,8 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../HostDesk.Ssh/HostDesk.Ssh.csproj" />
+    <ProjectReference Include="../HostDesk.Tools/HostDesk.Tools.csproj" />
+    <ProjectReference Include="../HostDesk.Diagnostics/HostDesk.Diagnostics.csproj" />
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4402.50" />
     <Content Include="web/**/*" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../../THIRD-PARTY-NOTICES.md" Link="THIRD-PARTY-NOTICES.md" CopyToOutputDirectory="PreserveNewest" />

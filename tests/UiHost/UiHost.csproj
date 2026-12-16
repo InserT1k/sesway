@@ -4,6 +4,8 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/HostDesk.Ssh/HostDesk.Ssh.csproj" />
+    <ProjectReference Include="../../src/HostDesk.Tools/HostDesk.Tools.csproj" />
+    <ProjectReference Include="../../src/HostDesk.Diagnostics/HostDesk.Diagnostics.csproj" />
     <Compile Include="../../src/HostDesk.App/Controller.cs" />
   </ItemGroup>
 </Project>

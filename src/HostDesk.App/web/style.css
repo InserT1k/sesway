@@ -142,3 +142,8 @@ pre { white-space:pre-wrap; overflow-wrap:anywhere; margin:0; padding:8px; backg
   header input { max-width:none; }
   dialog { padding:12px; }
 }
+textarea {
+  width:100%; min-height:68px; resize:vertical; padding:8px; background:var(--field);
+  color:var(--text-primary); border:1px solid var(--border-strong); border-radius:3px;
+}
+textarea::placeholder { color:var(--hint); }
