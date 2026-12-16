@@ -45,6 +45,35 @@ internal sealed class Desktop(Window window) : IDesktop
         if (process.ExitCode != 0) throw new IOException();
     }
 
+    public async Task NativeAction(string action, string? file)
+    {
+        if (action == "elevate")
+        {
+            var classic = Path.Combine(Environment.SystemDirectory,"WindowsPowerShell","v1.0","powershell.exe");
+            using var shell = Process.Start(new ProcessStartInfo(classic)
+            {
+                UseShellExecute = true, Verb = "runas", Arguments = "-NoProfile",
+                WorkingDirectory = Environment.SystemDirectory
+            });
+            return;
+        }
+        if (file == null || !File.Exists(file)) throw new InvalidDataException();
+        var binary = action == "addAgent" ? "ssh-add.exe" : "ssh-keygen.exe";
+        var start = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory,"OpenSSH",binary))
+        {
+            UseShellExecute = true
+        };
+        if (action == "changePhrase")
+        {
+            start.ArgumentList.Add("-p");
+            start.ArgumentList.Add("-f");
+        }
+        start.ArgumentList.Add(file);
+        using var process = Process.Start(start) ?? throw new IOException();
+        await process.WaitForExitAsync();
+        if (process.ExitCode != 0) throw new IOException();
+    }
+
     public void LaunchRdp(string content)
     {
         var client = Path.Combine(Environment.SystemDirectory, "mstsc.exe");

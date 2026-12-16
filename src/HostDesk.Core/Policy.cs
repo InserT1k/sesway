@@ -15,7 +15,7 @@ public sealed record Policy(bool DisableProfiles = false, bool DisableRdp = fals
         if (DisableProfiles && operation is "save" or "import" or "remove" ||
             DisableRdp && operation == "rdp" ||
             DisableTools && operation == "check" ||
-            DisablePowerShell && operation == "connect" && profile?.PowerShell != null)
+            DisablePowerShell && (operation == "elevate" || operation == "connect" && profile?.PowerShell != null))
             throw new UnauthorizedAccessException("managed");
     }
 }

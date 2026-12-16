@@ -7,6 +7,22 @@ namespace HostDesk.Tests;
 public class ExchangeTests
 {
     [Fact]
+    public void LocalIncludesAreOrderedAndCyclesFailClosed()
+    {
+        var dir = Directory.CreateTempSubdirectory();
+        try
+        {
+            var config = Path.Combine(dir.FullName,"config");
+            File.WriteAllText(config,"Include *.conf\nHost *\n  User test");
+            File.WriteAllText(Path.Combine(dir.FullName,"a.conf"),"Host first.example.test");
+            Assert.Equal("test",OpenSshConfig.Parse(OpenSshFiles.Expand(config),"local").Profiles.Single().User);
+            File.WriteAllText(config,"Include config");
+            Assert.Throws<InvalidDataException>(() => OpenSshFiles.Expand(config));
+        }
+        finally { dir.Delete(true); }
+    }
+
+    [Fact]
     public void WildcardsUseFirstMatchingValueAndDoNotCreateProfiles()
     {
         var preview = OpenSshConfig.Parse("""

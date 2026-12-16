@@ -23,6 +23,7 @@ internal interface IDesktop
     void Copy(string text);
     KeyVault? Vault => null;
     Task Generate(string path, string algorithm, string comment) => throw new NotSupportedException();
+    Task NativeAction(string action, string? file) => throw new NotSupportedException();
     void LaunchRdp(string content);
     ITerminal StartShell(Profile profile, uint cols, uint rows);
 }
@@ -117,7 +118,7 @@ internal sealed class Controller(Store store, string local, Action<object> send,
         string Get(string name) => message.GetProperty(name).GetString()!;
         Profile ProfileValue() => message.GetProperty("profile").Deserialize<Profile>(Store.Json)!;
         bool audit = op is "connect" or "upload" or "download" or "save" or "remove" or "settings" or "import"
-            or "export" or "importKey" or "generateKey" or "removeKey" or "rdp" or "forget" or "bundle";
+            or "renameKey" or "addAgent" or "changePhrase" or "elevate" or "export" or "importKey" or "generateKey" or "removeKey" or "rdp" or "forget" or "bundle";
         try
         {
             object? data = null;
@@ -179,6 +180,13 @@ internal sealed class Controller(Store store, string local, Action<object> send,
                 case "keys":
                     data = await Task.Run(() => desktop.Vault?.List() ?? []);
                     break;
+                case "renameKey":
+                    await Task.Run(() => desktop.Vault!.Rename(message.GetProperty("keyId").GetGuid(),Get("name")));
+                    break;
+                case "elevate":
+                case "addAgent":
+                    await desktop.NativeAction(op,op == "elevate" ? null : desktop.OpenFile());
+                    break;
                 case "removeKey":
                     var keyId = message.GetProperty("keyId").GetGuid();
                     if (store.Current.Profiles.Any(p => p.KeyId == keyId)) throw new InvalidOperationException();
@@ -192,13 +200,30 @@ internal sealed class Controller(Store store, string local, Action<object> send,
                         File.WriteAllText(destination, publicKey.Public + "\n");
                     });
                     break;
+                case "changePhrase":
                 case "importKey":
                 case "generateKey":
-                    var keyPath = op == "importKey" ? desktop.OpenFile() : desktop.SaveFile("id_hostdesk");
+                    var keyPath = op == "generateKey" ? desktop.SaveFile("id_hostdesk") : desktop.OpenFile();
+                    Guid? replace = null;
+                    if (op == "changePhrase")
+                    {
+                        replace = message.GetProperty("keyId").GetGuid();
+                        var currentPhrase = await Ask(id,"passphrase",Path.GetFileName(keyPath),CancellationToken.None);
+                        if (currentPhrase.Length == 0) throw new OperationCanceledException();
+                        await Task.Run(() =>
+                        {
+                            if (new FileInfo(keyPath).Length > 1048576) throw new InvalidDataException();
+                            using var original = new PrivateKeyFile(keyPath,currentPhrase[1..]);
+                            var expected = desktop.Vault!.List().Single(k => k.Id == replace);
+                            if (KeyVault.Describe(original,expected.Name).Fingerprint != expected.Fingerprint)
+                                throw new InvalidDataException();
+                        });
+                        await desktop.NativeAction(op,keyPath);
+                    }
                     if (op == "generateKey") await desktop.Generate(keyPath,Get("algorithm"),Get("name"));
                     var reply = await Ask(id,"passphrase",Path.GetFileName(keyPath), CancellationToken.None);
                     if (reply.Length == 0) throw new OperationCanceledException();
-                    await Task.Run(() => desktop.Vault!.Import(keyPath, Get("name"),reply[1..]));
+                    await Task.Run(() => desktop.Vault!.Import(keyPath, Get("name"),reply[1..],replace));
                     break;
                 case "rdp":
                     var profile = ProfileValue();
@@ -214,10 +239,9 @@ internal sealed class Controller(Store store, string local, Action<object> send,
                     var file = desktop.OpenFile();
                     data = await Task.Run(() =>
                     {
-                        var content = ProfileExchange.Read(file);
                         return Get("format") == "ssh"
-                            ? OpenSshConfig.Parse(content, Environment.UserName)
-                            : new SshPreview(ProfileExchange.Parse(content).Profiles, []);
+                            ? OpenSshConfig.Parse(OpenSshFiles.Expand(file), Environment.UserName)
+                            : new SshPreview(ProfileExchange.Parse(ProfileExchange.Read(file)).Profiles, []);
                     });
                     break;
                 case "import":
@@ -244,6 +268,14 @@ internal sealed class Controller(Store store, string local, Action<object> send,
                     break;
                 case "remove":
                     data = await Task.Run(() => store.Update(w => w.Remove(message.GetProperty("profileId").GetGuid())));
+                    break;
+                case "knownImport":
+                    var knownPath = desktop.OpenFile();
+                    data = await Task.Run(() =>
+                    {
+                        var hosts = ProfileExchange.Read(knownPath);
+                        return store.Update(w => w with { Hosts = OpenSshFiles.KnownHosts(hosts,w.Hosts) });
+                    });
                     break;
                 case "forget":
                     data = await Task.Run(() => store.Update(w =>

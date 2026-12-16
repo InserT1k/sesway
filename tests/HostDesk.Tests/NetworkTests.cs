@@ -34,16 +34,18 @@ public sealed class NetworkTests
         using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         using var key = RSA.Create(2048);
         var request = new CertificateRequest("CN=fixture.example.test",key,HashAlgorithmName.SHA256,RSASignaturePadding.Pkcs1);
-        using var cert = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-5),DateTimeOffset.UtcNow.AddDays(1));
+        using var generated = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-5),DateTimeOffset.UtcNow.AddDays(1));
         using var listener = new TcpListener(IPAddress.Loopback,0);
         listener.Start();
         var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        // Schannel needs an imported key container for server credentials.
+        using var cert = X509CertificateLoader.LoadPkcs12(generated.Export(X509ContentType.Pfx),(string?)null);
         var check = Checks.Run("tls","127.0.0.1",port,"","",null,limit.Token);
         using var client = await listener.AcceptTcpClientAsync(limit.Token);
         await using var tls = new SslStream(client.GetStream());
         try
         {
-            await tls.AuthenticateAsServerAsync(new SslServerAuthenticationOptions { ServerCertificate = cert },limit.Token);
+            await tls.AuthenticateAsServerAsync(new SslServerAuthenticationOptions { ServerCertificate = cert, EnabledSslProtocols = SslProtocols.Tls12 },limit.Token);
         }
         catch (Exception e) when (e is AuthenticationException or IOException)
         {

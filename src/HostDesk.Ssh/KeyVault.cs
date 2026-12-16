@@ -7,7 +7,7 @@ using Renci.SshNet;
 
 namespace HostDesk.Ssh;
 
-public sealed record KeyInfo(Guid Id, string Name, string Public, string Fingerprint, int Bits, DateTimeOffset Created);
+public sealed record KeyInfo(Guid Id, string Name, string Public, string Fingerprint, int Bits, DateTimeOffset Created, bool? Encrypted = null, string Comment = "");
 
 public sealed class KeyVault(string folder, Func<byte[],byte[]> protect, Func<byte[],byte[]> unprotect)
 {
@@ -36,27 +36,48 @@ public sealed class KeyVault(string folder, Func<byte[],byte[]> protect, Func<by
         if (type is not ("ssh-ed25519" or "ssh-rsa" or "ecdsa-sha2-nistp256" or "ecdsa-sha2-nistp384" or "ecdsa-sha2-nistp521"))
             throw new InvalidDataException();
         var fingerprint = "SHA256:" + Convert.ToBase64String(SHA256.HashData(blob)).TrimEnd('=');
-        return new(Guid.NewGuid(),name,$"{type} {Convert.ToBase64String(blob)}",fingerprint,file.Key.KeyLength,DateTimeOffset.UtcNow);
+        return new(Guid.NewGuid(),name,$"{type} {Convert.ToBase64String(blob)}",fingerprint,file.Key.KeyLength,DateTimeOffset.UtcNow,Comment:file.Key.Comment ?? "");
     }
 
-    public void Import(string path, string name, string passphrase)
+    private void Write(StoredKey key, bool replace)
+    {
+        var target = PathFor(key.Info.Id);
+        var temp = target + "." + Guid.NewGuid();
+        try
+        {
+            File.WriteAllBytes(temp,JsonSerializer.SerializeToUtf8Bytes(key,Store.Json));
+            File.Move(temp,target,replace);
+        }
+        finally { File.Delete(temp); }
+    }
+
+    public void Rename(Guid id,string name)
+    {
+        if (string.IsNullOrWhiteSpace(name) || name.Length > 120 || name.Any(char.IsControl))
+            throw new InvalidDataException();
+        var current = Read(PathFor(id));
+        if (current.Info.Id != id) throw new InvalidDataException();
+        Write(current with { Info = current.Info with { Name = name } },true);
+    }
+
+    public void Import(string path, string name, string passphrase, Guid? replace = null)
     {
         using var source = File.OpenRead(path);
-        if (source.Length > 1024*1024 || List().Length >= 500) throw new InvalidDataException();
+        if (source.Length > 1024*1024 || List().Length >= 500 && replace == null) throw new InvalidDataException();
         var bytes = new byte[source.Length];
         try
         {
             source.ReadExactly(bytes);
             using var stream = new MemoryStream(bytes);
             using var key = new PrivateKeyFile(stream, passphrase);
-            var info = Describe(key,name);
-            var target = PathFor(info.Id);
-            try
+            var info = Describe(key,name) with { Encrypted = passphrase.Length > 0 };
+            if (replace.HasValue)
             {
-                File.WriteAllBytes(target + ".new",JsonSerializer.SerializeToUtf8Bytes(new StoredKey(info,protect(bytes)),Store.Json));
-                File.Move(target + ".new",target);
+                var previous = Read(PathFor(replace.Value)).Info;
+                if (previous.Fingerprint != info.Fingerprint || previous.Id != replace) throw new InvalidDataException();
+                info = info with { Id = previous.Id, Created = previous.Created };
             }
-            finally { File.Delete(target + ".new"); }
+            Write(new StoredKey(info,protect(bytes)),replace.HasValue);
         }
         finally { CryptographicOperations.ZeroMemory(bytes); }
     }

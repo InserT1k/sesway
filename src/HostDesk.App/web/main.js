@@ -267,7 +267,13 @@ async function preferences() {
   dark.onchange = () => settings({ darkTerminal:dark.checked });
   await modal('settings',[el('label','',t('language'),language),
     button('theme',toggleTheme,'SunMoon'),button('bindings',editBindings,'Keyboard'),el('label','row',dark,t('darkTerminal')),
-    el('h3','',t('known')),hosts,el('h3','',t('about')),el('p','','HostDesk ' + build.version + ' · ' + t(build.signature))],[['close','']],language);
+    el('h3','',t('known')),button('knownImport',async () => {
+      if (!await confirmAction('knownImport',t('importWarning'),'import')) return;
+      const before = Object.keys(state.hosts).length;
+      await update('knownImport');
+      known();
+      hosts.prepend(el('p','accent',t('imported')+' · '+(Object.keys(state.hosts).length-before)));
+    },'Import'),hosts,el('h3','',t('about')),el('p','','HostDesk ' + build.version + ' · ' + t(build.signature))],[['close','']],language);
 
 }
 
@@ -355,6 +361,7 @@ function commands() {
     settings:preferences,keys:keyManager,log:logViewer,bindings:editBindings
   };
   if (!policy.disableTools) actions.tools = tools;
+  if (!policy.disablePowerShell) actions.elevate = () => call('elevate');
   if (!policy.disableProfiles) Object.assign(actions,{ new:() => edit(),exchange });
   if (active) Object.assign(actions,{
     closeTab:() => closeTab(active),nextTab:() => cycle(false),previousTab:() => cycle(true),

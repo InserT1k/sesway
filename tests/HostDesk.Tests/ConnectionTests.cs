@@ -74,6 +74,8 @@ public class ConnectionTests
             var publicInfo = KeyVault.Describe(key,"lab");
             Assert.StartsWith("ssh-ed25519 ",publicInfo.Public);
             Assert.DoesNotContain("PRIVATE",publicInfo.Public);
+            var imported = OpenSshFiles.KnownHosts("[example.test]:2222 " + publicInfo.Public, []);
+            Assert.Equal(publicInfo.Fingerprint,imported["example.test:2222"].Sha256);
             AuthenticationMethod Auth() => keyLogin ? new PrivateKeyAuthenticationMethod(profile.User, key)
                 : new PasswordAuthenticationMethod(profile.User, server.GetProperty("password").GetString()!);
             if (keyLogin) await CheckAgent(profile,server.GetProperty("key").GetString()!,local.FullName,token);
