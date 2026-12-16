@@ -1,0 +1,136 @@
+using System.IO;
+using System.Text.Json;
+using System.Windows;
+using System.Windows.Media;
+using System.Windows.Shell;
+using HostDesk.Core;
+using Microsoft.Web.WebView2.Core;
+using Microsoft.Web.WebView2.Wpf;
+using Color = System.Drawing.Color;
+
+namespace HostDesk.App;
+
+public partial class App : Application
+{
+    private const string Address = "https://hostdesk.invalid/index.html";
+    private static readonly string Local = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "HostDesk");
+    private readonly Store store = new(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "HostDesk"));
+    private readonly string assets = Path.Combine(AppContext.BaseDirectory, "web");
+    private FileStream? instance;
+    private Dictionary<string,string> messages = [];
+    private WebView2 view = null!;
+    private Controller controller = null!;
+    private bool exiting;
+
+    protected override async void OnStartup(StartupEventArgs e)
+    {
+        base.OnStartup(e);
+        try
+        {
+            messages = await Read<Dictionary<string,string>>("uk.json");
+            Directory.CreateDirectory(Local);
+            try { instance = File.Open(Path.Combine(Local, "instance"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None); }
+            catch (IOException) { Stop("running"); return; }
+            await Task.Run(() => store.Load(() => Dispatcher.Invoke(() =>
+                MessageBox.Show(messages["recover"], "HostDesk", MessageBoxButton.YesNo,
+                    MessageBoxImage.Warning, MessageBoxResult.No) == MessageBoxResult.Yes)));
+            messages = await Read<Dictionary<string,string>>(store.Current.Language + ".json");
+            CoreWebView2Environment.GetAvailableBrowserVersionString();
+            var colors = await Read<JsonElement>("tokens.json");
+            var background = colors.GetProperty(store.Current.Theme).GetProperty("surface.1").GetString()!;
+            var color = Color.FromArgb(Convert.ToInt32(background[1..], 16) | unchecked((int)0xff000000));
+            view = new WebView2 { DefaultBackgroundColor = color, AllowExternalDrop = false };
+            MainWindow = new Window
+            {
+                Title = "HostDesk", Width = 1280, Height = 800, MinWidth = 390, MinHeight = 480,
+                WindowStartupLocation = WindowStartupLocation.CenterScreen, Content = view,
+                Background = new SolidColorBrush(System.Windows.Media.Color.FromRgb(color.R, color.G, color.B))
+            };
+            WindowChrome.SetWindowChrome(MainWindow, new WindowChrome
+            {
+                CaptionHeight = 0, GlassFrameThickness = new Thickness(0), CornerRadius = new CornerRadius(0),
+                ResizeBorderThickness = new Thickness(5), UseAeroCaptionButtons = false
+            });
+            MainWindow.Closed += (_, _) => Shutdown();
+            MainWindow.Show();
+            var environment = await CoreWebView2Environment.CreateAsync(null, Path.Combine(Local, "WebView2"));
+            await view.EnsureCoreWebView2Async(environment);
+            var web = view.CoreWebView2;
+            var settings = web.Settings;
+            settings.AreDevToolsEnabled = settings.AreDefaultContextMenusEnabled = false;
+            settings.IsGeneralAutofillEnabled = settings.IsPasswordAutosaveEnabled = false;
+            settings.AreHostObjectsAllowed = settings.AreBrowserAcceleratorKeysEnabled = false;
+            settings.IsZoomControlEnabled = settings.IsStatusBarEnabled = settings.IsBuiltInErrorPageEnabled = false;
+            settings.IsNonClientRegionSupportEnabled = true;
+            web.SetVirtualHostNameToFolderMapping("hostdesk.invalid", assets, CoreWebView2HostResourceAccessKind.Deny);
+            bool loaded = false;
+            web.NavigationStarting += (_, args) =>
+            {
+                args.Cancel = args.Uri != Address || loaded;
+                loaded = true;
+            };
+            web.FrameNavigationStarting += (_, args) => args.Cancel = true;
+            web.NewWindowRequested += (_, args) => args.Handled = true;
+            web.PermissionRequested += (_, args) => args.State = CoreWebView2PermissionState.Deny;
+            web.DownloadStarting += (_, args) => args.Cancel = true;
+            web.AddWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.All, CoreWebView2WebResourceRequestSourceKinds.All);
+            web.WebResourceRequested += (_, args) =>
+            {
+                if (!args.Request.Uri.StartsWith("https://hostdesk.invalid/", StringComparison.Ordinal))
+                    args.Response = environment.CreateWebResourceResponse(null, 403, "Blocked", "");
+            };
+            controller = new Controller(store, Local, message =>
+            {
+                var json = JsonSerializer.Serialize(message, Store.Json);
+                Dispatcher.InvokeAsync(() => { if (!exiting) web.PostWebMessageAsJson(json); });
+            }, new Desktop(MainWindow));
+            web.WebMessageReceived += (_, args) =>
+            {
+                if (args.Source != Address || exiting) return;
+                var raw = args.WebMessageAsJson;
+                if (raw.Length > 2_000_000) return;
+                var message = JsonSerializer.Deserialize<JsonElement>(raw, Store.Json);
+                switch (message.GetProperty("op").GetString())
+                {
+                    case "minimize": MainWindow.WindowState = WindowState.Minimized; break;
+                    case "maximize":
+                        MainWindow.WindowState = MainWindow.WindowState == WindowState.Normal
+                            ? WindowState.Maximized : WindowState.Normal;
+                        break;
+                    case "quit": MainWindow.Close(); break;
+                    default: controller.Receive(message); break;
+                }
+            };
+            MainWindow.Closing += async (_, args) =>
+            {
+                if (exiting) return;
+                args.Cancel = true;
+                if (controller.Active && MessageBox.Show(MainWindow, messages["closeAll"], "HostDesk",
+                    MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes) return;
+                exiting = true;
+                await controller.Stop();
+                view.Dispose();
+                Shutdown();
+            };
+            web.Navigate(Address);
+        }
+        catch (WebView2RuntimeNotFoundException) { Stop("runtime"); }
+        catch (OperationCanceledException) { Shutdown(); }
+        catch (Exception) { Stop("startup"); }
+    }
+
+    private async Task<T> Read<T>(string name) =>
+        JsonSerializer.Deserialize<T>(await File.ReadAllTextAsync(Path.Combine(assets, name)))!;
+
+    private void Stop(string code)
+    {
+        MessageBox.Show(messages.GetValueOrDefault(code, "HostDesk"), "HostDesk", MessageBoxButton.OK, MessageBoxImage.Error);
+        Shutdown(1);
+    }
+
+    protected override void OnExit(ExitEventArgs e)
+    {
+        instance?.Dispose();
+        base.OnExit(e);
+    }
+}

@@ -1,0 +1,146 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace HostDesk.Core;
+
+public sealed record Profile(string Name, string Host, string User, int Port = 22,
+    string Auth = "password", string Group = "", string Tags = "", string Environment = "",
+    string Note = "", string Directory = ".", int KeepAlive = 30, int Timeout = 20,
+    int Scrollback = 10000, bool Favorite = false, Guid Id = default)
+{
+    [JsonIgnore]
+    public string Endpoint => $"{Host.ToLowerInvariant()}:{Port}";
+
+    public void Validate()
+    {
+        if (string.IsNullOrWhiteSpace(Name) || string.IsNullOrWhiteSpace(User)
+            || string.IsNullOrWhiteSpace(Host) || Uri.CheckHostName(Host) == UriHostNameType.Unknown
+            || Port is < 1 or > 65535 || Timeout is < 1 or > 300 || KeepAlive is < 0 or > 3600
+            || Scrollback is < 100 or > 100000 || Auth is not ("password" or "key" or "interactive")
+            || new[] { Name, Host, User, Group, Tags, Environment, Directory, Note }
+                .Any(s => s is null || s.Length > 1024 || s.Any(char.IsControl)))
+            throw new InvalidDataException();
+    }
+}
+
+public sealed record HostKey(string Algorithm, string Sha256, string Md5, DateTimeOffset Saved);
+public enum Trust { Cancel, Once, Save, Replace }
+public sealed record Workspace
+{
+    public int Version { get; init; } = 1;
+    public Profile[] Profiles { get; init; } = [];
+    public Dictionary<string, HostKey> Hosts { get; init; } = [];
+    public Guid[] Recent { get; init; } = [];
+    public string Theme { get; init; } = "dark";
+    public string Language { get; init; } = "uk";
+    public bool DarkTerminal { get; init; }
+    public int Sidebar { get; init; } = 264;
+    public int Files { get; init; } = 344;
+
+    public Workspace Upsert(Profile profile)
+    {
+        profile.Validate();
+        if (profile.Id == Guid.Empty) profile = profile with { Id = Guid.NewGuid() };
+        var others = Profiles.Where(p => p.Id != profile.Id);
+        if (others.Any(p => p.Name.Equals(profile.Name, StringComparison.OrdinalIgnoreCase)))
+            throw new InvalidOperationException("duplicate");
+        return this with { Profiles = [.. others, profile] };
+    }
+
+    public Workspace Remove(Guid id) => this with
+    {
+        Profiles = Profiles.Where(p => p.Id != id).ToArray(),
+        Recent = Recent.Except([id]).ToArray()
+    };
+
+    public Workspace Remember(Guid id) => Profiles.Any(p => p.Id == id)
+        ? this with { Recent = Recent.Prepend(id).Distinct().Take(8).ToArray() } : this;
+
+    public void Validate()
+    {
+        if (Version != 1) throw new NotSupportedException();
+        if (Profiles is null || Profiles.Length > 10000 || Hosts is null || Recent is null
+            || Hosts.Any(h => h.Value is null || string.IsNullOrEmpty(h.Value.Sha256))
+            || Language is not ("uk" or "en") || Theme is not ("dark" or "light")
+            || Sidebar is < 200 or > 420 || Files is < 240 or > 800)
+            throw new InvalidDataException();
+        foreach (var profile in Profiles)
+        {
+            if (profile is null || profile.Id == Guid.Empty) throw new InvalidDataException();
+            profile.Validate();
+        }
+        if (Profiles.DistinctBy(p => p.Id).Count() != Profiles.Length)
+            throw new InvalidDataException();
+    }
+}
+
+public sealed class Store(string directory)
+{
+    public static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { MaxDepth = 12 };
+    private readonly string path = Path.Combine(directory, "workspace.json");
+    private const int Limit = 8 * 1024 * 1024;
+    private readonly object gate = new();
+    public Workspace Current { get; private set; } = new();
+
+    private static Workspace Read(string file)
+    {
+        using var stream = File.OpenRead(file);
+        if (stream.Length > Limit) throw new InvalidDataException();
+        var value = JsonSerializer.Deserialize<Workspace>(stream, Json) ?? throw new InvalidDataException();
+        value.Validate();
+        return value;
+    }
+
+    public void Load(Func<bool> recover)
+    {
+        Directory.CreateDirectory(directory);
+        if (!File.Exists(path) && !File.Exists(path + ".bak")) return;
+        try { Current = Read(path); }
+        catch (Exception e) when (e is JsonException or InvalidDataException or FileNotFoundException)
+        {
+            if (!recover()) throw new OperationCanceledException();
+            var restored = File.Exists(path + ".bak") ? Read(path + ".bak") : new Workspace();
+            if (File.Exists(path)) File.Move(path, path + ".bad-" + Guid.NewGuid());
+            Update(_ => restored);
+        }
+    }
+
+    public Workspace Update(Func<Workspace, Workspace> edit)
+    {
+        lock (gate)
+        {
+            var next = edit(Current);
+            next.Validate();
+            var temp = path + "." + Guid.NewGuid();
+            try
+            {
+                using (var stream = new FileStream(temp, FileMode.CreateNew, FileAccess.Write))
+                {
+                    JsonSerializer.Serialize(stream, next, Json);
+                    if (stream.Length > Limit) throw new InvalidDataException();
+                    stream.Flush(true);
+                }
+                if (File.Exists(path)) File.Replace(temp, path, path + ".bak");
+                else File.Move(temp, path);
+                return Current = next;
+            }
+            finally { File.Delete(temp); }
+        }
+    }
+
+    public bool Verify(string endpoint, HostKey presented, Func<HostKey?, Trust> ask, Action changed)
+    {
+        var old = Current.Hosts.GetValueOrDefault(endpoint);
+        if (old?.Sha256 == presented.Sha256) return true;
+        if (old != null) changed();
+        var choice = ask(old);
+        if (old == null && choice == Trust.Once) return !Current.Hosts.ContainsKey(endpoint);
+        if (choice != (old == null ? Trust.Save : Trust.Replace)) return false;
+        Update(state =>
+        {
+            if (state.Hosts.GetValueOrDefault(endpoint) != old) throw new InvalidOperationException();
+            return state with { Hosts = new(state.Hosts) { [endpoint] = presented } };
+        });
+        return true;
+    }
+}

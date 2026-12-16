@@ -1,0 +1,113 @@
+using Session = HostDesk.Ssh.Session;
+using System.Diagnostics;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Threading.Channels;
+using HostDesk.Core;
+using HostDesk.Ssh;
+using Renci.SshNet;
+using Xunit;
+
+namespace HostDesk.Tests;
+
+public class ConnectionTests
+{
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RoundTrip(bool keyLogin)
+    {
+        var root = Directory.CreateTempSubdirectory();
+        var local = root.CreateSubdirectory("local");
+        var script = Path.GetFullPath("../../../../server.cjs", AppContext.BaseDirectory);
+        using var fixture = Process.Start(new ProcessStartInfo("node")
+        {
+            ArgumentList = { script }, RedirectStandardOutput = true, RedirectStandardInput = true,
+            WorkingDirectory = root.FullName, UseShellExecute = false
+        })!;
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(40));
+        var token = limit.Token;
+        try
+        {
+            var line = await fixture.StandardOutput.ReadLineAsync(token);
+            var server = JsonDocument.Parse(line!).RootElement;
+            var profile = new Profile("Test", "127.0.0.1", "fixture", server.GetProperty("port").GetInt32(),
+                keyLogin ? "key" : "password");
+            var store = new Store(local.FullName);
+            store.Load(() => false);
+            profile = store.Update(w => w.Upsert(profile)).Profiles.Single();
+            using var keyStream = new MemoryStream(Encoding.UTF8.GetBytes(server.GetProperty("key").GetString()!));
+            using var key = new PrivateKeyFile(keyStream);
+            AuthenticationMethod Auth() => keyLogin ? new PrivateKeyAuthenticationMethod(profile.User, key)
+                : new PasswordAuthenticationMethod(profile.User, server.GetProperty("password").GetString()!);
+            using var reject = Auth();
+            await Assert.ThrowsAsync<UntrustedHostException>(() =>
+                Session.Open(profile, reject, _ => false, 80, 24, token));
+            using var auth = Auth();
+            using var session = await Session.Open(profile, auth, presented =>
+                store.Verify(profile.Endpoint, presented, _ => Trust.Save, () => { }), 80, 24, token);
+            var output = Channel.CreateUnbounded<string>();
+            var reading = Task.Run(() => session.Read(data =>
+            {
+                output.Writer.TryWrite(Encoding.UTF8.GetString(data));
+                return Task.CompletedTask;
+            }, token), token);
+            async Task Expect(string expected)
+            {
+                string text = "";
+                while (!text.Contains(expected)) text += await output.Reader.ReadAsync(token);
+            }
+            await Expect("ready");
+            session.Write("привіт\r");
+            await Expect("привіт");
+            session.Resize(112, 36);
+            await Expect("size=112x36");
+
+            var files = Assert.IsType<RemoteFiles>(session.Files);
+            var source = Path.Combine(local.FullName, "transfer.bin");
+            var result = source + ".download";
+            var data = RandomNumberGenerator.GetBytes(250001);
+            await File.WriteAllBytesAsync(source, data, token);
+            await files.Upload(source, (_, _) => { }, token);
+            await Assert.ThrowsAsync<IOException>(() => files.Upload(source, (_, _) => { }, token));
+            Assert.Contains(await files.List(".", token), entry => entry.Name == "transfer.bin");
+            await files.Download("transfer.bin", result, (_, _) => { }, token);
+            Assert.Equal(SHA256.HashData(data), SHA256.HashData(await File.ReadAllBytesAsync(result, token)));
+
+            await File.WriteAllTextAsync(result, "preserve", token);
+            using var cancel = new CancellationTokenSource();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+                files.Download("transfer.bin", result, (_, _) => cancel.Cancel(), cancel.Token));
+            Assert.Equal("preserve", await File.ReadAllTextAsync(result, token));
+            Assert.Empty(local.GetFiles(".hostdesk-*"));
+            var empty = Path.Combine(local.FullName, "empty.txt");
+            await File.WriteAllBytesAsync(empty, [], token);
+            await files.Upload(empty, (_, _) => { }, token);
+            await files.Download("empty.txt", result, (_, _) => { }, token);
+            Assert.Equal(0, new FileInfo(result).Length);
+
+            session.Write("disconnect\r");
+            await reading.WaitAsync(token);
+            session.Dispose();
+            var reopened = new Store(local.FullName);
+            reopened.Load(() => false);
+            Assert.Equal(profile, reopened.Current.Profiles.Single());
+            var previous = reopened.Current.Hosts[profile.Endpoint];
+            Assert.True(reopened.Verify(profile.Endpoint, previous, _ => throw new Exception(), () => { }));
+            reopened.Update(w => w with { Hosts = new() { [profile.Endpoint] = previous with { Sha256 = "changed" } } });
+            bool alerted = false;
+            using var changed = Auth();
+            await Assert.ThrowsAsync<UntrustedHostException>(() => Session.Open(profile, changed,
+                presented => reopened.Verify(profile.Endpoint, presented, _ => Trust.Cancel, () => alerted = true),
+                80, 24, token));
+            Assert.True(alerted);
+        }
+        finally
+        {
+            if (!fixture.HasExited) fixture.Kill(true);
+            await fixture.WaitForExitAsync();
+            root.Delete(true);
+        }
+    }
+}

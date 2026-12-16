@@ -1,0 +1,258 @@
+using Renci.SshNet.Messages.Transport;
+using System.Collections.Concurrent;
+using System.IO;
+using System.Net.Sockets;
+using System.Text.Json;
+
+using HostDesk.Core;
+
+using Renci.SshNet;
+using Renci.SshNet.Common;
+using Session = HostDesk.Ssh.Session;
+
+namespace HostDesk.App;
+
+internal interface IDesktop
+{
+    string OpenFile();
+    string SaveFile(string name);
+    string ReadClipboard();
+    void Copy(string text);
+}
+
+internal sealed class Controller(Store store, string local, Action<object> send, IDesktop desktop)
+{
+    private sealed class Tab
+    {
+        public readonly CancellationTokenSource Lifetime = new();
+        public readonly SemaphoreSlim Input = new(1);
+        public Session? Connection;
+        public CancellationTokenSource? Transfer;
+    }
+
+    private readonly ConcurrentDictionary<string, Tab> tabs = new();
+    private readonly ConcurrentDictionary<Guid, TaskCompletionSource<string>> requests = new();
+    private readonly List<Task> jobs = [];
+    public bool Active => !tabs.IsEmpty;
+
+    public async Task Stop()
+    {
+        foreach (var tab in tabs.Values) tab.Lifetime.Cancel();
+        foreach (var pending in requests.Values) pending.TrySetCanceled();
+        await Task.WhenAny(Task.WhenAll(jobs), Task.Delay(5000));
+    }
+
+    private async Task<string> Ask(string id, string kind, object data, CancellationToken token)
+    {
+        var key = Guid.NewGuid();
+        var reply = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        requests[key] = reply;
+        try
+        {
+            send(new { id, kind, key, data });
+            return await reply.Task.WaitAsync(token);
+        }
+        finally { requests.TryRemove(key, out _); }
+    }
+
+    private static string Error(Exception e) => e switch
+    {
+        OperationCanceledException => "cancelled",
+        SshAuthenticationException => "authFailed",
+        SshPassPhraseNullOrEmptyException => "keyFailed",
+        HostDesk.Ssh.UntrustedHostException => "untrusted",
+        SftpPermissionDeniedException or UnauthorizedAccessException => "denied",
+        SftpPathNotFoundException => "missing",
+        SshOperationTimeoutException or TimeoutException => "timeoutError",
+        SocketException { SocketErrorCode: SocketError.ConnectionRefused } => "refused",
+        SocketException => "unreachable",
+        InvalidDataException => "invalid",
+        IOException { Message: "exists" } => "exists",
+        InvalidOperationException { Message: "duplicate" } => "duplicateName",
+        SshConnectionException { DisconnectReason: DisconnectReason.KeyExchangeFailed } => "algorithms",
+        SshException => "connectionError",
+        _ => "failed"
+    };
+
+    public void Receive(JsonElement message)
+    {
+        var op = message.GetProperty("op").GetString()!;
+        var id = message.TryGetProperty("id", out var value) ? value.GetString()! : "";
+        if (op == "reply")
+        {
+            if (requests.TryGetValue(message.GetProperty("key").GetGuid(), out var request))
+                request.TrySetResult(message.GetProperty("value").GetString()!);
+            return;
+        }
+        jobs.RemoveAll(job => job.IsCompleted);
+        jobs.Add(Handle(op, id, message));
+    }
+
+    private async Task Handle(string op, string id, JsonElement message)
+    {
+        var seq = message.GetProperty("seq").GetInt64();
+        string Get(string name) => message.GetProperty(name).GetString()!;
+        Profile ProfileValue() => message.GetProperty("profile").Deserialize<Profile>(Store.Json)!;
+        try
+        {
+            object? data = null;
+            tabs.TryGetValue(id, out var current);
+            switch (op)
+            {
+                case "clipboard":
+                    var text = desktop.ReadClipboard();
+                    if (text.Length > 200000) throw new InvalidDataException();
+                    data = text;
+                    break;
+                case "copy": desktop.Copy(Get("text")); break;
+                case "load": data = store.Current; break;
+                case "save":
+                    data = await Task.Run(() => store.Update(w => w.Upsert(ProfileValue())));
+                    break;
+                case "remove":
+                    data = await Task.Run(() => store.Update(w => w.Remove(message.GetProperty("profileId").GetGuid())));
+                    break;
+                case "forget":
+                    data = await Task.Run(() => store.Update(w =>
+                    {
+                        var hosts = new Dictionary<string, HostKey>(w.Hosts);
+                        hosts.Remove(Get("endpoint"));
+                        return w with { Hosts = hosts };
+                    }));
+                    break;
+                case "settings":
+                    data = await Task.Run(() => store.Update(w => w with
+                    {
+                        Theme = Get("theme"), Language = Get("language"),
+                        DarkTerminal = message.GetProperty("darkTerminal").GetBoolean(),
+                        Sidebar = message.GetProperty("sidebar").GetInt32(), Files = message.GetProperty("files").GetInt32()
+                    }));
+                    break;
+                case "connect":
+                    var tab = new Tab();
+                    if (!tabs.TryAdd(id, tab)) throw new InvalidOperationException();
+                    await Run(id, tab, ProfileValue(), message);
+                    break;
+                case "close": current?.Lifetime.Cancel(); break;
+                case "cancel": current?.Transfer?.Cancel(); break;
+                case "input":
+                case "resize":
+                    if (current?.Connection is not { } connection) break;
+                    await current.Input.WaitAsync(current.Lifetime.Token);
+                    try
+                    {
+                        await Task.Run(() =>
+                        {
+                            if (op == "input") connection.Write(Get("text"));
+                            else connection.Resize(message.GetProperty("cols").GetUInt32(), message.GetProperty("rows").GetUInt32());
+                        });
+                    }
+                    finally { current.Input.Release(); }
+                    break;
+                case "list":
+                case "download":
+                case "upload":
+                    if (current?.Connection?.Files is null) throw new IOException();
+                    data = await Transfer(id, current, op, message);
+                    break;
+                default: throw new InvalidDataException();
+            }
+            send(new { seq, data });
+        }
+        catch (Exception e) { send(new { seq, error = Error(e) }); }
+    }
+
+    private async Task Run(string id, Tab tab, Profile profile, JsonElement message)
+    {
+        var token = tab.Lifetime.Token;
+        try
+        {
+            profile.Validate();
+            string? file = null;
+            if (profile.Auth == "key")
+            {
+                file = desktop.OpenFile();
+            }
+            await Task.Run(async () =>
+            {
+                tab.Connection = await Connect(id, profile, file, message, token);
+                if (profile.Id != Guid.Empty) store.Update(w => w.Remember(profile.Id));
+                send(new { id, kind = "connected", data = new { tab.Connection.Algorithms, files = tab.Connection.Files != null } });
+                await tab.Connection.Read(bytes => Ask(id, "output", bytes, token), token);
+            }, token);
+        }
+        finally
+        {
+            tab.Lifetime.Cancel();
+            await Task.Run(() => tab.Connection?.Dispose());
+            tabs.TryRemove(id, out _);
+        }
+    }
+
+    private async Task<Session> Connect(string id, Profile profile, string? file, JsonElement message, CancellationToken token)
+    {
+        async Task<string> Secret(string kind, string? prompt = null)
+        {
+            var result = await Ask(id, kind, prompt ?? profile.Endpoint, token);
+            return result.Length == 0 ? throw new OperationCanceledException() : result[1..];
+        }
+        if (file != null && new FileInfo(file).Length > 1024 * 1024) throw new InvalidDataException();
+        using var key = file == null ? null : new PrivateKeyFile(file, await Secret("passphrase"));
+        using AuthenticationMethod auth = profile.Auth switch
+        {
+            "key" => new PrivateKeyAuthenticationMethod(profile.User, key!),
+            "interactive" => new KeyboardInteractiveAuthenticationMethod(profile.User),
+            _ => new PasswordAuthenticationMethod(profile.User, await Secret("password"))
+        };
+        if (auth is KeyboardInteractiveAuthenticationMethod interactive)
+            interactive.AuthenticationPrompt += (_, args) =>
+            {
+                foreach (var item in args.Prompts)
+                    item.Response = Secret("challenge", item.Request[..Math.Min(item.Request.Length, 512)]).GetAwaiter().GetResult();
+            };
+
+        bool Verify(HostKey presented) => store.Verify(profile.Endpoint, presented, old =>
+        {
+            var result = Ask(id, "trust", new { profile.Endpoint, presented, old }, token).GetAwaiter().GetResult();
+            return result switch
+            {
+                "once" => Trust.Once, "save" => Trust.Save, "replace" => Trust.Replace, _ => Trust.Cancel
+            };
+        }, () => File.AppendAllText(Path.Combine(local, "security.log"), $"{DateTimeOffset.UtcNow:O} host-key-changed {profile.Endpoint}\n"));
+
+        return await Session.Open(profile, auth, Verify, message.GetProperty("cols").GetUInt32(),
+            message.GetProperty("rows").GetUInt32(), token);
+    }
+
+    private async Task<object?> Transfer(string id, Tab tab, string op, JsonElement message)
+    {
+        if (tab.Transfer != null) throw new InvalidOperationException();
+        using var cancel = CancellationTokenSource.CreateLinkedTokenSource(tab.Lifetime.Token);
+        tab.Transfer = cancel;
+        var token = cancel.Token;
+        var files = tab.Connection!.Files!;
+        void Progress(long done, long total) => send(new { id, kind = "progress", data = new { done, total } });
+        try
+        {
+            if (op == "list")
+            {
+                var entries = await Task.Run(() => files.List(message.GetProperty("path").GetString()!, token), token);
+                return new { entries, path = files.Directory };
+            }
+            if (op == "upload")
+            {
+                var source = desktop.OpenFile();
+                await Task.Run(() => files.Upload(source, Progress, token), token);
+            }
+            else
+            {
+                var name = message.GetProperty("name").GetString()!;
+                if (!SafeName.Valid(name)) throw new InvalidDataException();
+                var destination = desktop.SaveFile(name);
+                await Task.Run(() => files.Download(name, destination, Progress, token), token);
+            }
+            return null;
+        }
+        finally { tab.Transfer = null; }
+    }
+}

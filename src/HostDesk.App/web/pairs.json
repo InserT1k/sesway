@@ -1,0 +1,22 @@
+{
+  "text.primary": ["surface.1", "surface.2", "surface.3", "sidebar.bg", "selection.bg"],
+  "text.secondary": ["surface.1", "surface.2", "surface.3", "sidebar.bg", "selection.bg"],
+  "text.muted": ["surface.1", "surface.2"],
+  "accent": ["surface.1", "surface.2", "surface.3", "sidebar.bg", "selection.bg"],
+  "header.text": ["header.bg"],
+  "header.text2": ["header.bg"],
+  "button.primary.text": ["button.primary.bg"],
+  "button.danger.text": ["button.danger.bg"],
+  "error": ["surface.1", "surface.2"],
+  "warning": ["surface.1", "surface.2", "surface.3", "sidebar.bg", "selection.bg"],
+  "border.strong": ["surface.1", "surface.2", "surface.3", "sidebar.bg"],
+  "dark": {
+    "text.muted": ["surface.3", "sidebar.bg", "selection.bg"],
+    "error.raised": ["surface.3", "surface.2"],
+    "sidebar.muted": ["sidebar.bg"]
+  },
+  "light": {
+    "text.muted.alt": ["surface.3", "sidebar.bg", "selection.bg"],
+    "error": ["surface.3"]
+  }
+}

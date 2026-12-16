@@ -1,0 +1,8 @@
+bin/
+obj/
+node_modules/
+artifacts/
+.vs/
+*.user
+TestResults/
+src/HostDesk.App/web/vendor/

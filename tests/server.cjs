@@ -1,0 +1,57 @@
+// Loopback only. Ephemeral credentials travel through the parent's private pipe.
+const { Server, utils } = require('ssh2');
+const { randomUUID } = require('node:crypto');
+const { spawn } = require('node:child_process');
+const { existsSync } = require('node:fs');
+const { join } = require('node:path');
+const serverPath = process.platform === 'win32'
+  ? join(process.env.SystemRoot, 'System32/OpenSSH/sftp-server.exe')
+  : '/usr/lib/openssh/sftp-server';
+if (!existsSync(serverPath)) throw Error('OpenSSH sftp-server required');
+const password = randomUUID();
+const user = utils.generateKeyPairSync('ed25519');
+const key = utils.parseKey(user.public);
+const server = new Server({ hostKeys: [utils.generateKeyPairSync('ed25519').private] }, client => {
+  client.on('error', () => {});
+  client.on('authentication', auth => {
+    if (auth.username === 'fixture') {
+      if (auth.method === 'password' && auth.password === password) return auth.accept();
+      if (auth.method === 'publickey' && key.getPublicSSH().equals(auth.key.data) &&
+          (!auth.signature || key.verify(auth.blob, auth.signature) === true)) return auth.accept();
+    }
+    auth.reject(['publickey', 'password']);
+  });
+  client.on('ready', () => client.on('session', acceptSession => {
+    const session = acceptSession();
+    let shell;
+    session.on('pty', accept => accept());
+    session.on('window-change', (accept, reject, size) => {
+      accept?.();
+      shell?.write(`size=${size.cols}x${size.rows}\r\n`);
+    });
+    session.on('shell', accept => {
+      shell = accept();
+      shell.on('error', () => {});
+      shell.write('ready\r\n');
+      shell.on('data', data => {
+        if (data.toString().includes('disconnect')) client.end();
+        else shell.write(data);
+      });
+    });
+    session.on('subsystem', (accept, reject, info) => {
+      if (info.name !== 'sftp') return reject();
+      const channel = accept();
+      const child = spawn(serverPath, [], { stdio: ['pipe', 'pipe', 'ignore'] });
+      channel.pipe(child.stdin);
+      child.stdout.pipe(channel);
+      channel.on('close', () => child.kill());
+      channel.on('error', () => child.kill());
+      child.stdin.on('error', () => {});
+    });
+  }));
+});
+server.listen(0, '127.0.0.1', () => {
+  console.log(JSON.stringify({ port: server.address().port, password, key: user.private }));
+});
+process.stdin.resume();
+process.stdin.on('end', () => process.exit());

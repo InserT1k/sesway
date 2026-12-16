@@ -1,0 +1,134 @@
+const bridge = window.chrome.webview;
+const pending = new Map();
+let sequence = 0;
+let language;
+let translations;
+export let state;
+export let colors;
+export const $ = selector => document.querySelector(selector);
+export const t = key => translations[language][key] ?? key;
+export const date = value => new Date(value).toLocaleString(language);
+export const post = data => bridge.postMessage(data);
+
+export function call(op, payload = {}) {
+  return new Promise((resolve, reject) => {
+    const seq = ++sequence;
+    pending.set(seq, { resolve, reject });
+    post({ op, seq, ...payload });
+  });
+}
+
+bridge.addEventListener('message', ({ data }) => {
+  if (data.seq) {
+    const callback = pending.get(data.seq);
+    pending.delete(data.seq);
+    if (data.error) callback.reject(data.error);
+    else callback.resolve(data.data);
+  } else {
+    window.dispatchEvent(new CustomEvent('session', { detail: data }));
+  }
+});
+
+export async function init() {
+  const read = name => fetch(name + '.json').then(response => response.json());
+  const [uk, en, palette] = await Promise.all(['uk', 'en', 'tokens'].map(read));
+  colors = palette;
+  translations = { uk, en };
+  await update('load');
+}
+
+export async function update(op, payload) {
+  state = await call(op, payload);
+  language = state.language;
+  document.documentElement.lang = language;
+  document.body.className = state.theme;
+  for (const [key, color] of Object.entries(colors[state.theme]))
+    if (key !== 'ansi') document.body.style.setProperty('--' + key.replaceAll('.', '-'), color);
+  for (const key of ['sidebar','files']) document.body.style.setProperty('--' + key, state[key] + 'px');
+  window.dispatchEvent(new Event('workspace'));
+}
+
+export function settings(changes) {
+  const { theme, language, darkTerminal, sidebar, files } = state;
+  return update('settings', { theme, language, darkTerminal, sidebar, files, ...changes });
+}
+
+export function el(tag, className = '', ...children) {
+  const node = document.createElement(tag);
+  node.className = className;
+  node.append(...children);
+  return node;
+}
+
+export function icon(name) {
+  return lucide.createElement(lucide.icons[name]);
+}
+
+export function button(key, action, symbol, className = '', shortcut = '') {
+  const b = el('button', className);
+  b.type = 'button';
+  b.title = t(key) + (shortcut ? ' · ' + shortcut : '');
+  b.setAttribute('aria-label', b.title);
+  if (symbol) b.append(icon(symbol));
+  if (!b.classList.contains('icon')) b.append(t(key));
+  b.onclick = action;
+  return b;
+}
+
+export function input(key, value = '', type = 'text') {
+  const field = el('input');
+  field.type = type;
+  field.value = value;
+  field.placeholder = t(key);
+  field.setAttribute('aria-label', t(key));
+  field.maxLength = 1024;
+  field.autocomplete = 'off';
+  field.spellcheck = false;
+  return field;
+}
+
+export function notify(error) {
+  const bar = $('#notice');
+  bar.hidden = !error || error === 'cancelled';
+  if (!bar.hidden) bar.replaceChildren(el('span','',t(error)), button('close', () => notify(), 'X', 'icon'));
+}
+window.addEventListener('unhandledrejection', event => notify(typeof event.reason === 'string' ? event.reason : 'failed'));
+
+export function modal(title, content, actions, focus, validate) {
+  const dialog = el('dialog');
+  const buttons = el('div','buttons');
+  const form = el('form','',el('h2','',t(title)), ...content, buttons);
+  form.noValidate = true;
+  dialog.setAttribute('aria-label', t(title));
+  dialog.append(form);
+  document.body.append(dialog);
+  let submitting = false;
+  for (const [label, value, style] of actions) {
+    const b = button(label, () => dialog.close(value), null, style);
+    if (style === 'primary' && validate) {
+      b.type = 'submit';
+      b.onclick = null;
+      form.onsubmit = async event => {
+        event.preventDefault();
+        if (submitting) return;
+        submitting = true;
+        try { if (await validate()) dialog.close(value); }
+        finally { submitting = false; }
+      };
+    }
+    buttons.append(b);
+  }
+  if (!form.onsubmit) form.onsubmit = event => event.preventDefault();
+  dialog.showModal();
+  (focus || buttons.firstChild).focus();
+  return new Promise(resolve => {
+    dialog.onclose = () => {
+      dialog.remove();
+      resolve(dialog.returnValue);
+    };
+  });
+}
+
+export async function confirmAction(title, text, label) {
+  return (await modal(title, [el('pre','',text)], [['cancel',''],[label,'yes','danger']])) === 'yes';
+}

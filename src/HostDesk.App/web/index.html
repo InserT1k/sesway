@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="uk">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; connect-src 'self'; img-src 'self' data:; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>HostDesk</title>
+  <link rel="stylesheet" href="vendor/xterm.css">
+  <link rel="stylesheet" href="style.css">
+  <script src="vendor/lucide.min.js" defer></script>
+  <script src="vendor/xterm.js" defer></script>
+  <script src="vendor/addon-fit.js" defer></script>
+  <script src="vendor/addon-search.js" defer></script>
+  <script type="module" src="main.js"></script>
+</head>
+<body hidden>
+  <header id="bar"></header>
+  <main>
+    <aside id="side">
+      <nav></nav>
+      <section>
+        <div id="heading"></div>
+        <input id="filter" type="search">
+        <div id="tree"></div>
+        <div id="actions"></div>
+      </section>
+    </aside>
+    <div class="splitter" id="left"></div>
+    <article>
+      <div id="tabs"></div>
+      <div id="empty"></div>
+      <div id="panes"></div>
+    </article>
+    <div class="splitter" id="right" hidden></div>
+    <aside id="files" hidden></aside>
+  </main>
+  <div id="notice" role="alert" hidden></div>
+  <footer></footer>
+</body>
+</html>

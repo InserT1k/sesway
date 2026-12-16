@@ -1,0 +1,69 @@
+name: HostDesk
+on:
+  push:
+    branches: ['**']
+    tags: ['v*']
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v5
+        with:
+          global-json-file: global.json
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+      - run: sudo apt-get update
+      - run: sudo apt-get install -y openssh-sftp-server
+      - run: npm ci --ignore-scripts
+      - run: npm audit --audit-level=high
+      - run: npm run assets
+      - run: npm test
+      - run: dotnet restore --locked-mode
+      - run: dotnet build -c Release --no-restore
+      - run: dotnet test tests/HostDesk.Tests -c Release --no-build
+      - run: dotnet list package --include-transitive --vulnerable --no-restore
+      - run: npx playwright install --with-deps chromium
+      - run: node tests/ui.mjs
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v5
+        with:
+          global-json-file: global.json
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+      - run: npm ci --ignore-scripts
+      - run: npm run assets
+      - run: npm test
+      - run: dotnet restore --locked-mode
+      - run: dotnet build -c Release --no-restore
+      - run: dotnet test tests/HostDesk.Tests -c Release --no-build --filter "FullyQualifiedName!~ConnectionTests"
+      - run: dotnet list package --vulnerable --include-transitive --no-restore
+      - run: dotnet publish src/HostDesk.App -c Release --no-restore --no-build -o artifacts/app
+      - run: npm sbom --sbom-format=cyclonedx --omit=dev > artifacts/app/npm.cdx.json
+      - run: dotnet list src/HostDesk.App package --format json --include-transitive --no-restore > artifacts/app/nuget.json
+      - run: Compress-Archive -Path artifacts/app/* -DestinationPath artifacts/HostDesk-win-x64-unsigned.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HostDesk-win-x64-unsigned
+          path: artifacts/*.zip
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [verify, windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: HostDesk-win-x64-unsigned
+      - run: gh release create "$GITHUB_REF_NAME" *.zip --repo "$GITHUB_REPOSITORY" --verify-tag --draft --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}

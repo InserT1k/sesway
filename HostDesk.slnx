@@ -1,0 +1,7 @@
+<Solution>
+  <Project Path="src/HostDesk.Core/HostDesk.Core.csproj" />
+  <Project Path="src/HostDesk.Ssh/HostDesk.Ssh.csproj" />
+  <Project Path="src/HostDesk.App/HostDesk.App.csproj" />
+  <Project Path="tests/HostDesk.Tests/HostDesk.Tests.csproj" />
+  <Project Path="tests/UiHost/UiHost.csproj" />
+</Solution>

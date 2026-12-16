@@ -1,0 +1,101 @@
+import { chromium } from 'playwright';
+import { spawn } from 'node:child_process';
+import { createInterface } from 'node:readline';
+import { join, resolve, basename } from 'node:path';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { randomBytes } from 'node:crypto';
+import { once } from 'node:events';
+import assert from 'node:assert/strict';
+
+const root = mkdtempSync(join(tmpdir(),'hostdesk-'));
+const work = join(root,'private');
+const remote = join(root,'server');
+mkdirSync(work);
+mkdirSync(remote);
+const sample = randomBytes(70001);
+writeFileSync(join(work,'payload.bin'), sample);
+const server = spawn('node',[resolve('tests/server.cjs')],{ cwd:remote,stdio:['pipe','pipe','inherit'] });
+const browser = await chromium.launch({ executablePath:process.env.CHROMIUM_PATH, args:['--disable-dev-shm-usage'] });
+const errors = [];
+let host;
+async function launch() {
+  host = spawn('dotnet',['tests/UiHost/bin/Release/net10.0/UiHost.dll',work],{ stdio:['pipe','pipe','inherit'] });
+  const page = await browser.newPage({ viewport:{ width:1280,height:800 } });
+  page.setDefaultTimeout(7000);
+  page.on('pageerror', error => { errors.push(error.message); console.error(error.message); });
+  page.on('console', msg => { if (msg.type() === 'error') console.error(msg.text().slice(0,200)); });
+  const messages = createInterface({ input:host.stdout });
+  messages.on('line', line => page.evaluate(data => window.deliver({ data }), JSON.parse(line)).catch(() => {}));
+  await page.exposeFunction('send', value => host.stdin.write(JSON.stringify(value)+'\n'));
+  await page.addInitScript(() => {
+    window.chrome.webview = {
+      postMessage: value => window.send(value),
+      addEventListener: (_, receiver) => { window.deliver = receiver; }
+    };
+  });
+  await page.route('**/*', route => {
+    const url = new URL(route.request().url());
+    if (url.hostname !== 'hostdesk.invalid') return route.abort();
+    const file = basename(url.pathname);
+    return route.fulfill({ path:resolve('src/HostDesk.App/web',url.pathname.includes('/vendor/') ? 'vendor' : '', file) });
+  });
+  await page.goto('https://hostdesk.invalid/index.html');
+  await page.locator('#empty h1').waitFor();
+  return page;
+}
+try {
+  const [line] = await once(createInterface({ input:server.stdout }), 'line');
+  const { port, password } = JSON.parse(line);
+  let page = await launch();
+  const click = text => page.getByRole('button',{ name:text,exact:true }).first().click();
+  const wait = text => page.getByText(text,{ exact:true }).first().waitFor();
+  await click('Новий профіль');
+  for (const [name,value] of Object.entries({ Назва:'web-01', Адреса:'127.0.0.1', Користувач:'fixture', Порт:String(port) }))
+    await page.getByPlaceholder(name,{ exact:true }).fill(value);
+  await click('Зберегти');
+  await page.locator('#tree .item').dblclick();
+  await page.locator('input[type=password]').fill(password);
+  await page.locator('dialog button.primary').click();
+  await wait('Перевірте ключ сервера');
+  assert.equal(await page.evaluate(() => document.activeElement.innerText), 'Скасувати');
+  await click('Довіряти й зберегти');
+  await wait('Активна');
+  await page.locator('.xterm-rows').getByText('ready',{ exact:false }).first().waitFor();
+  await page.keyboard.type('hello');
+  await page.waitForFunction(() => document.querySelector('.xterm-rows').textContent.includes('hello'));
+  await page.keyboard.press('Control+Shift+V');
+  await wait('Вставити текст із керуючими символами?');
+  await click('Скасувати');
+  await page.keyboard.press('Control+Shift+S');
+  await click('Відвантажити');
+  await page.getByText('payload.bin',{ exact:true }).click();
+  await wait('Передачу завершено');
+  assert.ok(readFileSync(join(work,'received.bin')).equals(sample));
+  for (const width of [1280,768,390]) {
+    await page.setViewportSize({ width, height:width === 390 ? 480 : 800 });
+    for (let n = 0; n < 2; n++) {
+      await page.keyboard.press('Control+Shift+L');
+      await page.waitForSelector(n === 0 ? 'body.light' : 'body.dark');
+      if (process.env.CAPTURE_DIR && width === 1280) {
+        await page.screenshot({ path:join(process.env.CAPTURE_DIR,n === 0 ? 'light.png' : 'dark.png') });
+      }
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth),width);
+      assert.ok(await page.evaluate(() => document.querySelector('header').scrollWidth <= innerWidth));
+    }
+  }
+  await page.close();
+  host.stdin.end();
+  await once(host,'exit');
+  page = await launch();
+  await page.locator('#tree').getByText('web-01').waitFor();
+  assert.equal(await page.locator('.tab').count(),0);
+  assert.ok(!readFileSync(join(work,'workspace.json'),'utf8').includes(password));
+  assert.deepEqual(errors,[]);
+  console.log('PASS · profile → SSH → trust → terminal → SFTP → restart, 3 widths × 2 themes');
+} finally {
+  host?.stdin.end();
+  server.stdin.end();
+  await browser.close();
+  rmSync(root,{ recursive:true,force:true });
+}
