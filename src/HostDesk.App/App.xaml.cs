@@ -79,11 +79,12 @@ public partial class App : Application
                 if (!args.Request.Uri.StartsWith("https://hostdesk.invalid/", StringComparison.Ordinal))
                     args.Response = environment.CreateWebResourceResponse(null, 403, "Blocked", "");
             };
+            var policy = await Task.Run(() => MachinePolicy.Load(Local));
             controller = new Controller(store, Local, message =>
             {
                 var json = JsonSerializer.Serialize(message, Store.Json);
                 Dispatcher.InvokeAsync(() => { if (!exiting) web.PostWebMessageAsJson(json); });
-            }, new Desktop(MainWindow));
+            }, new Desktop(MainWindow), policy);
             web.WebMessageReceived += (_, args) =>
             {
                 if (args.Source != Address || exiting) return;

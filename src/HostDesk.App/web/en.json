@@ -187,5 +187,10 @@
   "includeResult": "Last result",
   "finish": "Done",
   "ms": "ms",
-  "success": "Completed"
+  "success": "Completed",
+  "managedPolicy": "Managed by your organization",
+  "signed": "Signed build",
+  "commands": "Command palette",
+  "commandSearch": "Command or profile",
+  "saveBuffer": "Save scrollback to file"
 }

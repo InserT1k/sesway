@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<policyDefinitions revision="1.0" schemaVersion="1.0" xmlns="http://schemas.microsoft.com/GroupPolicy/2006/07/PolicyDefinitions">
+  <policyNamespaces>
+    <target prefix="hostdesk" namespace="HostDesk.Policies"/>
+    <using prefix="windows" namespace="Microsoft.Policies.Windows"/>
+  </policyNamespaces>
+  <resources minRequiredRevision="1.0"/>
+  <categories><category name="HostDesk" displayName="$(string.HostDesk)"/></categories>
+  <policies>
+    <policy name="DisableProfiles" class="Machine" displayName="$(string.DisableProfiles)" key="Software\Policies\HostDesk" valueName="DisableProfiles">
+      <parentCategory ref="HostDesk"/>
+      <supportedOn ref="windows:SUPPORTED_Windows_10_0"/>
+      <enabledValue><decimal value="1"/></enabledValue>
+      <disabledValue><decimal value="0"/></disabledValue>
+    </policy>
+    <policy name="DisableRdp" class="Machine" displayName="$(string.DisableRdp)" key="Software\Policies\HostDesk" valueName="DisableRdp">
+      <parentCategory ref="HostDesk"/>
+      <supportedOn ref="windows:SUPPORTED_Windows_10_0"/>
+      <enabledValue><decimal value="1"/></enabledValue>
+      <disabledValue><decimal value="0"/></disabledValue>
+    </policy>
+    <policy name="DisablePowerShell" class="Machine" displayName="$(string.DisablePowerShell)" key="Software\Policies\HostDesk" valueName="DisablePowerShell">
+      <parentCategory ref="HostDesk"/>
+      <supportedOn ref="windows:SUPPORTED_Windows_10_0"/>
+      <enabledValue><decimal value="1"/></enabledValue>
+      <disabledValue><decimal value="0"/></disabledValue>
+    </policy>
+    <policy name="DisableTools" class="Machine" displayName="$(string.DisableTools)" key="Software\Policies\HostDesk" valueName="DisableTools">
+      <parentCategory ref="HostDesk"/>
+      <supportedOn ref="windows:SUPPORTED_Windows_10_0"/>
+      <enabledValue><decimal value="1"/></enabledValue>
+      <disabledValue><decimal value="0"/></disabledValue>
+    </policy>
+  </policies>
+</policyDefinitions>

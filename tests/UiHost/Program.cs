@@ -4,7 +4,7 @@ using HostDesk.Core;
 
 var store = new Store(args[0]);
 store.Load(() => false);
-var controller = new Controller(store, args[0], value => Console.WriteLine(JsonSerializer.Serialize(value, Store.Json)), new TestDesktop(args[0]));
+var controller = new Controller(store, args[0], value => Console.WriteLine(JsonSerializer.Serialize(value, Store.Json)), new TestDesktop(args[0]),new Policy());
 while (await Console.In.ReadLineAsync() is { } line)
     controller.Receive(JsonSerializer.Deserialize<JsonElement>(line));
 await controller.Stop();

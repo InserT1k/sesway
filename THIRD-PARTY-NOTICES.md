@@ -176,3 +176,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ---------------------------------------------------------
+
+## Пакування
+
+Для підготовки MSI на Windows використовується зовнішня утиліта WiX Toolset 5.0.2 (MS-RL). До складу виконуваного застосунку утиліта не входить.

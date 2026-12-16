@@ -82,5 +82,17 @@ public sealed class WorkspaceTests : IDisposable
     [Fact]
     public void AcceptUnicodeName() => Assert.True(SafeName.Valid("Звіт 01.log"));
 
+    [Fact]
+    public void RegistryOverridesPolicyFileEvenWhenExplicitlyFalse()
+    {
+        var policy = Policy.Resolve(new() { ["DisableRdp"] = true, ["DisableTools"] = true },
+            new() { ["DisableRdp"] = false, ["DisablePowerShell"] = true });
+        policy.Check("rdp");
+        policy.Check("connect",Profile);
+        Assert.Throws<UnauthorizedAccessException>(() => policy.Check("check"));
+        Assert.Throws<UnauthorizedAccessException>(() =>
+            policy.Check("connect",Profile with { PowerShell = new PowerShellOptions() }));
+    }
+
     public void Dispose() => root.Delete(true);
 }

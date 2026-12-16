@@ -5,6 +5,8 @@ import { $, el, t, call, icon, button, input, modal, confirmAction, notify, stat
 import { active, openTab, renderTabs, closeTab, cycle, shortcut } from './sessions.js';
 import { toggleFiles, hideFiles, showFiles } from './files.js';
 
+const policy = await call('policy');
+const build = await fetch('build.json').then(response => response.json());
 const side = $('#side');
 const filter = $('#filter');
 const compact = matchMedia('(max-width:768px)');
@@ -14,6 +16,7 @@ let quick;
 let headerValue = '';
 
 function launch(profile) {
+  if ((profile.rdp && policy.disableRdp) || (profile.powerShell && policy.disablePowerShell)) return notify('managedPolicy');
   if (compact.matches) side.hidden = true;
   notify();
   if (profile.rdp) update('rdp',{ profile });
@@ -48,6 +51,7 @@ function select(options, value) {
 }
 
 async function edit(profile = {}) {
+  if (policy.disableProfiles) return notify('managedPolicy');
   const fields = el('div','fields');
   const advanced = el('div','fields');
   const details = el('details','',el('summary','',t('advanced')),advanced);
@@ -84,6 +88,10 @@ async function edit(profile = {}) {
   const ps = profile.powerShell;
   const protocol = profile.rdp ? 'rdp' : ps ? (ps.remote ? 'remotePS' : 'localPS') : 'ssh';
   const kind = select({ ssh:'SSH', rdp:'RDP', localPS:t('localPS'), remotePS:t('remotePS') },protocol);
+  for (const option of kind.options) {
+    option.disabled = option.value === 'rdp' ? policy.disableRdp : option.value.endsWith('PS') && policy.disablePowerShell;
+    if (option.disabled) option.text += ' · ' + t('managedPolicy');
+  }
   const shell = select({ auto:t('auto'),pwsh:'pwsh.exe',powershell:'powershell.exe' },ps?.shell || 'auto');
   const folder = input('folder',ps?.folder);
   const ssl = input('ssl','','checkbox');
@@ -256,7 +264,7 @@ async function preferences() {
   dark.onchange = () => settings({ darkTerminal:dark.checked });
   await modal('settings',[el('label','',t('language'),language),
     button('theme',toggleTheme,'SunMoon'),el('label','row',dark,t('darkTerminal')),
-    el('h3','',t('known')),hosts,el('h3','',t('about')),el('p','','HostDesk 0.1.0 · ' + t('unsigned'))],[['close','']],language);
+    el('h3','',t('known')),hosts,el('h3','',t('about')),el('p','','HostDesk ' + build.version + ' · ' + t(build.signature))],[['close','']],language);
 
 }
 
@@ -289,7 +297,9 @@ function render() {
   const nav = $('nav');
   nav.replaceChildren(button('profiles',() => filter.focus(),'Server','icon'));
   nav.append(button('keys',keyManager,'KeyRound','icon'));
-  nav.append(button('tools',tools,'Wrench','icon'),button('log',logViewer,'ScrollText','icon'));
+  const toolButton = button('tools',tools,'Wrench','icon');
+  if (policy.disableTools) { toolButton.disabled = true; toolButton.title = t('managedPolicy'); }
+  nav.append(toolButton,button('log',logViewer,'ScrollText','icon'));
   nav.append(button('settings',preferences,'Settings','icon','Ctrl+,'));
   $('#heading').replaceChildren(el('h3','grow',t('profiles')),button('exchange',exchange,'ArrowLeftRight','icon'),button('new',() => edit(),'Plus','icon','Ctrl+T'));
   filter.placeholder = t('filter');
@@ -305,6 +315,12 @@ function render() {
     empty.append(row);
   }
   renderTabs();
+  if (policy.disableProfiles) {
+    for (const control of document.querySelectorAll('#heading button,#actions button:not(:first-child),#empty .primary')) {
+      control.disabled = true;
+      control.title = t('managedPolicy');
+    }
+  }
 }
 
 function splitter(selector, key, min, max) {

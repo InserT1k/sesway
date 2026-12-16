@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<policyDefinitionResources revision="1.0" schemaVersion="1.0" xmlns="http://schemas.microsoft.com/GroupPolicy/2006/07/PolicyDefinitions">
+  <displayName>HostDesk</displayName>
+  <description>HostDesk</description>
+  <resources>
+    <stringTable>
+      <string id="HostDesk">HostDesk</string>
+      <string id="DisableProfiles">Заборонити зміни профілів</string>
+      <string id="DisableRdp">Вимкнути RDP</string>
+      <string id="DisablePowerShell">Вимкнути PowerShell</string>
+      <string id="DisableTools">Вимкнути утиліти</string>
+    </stringTable>
+    <presentationTable/>
+  </resources>
+</policyDefinitionResources>

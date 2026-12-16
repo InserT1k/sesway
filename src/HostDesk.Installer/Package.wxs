@@ -1,0 +1,20 @@
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package Name="HostDesk" Manufacturer="HostDesk" Version="$(var.Version)"
+           UpgradeCode="D972777D-D1C1-41BC-A542-F4CC06682622" Scope="perMachine">
+    <MajorUpgrade DowngradeErrorMessage="A newer version of HostDesk is installed." />
+    <MediaTemplate EmbedCab="yes" />
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLDIR" Name="HostDesk" />
+    </StandardDirectory>
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Component Id="MenuShortcut" Guid="5BB2671B-D97A-4589-BBCA-C9FE9CC767C0" Condition="NOT NOSHORTCUT">
+        <Shortcut Id="StartHostDesk" Name="HostDesk" Target="[INSTALLDIR]HostDesk.App.exe" WorkingDirectory="INSTALLDIR" />
+        <RegistryValue Root="HKMU" Key="Software\HostDesk" Name="StartMenu" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+    </StandardDirectory>
+    <Feature Id="HostDesk" Title="HostDesk" Level="1">
+      <Files Directory="INSTALLDIR" Include="$(var.Publish)\**" />
+      <ComponentRef Id="MenuShortcut" />
+    </Feature>
+  </Package>
+</Wix>

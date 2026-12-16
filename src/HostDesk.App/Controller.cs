@@ -27,7 +27,7 @@ internal interface IDesktop
     ITerminal StartShell(Profile profile, uint cols, uint rows);
 }
 
-internal sealed class Controller(Store store, string local, Action<object> send, IDesktop desktop)
+internal sealed class Controller(Store store, string local, Action<object> send, IDesktop desktop, Policy policy)
 {
     private sealed class Tab
     {
@@ -80,6 +80,7 @@ internal sealed class Controller(Store store, string local, Action<object> send,
         SshAuthenticationException => "authFailed",
         SshPassPhraseNullOrEmptyException => "keyFailed",
         HostDesk.Ssh.UntrustedHostException => "untrusted",
+        UnauthorizedAccessException { Message: "managed" } => "managedPolicy",
         SftpPermissionDeniedException or UnauthorizedAccessException => "denied",
         SftpPathNotFoundException => "missing",
         SshOperationTimeoutException or TimeoutException => "timeoutError",
@@ -120,6 +121,7 @@ internal sealed class Controller(Store store, string local, Action<object> send,
         {
             object? data = null;
             tabs.TryGetValue(id, out var current);
+            policy.Check(op, op == "connect" ? ProfileValue() : null);
             switch (op)
             {
                 case "clipboard":
@@ -128,6 +130,7 @@ internal sealed class Controller(Store store, string local, Action<object> send,
                     data = text;
                     break;
                 case "copy": desktop.Copy(Get("text")); break;
+                case "policy": data = policy; break;
                 case "load": data = store.Current; break;
                 case "stopOperation": operation?.Cancel(); break;
                 case "check":
