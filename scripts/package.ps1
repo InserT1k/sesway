@@ -29,7 +29,10 @@ try {
     }
     $name = "artifacts/HostDesk-$Version-win-x64-$mode"
     @{ version=$Version; signature=$mode } | ConvertTo-Json | Set-Content "$publish/web/build.json" -Encoding utf8
-    wix build src/HostDesk.Installer/Package.wxs -arch x64 -d "Version=$Version" -d "Publish=$publish" -o "$name.msi"
+    wix build src/HostDesk.Installer/Package.wxs -arch x64 -d "Version=$Version" -d "Publish=$publish" -o "$name.msi" 2>&1 | ForEach-Object {
+        Write-Host $_
+        if ($_ -match 'error (WIX|ICE)') { Write-Host "::error::$_" }
+    }
     if ($LASTEXITCODE) { throw 'WiX failed' }
     if ($cert) { Invoke-HostDeskSign "$name.msi" }
     Compress-Archive -Path "$publish/*" -DestinationPath "$name.zip"

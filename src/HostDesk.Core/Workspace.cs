@@ -20,7 +20,7 @@ public sealed record Profile(string Name, string Host, string User, int Port = 2
             || string.IsNullOrWhiteSpace(Host) || Uri.CheckHostName(Host) == UriHostNameType.Unknown
             || Host.Any(c => !char.IsLetterOrDigit(c) && !".:-_".Contains(c))
             || Port is < 1 or > 65535 || Timeout is < 1 or > 300 || KeepAlive is < 0 or > 3600
-            || Scrollback is < 100 or > 100000 || Auth is not ("password" or "key" or "interactive" or "managed")
+            || Scrollback is < 100 or > 100000 || Auth is not ("password" or "key" or "interactive" or "managed" or "agent")
             || Auth == "managed" && (KeyId == null || KeyId == Guid.Empty)
             || new[] { Name, Host, User, Group, Tags, Environment, Directory, Note }
                 .Any(s => s is null || s.Length > 1024 || s.Any(char.IsControl)))

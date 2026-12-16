@@ -90,6 +90,7 @@ internal sealed class Controller(Store store, string local, Action<object> send,
         FileNotFoundException { FileName: "mstsc.exe" } => "noRdp",
         JsonException or InvalidDataException => "invalid",
         IOException { Message: "exists" } => "exists",
+        InvalidOperationException { Message: "agent" } => "agentError",
         InvalidOperationException { Message: "duplicate" } => "duplicateName",
         SshConnectionException { DisconnectReason: DisconnectReason.KeyExchangeFailed } => "algorithms",
         SshException => "connectionError",
@@ -341,8 +342,10 @@ internal sealed class Controller(Store store, string local, Action<object> send,
         using var key = profile.Auth == "managed"
             ? desktop.Vault!.Unlock(profile.KeyId!.Value,await Secret("passphrase"))
             : file == null ? null : new PrivateKeyFile(file, await Secret("passphrase"));
+        using var agent = profile.Auth == "agent" ? await AgentKeys.Open(token) : null;
         using AuthenticationMethod auth = profile.Auth switch
         {
+            "agent" => new PrivateKeyAuthenticationMethod(profile.User, agent!),
             "key" or "managed" => new PrivateKeyAuthenticationMethod(profile.User, key!),
             "interactive" => new KeyboardInteractiveAuthenticationMethod(profile.User),
             _ => new PasswordAuthenticationMethod(profile.User, await Secret("password"))

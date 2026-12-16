@@ -31,7 +31,7 @@ public sealed class NetworkTests
     [Fact]
     public async Task ReportsUntrustedLocalCertificateWithoutAcceptingIt()
     {
-        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         using var key = RSA.Create(2048);
         var request = new CertificateRequest("CN=fixture.example.test",key,HashAlgorithmName.SHA256,RSASignaturePadding.Pkcs1);
         using var cert = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-5),DateTimeOffset.UtcNow.AddDays(1));
@@ -49,6 +49,8 @@ public sealed class NetworkTests
         {
             // The client can terminate the handshake on an untrusted chain.
         }
+        await tls.DisposeAsync();
+        client.Close();
         var result = await check;
         Assert.Equal("notTrusted",result.Status);
         Assert.Contains("fixture.example.test",result.Text);

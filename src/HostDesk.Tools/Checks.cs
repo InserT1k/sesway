@@ -20,7 +20,7 @@ public static class Checks
         var started = DateTimeOffset.UtcNow;
         var timer = Stopwatch.StartNew();
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
-        deadline.CancelAfter(TimeSpan.FromSeconds(15));
+        deadline.CancelAfter(TimeSpan.FromSeconds(operation == "tls" ? 45 : 15));
         var ct = deadline.Token;
         string target = host;
         string status = "success";
@@ -67,7 +67,15 @@ public static class Checks
                         try
                         {
                             await ssl.AuthenticateAsClientAsync(new SslClientAuthenticationOptions
-                                { TargetHost = host, AllowTlsResume = false },ct);
+                                {
+                                TargetHost = host,
+                                AllowTlsResume = false,
+                                CertificateChainPolicy = new X509ChainPolicy
+                                {
+                                    DisableCertificateDownloads = true,
+                                    ApplicationPolicy = { new Oid("1.3.6.1.5.5.7.3.1") }
+                                }
+                            },ct);
                             output = $"{ssl.SslProtocol} · {ssl.NegotiatedCipherSuite}\n{output}";
                         }
                         catch (System.Security.Authentication.AuthenticationException) { status = "notTrusted"; }

@@ -1,3 +1,4 @@
+using System.Net.Sockets;
 using Session = HostDesk.Ssh.Session;
 using System.Diagnostics;
 using System.Security.Cryptography;
@@ -13,6 +14,37 @@ namespace HostDesk.Tests;
 
 public class ConnectionTests
 {
+    private static async Task CheckAgent(Profile profile, string privateKey, string directory, CancellationToken token)
+    {
+        var socket = Path.Combine(directory,"agent.sock");
+        using var process = Process.Start(new ProcessStartInfo("ssh-agent")
+        {
+            ArgumentList = { "-D","-a",socket }, RedirectStandardOutput = true
+        })!;
+        try
+        {
+            await process.StandardOutput.ReadLineAsync(token);
+            var start = new ProcessStartInfo("ssh-add") { ArgumentList = { "-" }, RedirectStandardInput = true };
+            start.Environment["SSH_AUTH_SOCK"] = socket;
+            using var add = Process.Start(start)!;
+            await add.StandardInput.WriteLineAsync(privateKey);
+            add.StandardInput.Close();
+            await add.WaitForExitAsync(token);
+            Assert.Equal(0,add.ExitCode);
+            using var channel = new Socket(AddressFamily.Unix,SocketType.Stream,ProtocolType.Unspecified);
+            await channel.ConnectAsync(new UnixDomainSocketEndPoint(socket),token);
+            using var keys = new AgentKeys(new NetworkStream(channel),token);
+            using var auth = new PrivateKeyAuthenticationMethod(profile.User,keys);
+            using var session = await Session.Open(profile,auth,_ => true,80,24,token);
+            Assert.NotNull(session.Files);
+        }
+        finally
+        {
+            if (!process.HasExited) process.Kill();
+            await process.WaitForExitAsync();
+        }
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -44,6 +76,7 @@ public class ConnectionTests
             Assert.DoesNotContain("PRIVATE",publicInfo.Public);
             AuthenticationMethod Auth() => keyLogin ? new PrivateKeyAuthenticationMethod(profile.User, key)
                 : new PasswordAuthenticationMethod(profile.User, server.GetProperty("password").GetString()!);
+            if (keyLogin) await CheckAgent(profile,server.GetProperty("key").GetString()!,local.FullName,token);
             using var reject = Auth();
             await Assert.ThrowsAsync<UntrustedHostException>(() =>
                 Session.Open(profile, reject, _ => false, 80, 24, token));

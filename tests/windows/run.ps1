@@ -1,7 +1,7 @@
 $ErrorActionPreference = 'Stop'
-dotnet build src/HostDesk.App --no-restore -c Release -p:WindowsSmoke=true
+dotnet build src/HostDesk.App --no-restore -c Release -p:WindowsSmoke=true -o artifacts/native-test
 if ($LASTEXITCODE) { throw 'Smoke build failed' }
-$process = Start-Process -FilePath 'src/HostDesk.App/bin/Release/net10.0-windows/win-x64/HostDesk.App.exe' -PassThru
+$process = Start-Process -FilePath 'artifacts/native-test/HostDesk.App.exe' -PassThru
 if (!$process.WaitForExit(90000)) {
     $process.Kill()
     Write-Host "::error::Native smoke timed out"

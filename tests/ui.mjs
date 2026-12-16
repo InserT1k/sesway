@@ -101,6 +101,7 @@ try {
   await page.keyboard.press('Enter');
   await page.getByLabel('Перемкнути тему',{ exact:true }).last().press('Control+Shift+Y');
   await page.locator('dialog .primary').click();
+  await page.locator('dialog[open]').waitFor({ state:'detached' });
   await page.keyboard.press('Control+Shift+Y');
   await page.waitForSelector('body.light');
   await page.close();

@@ -59,7 +59,7 @@ async function edit(profile = {}) {
   const errors = {};
   function add(parent, key, fallback = '', range = null, wide = false) {
     const value = profile[key] ?? fallback;
-    const field = key === 'auth' ? select({ password:t('password'), key:t('key'), managed:t('managed'), interactive:t('interactive') },value)
+    const field = key === 'auth' ? select({ password:t('password'), key:t('key'), managed:t('managed'), agent:t('agent'), interactive:t('interactive') },value)
       : input(key,value,range ? 'number' : 'text');
     if (range) [field.min, field.max] = range;
     field.required = range != null || ['name','host','user'].includes(key);

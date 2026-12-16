@@ -207,5 +207,17 @@
   "disconnect": "Session ended",
   "unsafeAcl": "Policy file ignored due to access rights",
   "policy": "Policy",
-  "splitHint": "Open two tabs first"
+  "splitHint": "Open two tabs first",
+  "agent": "OpenSSH agent",
+  "agentError": "Agent unavailable or no compatible keys. Check the ssh-agent service.",
+  "renameKey": "Rename key",
+  "installKey": "Install public key on server",
+  "addAgent": "Add key file to agent",
+  "changePhrase": "Change file passphrase",
+  "externalKey": "Choose the original file. OpenSSH prompts in a separate window. After changing the passphrase, reimport the file.",
+  "keyCommand": "Verify the command and target SSH session. Only run it in a POSIX shell.",
+  "keyProtected": "Passphrase protected",
+  "unprotected": "No passphrase",
+  "emptyPhrase": "Leave the original without a passphrase? Set one in the OpenSSH window to protect the original.",
+  "elevate": "Open elevated PowerShell"
 }
