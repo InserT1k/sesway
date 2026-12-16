@@ -16,6 +16,12 @@
     <Content Include="web/**/*" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../../THIRD-PARTY-NOTICES.md" Link="THIRD-PARTY-NOTICES.md" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
+  <PropertyGroup Condition="'$(WindowsSmoke)' == 'true'">
+    <DefineConstants>$(DefineConstants);WINDOWS_SMOKE</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(WindowsSmoke)' == 'true'">
+    <Compile Include="../../tests/windows/Smoke.cs" />
+  </ItemGroup>
   <Target Name="CheckAssets" BeforeTargets="Build" Condition="!Exists('web/vendor/xterm.js')">
     <Error Text="Run npm ci and npm run assets in the repository root." />
   </Target>

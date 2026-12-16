@@ -1,0 +1,71 @@
+using System.IO;
+using System.Text.Json;
+using Microsoft.Web.WebView2.Core;
+
+namespace HostDesk.App;
+
+// Compiled exclusively in the separate Windows CI smoke build.
+public partial class App
+{
+    private static string Report => Path.GetFullPath("artifacts/smoke");
+
+    private async Task Smoke(CoreWebView2 web)
+    {
+        Directory.CreateDirectory(Report);
+        var step = "Loading the native window";
+        async Task WaitFor(string condition)
+        {
+            for (int attempt = 0; attempt < 100; attempt++)
+            {
+                if (await web.ExecuteScriptAsync($"Boolean({condition})") == "true") return;
+                await Task.Delay(200);
+            }
+            throw new TimeoutException(step);
+        }
+        try
+        {
+            await WaitFor("document.querySelector('#empty h1') && !document.body.hidden");
+            step = "New profile";
+            await web.ExecuteScriptAsync("document.querySelector('#empty .primary').click()");
+            await WaitFor("document.querySelector('dialog select')");
+            await web.ExecuteScriptAsync("""
+                const protocol = document.querySelector('dialog select');
+                protocol.value = 'localPS';
+                protocol.dispatchEvent(new Event('change'));
+                document.querySelector('dialog input').value = 'Windows PowerShell';
+                document.querySelector('dialog .primary').click();
+                """);
+            step = "Saving the local profile";
+            await WaitFor("document.querySelector('#tree .item') && !document.querySelector('dialog')");
+            await web.ExecuteScriptAsync("document.querySelector('#tree .item').dispatchEvent(new MouseEvent('dblclick'))");
+            step = "PowerShell prompt via ConPTY";
+            await WaitFor("document.querySelector('.xterm-rows')?.textContent.includes('PS ')");
+            foreach (var width in new[] { 1280, 768, 390 })
+            {
+                MainWindow.Width = width;
+                MainWindow.Height = width == 390 ? 480 : 800;
+                foreach (var theme in new[] { "dark", "light" })
+                {
+                    step = $"{theme}-{width}";
+                    await web.ExecuteScriptAsync($"if (!document.body.classList.contains('{theme}')) document.querySelector('#bar button[title*=\"Ctrl+Shift+L\"]').click()");
+                    await WaitFor($"document.body.classList.contains('{theme}') && innerWidth <= {width} && document.documentElement.scrollWidth <= innerWidth");
+                    await Task.Delay(350);
+                    await using var output = File.Create(Path.Combine(Report,step + ".png"));
+                    await web.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png,output);
+                }
+            }
+            File.WriteAllText(Path.Combine(Report,"passed.txt"),"WPF, WebView2 and PowerShell are running");
+            exiting = true;
+            await controller.Stop();
+            view.Dispose();
+            Shutdown(0);
+        }
+        catch (Exception error)
+        {
+            var state = await web.ExecuteScriptAsync("({title:document.title, ready:document.readyState, notice:document.querySelector('#notice')?.textContent, tab:document.querySelector('.pane .row')?.textContent})");
+            File.WriteAllText(Path.Combine(Report,"error.txt"),step + " " + error.GetType().Name + " " + state);
+            exiting = true;
+            Shutdown(1);
+        }
+    }
+}

@@ -13,8 +13,13 @@ namespace HostDesk.App;
 public partial class App : Application
 {
     private const string Address = "https://hostdesk.invalid/index.html";
+#if WINDOWS_SMOKE
+    private static readonly string Local = Path.Combine(Path.GetTempPath(), "HostDesk-Test-" + Guid.NewGuid());
+    private readonly Store store = new(Local);
+#else
     private static readonly string Local = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "HostDesk");
     private readonly Store store = new(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "HostDesk"));
+#endif
     private readonly string assets = Path.Combine(AppContext.BaseDirectory, "web");
     private FileStream? instance;
     private Dictionary<string,string> messages = [];
@@ -105,10 +110,23 @@ public partial class App : Application
                 Shutdown();
             };
             web.Navigate(Address);
+#if WINDOWS_SMOKE
+            await Smoke(web);
+#endif
         }
+#if WINDOWS_SMOKE
+        catch (Exception error)
+        {
+            Directory.CreateDirectory(Report);
+            File.WriteAllText(Path.Combine(Report, "error.txt"), error.ToString());
+            exiting = true;
+            Shutdown(1);
+        }
+#else
         catch (WebView2RuntimeNotFoundException) { Stop("runtime"); }
         catch (OperationCanceledException) { Shutdown(); }
         catch (Exception) { Stop("startup"); }
+#endif
     }
 
     private void Dispatch(string raw)

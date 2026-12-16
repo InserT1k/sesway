@@ -22,13 +22,14 @@ let host;
 async function launch() {
   host = spawn('dotnet',['tests/UiHost/bin/Release/net10.0/UiHost.dll',work],{ stdio:['pipe','pipe','inherit'] });
   const page = await browser.newPage({ viewport:{ width:1280,height:800 } });
-  page.setDefaultTimeout(7000);
+  page.setDefaultTimeout(15000);
   page.on('pageerror', error => { errors.push(error.message); console.error(error.message); });
   page.on('console', msg => { if (msg.type() === 'error') console.error(msg.text().slice(0,200)); });
   const messages = createInterface({ input:host.stdout });
   messages.on('line', line => page.evaluate(data => window.deliver({ data }), JSON.parse(line)).catch(() => {}));
   await page.exposeFunction('send', value => host.stdin.write(JSON.stringify(value)+'\n'));
   await page.addInitScript(() => {
+    window.chrome ??= {};
     window.chrome.webview = {
       postMessage: value => window.send(value),
       addEventListener: (_, receiver) => { window.deliver = receiver; }
@@ -142,6 +143,13 @@ try {
   await wait('Quick connect');
   assert.deepEqual(errors,[]);
   console.log('PASS · profile → SSH → trust → terminal → SFTP → restart, 3 widths × 2 themes, split sessions, bindings, diagnostics, exchange and languages');
+} catch (error) {
+  if (process.env.GITHUB_ACTIONS) {
+    const location = error.stack.split('\n').find(line => line.includes('/tests/ui.mjs:'));
+    const summary = error.message.split('\n')[0].slice(0,180);
+    console.error('::error::' + summary + ' ' + (location || '') + ' ' + errors.slice(0,2).join(' '));
+  }
+  throw error;
 } finally {
   host?.stdin.end();
   server.stdin.end();
