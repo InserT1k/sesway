@@ -51,7 +51,7 @@ public partial class App : Application
                 CaptionHeight = 0, GlassFrameThickness = new Thickness(0), CornerRadius = new CornerRadius(0),
                 ResizeBorderThickness = new Thickness(5), UseAeroCaptionButtons = false
             });
-            MainWindow.Closed += (_, _) => Shutdown();
+            MainWindow.Closed += (_, _) => { if (!exiting) Shutdown(); };
             MainWindow.Show();
             var environment = await CoreWebView2Environment.CreateAsync(null, Path.Combine(Local, "WebView2"));
             await view.EnsureCoreWebView2Async(environment);
@@ -89,18 +89,8 @@ public partial class App : Application
             {
                 if (args.Source != Address || exiting) return;
                 var raw = args.WebMessageAsJson;
-                if (raw.Length > 2_000_000) return;
-                var message = JsonSerializer.Deserialize<JsonElement>(raw, Store.Json);
-                switch (message.GetProperty("op").GetString())
-                {
-                    case "minimize": MainWindow.WindowState = WindowState.Minimized; break;
-                    case "maximize":
-                        MainWindow.WindowState = MainWindow.WindowState == WindowState.Normal
-                            ? WindowState.Maximized : WindowState.Normal;
-                        break;
-                    case "quit": MainWindow.Close(); break;
-                    default: controller.Receive(message); break;
-                }
+                // Let WebView2 finish its callback before opening any modal Windows dialogs.
+                Dispatcher.InvokeAsync(() => Dispatch(raw));
             };
             MainWindow.Closing += async (_, args) =>
             {
@@ -109,6 +99,7 @@ public partial class App : Application
                 if (controller.Active && MessageBox.Show(MainWindow, messages["closeAll"], "HostDesk",
                     MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes) return;
                 exiting = true;
+                await Task.Yield();
                 await controller.Stop();
                 view.Dispose();
                 Shutdown();
@@ -118,6 +109,26 @@ public partial class App : Application
         catch (WebView2RuntimeNotFoundException) { Stop("runtime"); }
         catch (OperationCanceledException) { Shutdown(); }
         catch (Exception) { Stop("startup"); }
+    }
+
+    private void Dispatch(string raw)
+    {
+        if (exiting || raw.Length > 2_000_000) return;
+        JsonElement message;
+        try { message = JsonSerializer.Deserialize<JsonElement>(raw, Store.Json); }
+        catch (JsonException) { return; }
+        if (message.ValueKind != JsonValueKind.Object || !message.TryGetProperty("op", out var op)
+            || op.ValueKind != JsonValueKind.String) return;
+        switch (op.GetString())
+        {
+            case "minimize": MainWindow.WindowState = WindowState.Minimized; break;
+            case "maximize":
+                MainWindow.WindowState = MainWindow.WindowState == WindowState.Normal
+                    ? WindowState.Maximized : WindowState.Normal;
+                break;
+            case "quit": MainWindow.Close(); break;
+            default: controller.Receive(message); break;
+        }
     }
 
     private async Task<T> Read<T>(string name) =>

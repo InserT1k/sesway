@@ -43,6 +43,7 @@ header button.caption { height:40px; width:40px; border-radius:0; }
 button.danger,button.danger:hover { color:var(--button-danger-text); background:var(--button-danger-bg); border-color:transparent; }
 button.primary:hover,button.danger:hover { border-color:currentColor; }
 button:active { background:var(--selection-bg); }
+.pane.bell { outline:2px solid var(--warning); outline-offset:-2px; }
 button:disabled { cursor:default; color:var(--hint); background:transparent; }
 svg { flex:none; width:16px; height:16px; stroke-width:1.65; }
 input,select {
@@ -147,3 +148,17 @@ textarea {
   color:var(--text-primary); border:1px solid var(--border-strong); border-radius:3px;
 }
 textarea::placeholder { color:var(--hint); }
+#panes.vertical { flex-direction:row; }
+#panes.vertical .pane + .pane { border-left:2px solid var(--border-strong); }
+#panes.horizontal .pane + .pane { border-top:2px solid var(--border-strong); }
+#panes.vertical .current, #panes.horizontal .current { outline:1px solid var(--accent); outline-offset:-1px; }
+#tree .item { content-visibility:auto; contain-intrinsic-size:auto 28px; }
+#tree > p { padding:8px; }
+.commands { max-height:48vh; overflow:auto; }
+.commands small { font-size:12px; }
+.binding { justify-content:space-between; }
+.binding input { width:145px; }
+@media (forced-colors:active) {
+  :focus-visible { outline:2px solid Highlight; }
+  .active { border:1px solid Highlight; }
+}

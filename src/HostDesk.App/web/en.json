@@ -192,5 +192,20 @@
   "signed": "Signed build",
   "commands": "Command palette",
   "commandSearch": "Command or profile",
-  "saveBuffer": "Save scrollback to file"
+  "saveBuffer": "Save scrollback to file",
+  "nextTab": "Next tab",
+  "previousTab": "Previous tab",
+  "closeTab": "Close tab",
+  "bindings": "Shortcuts",
+  "shortcutHint": "Press Ctrl or Ctrl+Shift with a letter, Tab or comma in the field.",
+  "conflict": "Shortcut already assigned",
+  "vertical": "Split vertically",
+  "horizontal": "Split horizontally",
+  "single": "Unsplit",
+  "rename": "Rename tab",
+  "record": "Save scrollback",
+  "disconnect": "Session ended",
+  "unsafeAcl": "Policy file ignored due to access rights",
+  "policy": "Policy",
+  "splitHint": "Open two tabs first"
 }

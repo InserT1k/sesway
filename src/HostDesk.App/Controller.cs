@@ -256,6 +256,7 @@ internal sealed class Controller(Store store, string local, Action<object> send,
                     data = await Task.Run(() => store.Update(w => w with
                     {
                         Theme = Get("theme"), Language = Get("language"),
+                        Bindings = message.GetProperty("bindings").Deserialize<Dictionary<string,string>>(Store.Json)!,
                         DarkTerminal = message.GetProperty("darkTerminal").GetBoolean(),
                         Sidebar = message.GetProperty("sidebar").GetInt32(), Files = message.GetProperty("files").GetInt32()
                     }));
@@ -324,8 +325,8 @@ internal sealed class Controller(Store store, string local, Action<object> send,
         finally
         {
             tab.Lifetime.Cancel();
-            await Task.Run(() => tab.Connection?.Dispose());
-            tabs.TryRemove(id, out _);
+            try { await Task.Run(() => tab.Connection?.Dispose()); }
+            finally { tabs.TryRemove(id, out _); }
         }
     }
 

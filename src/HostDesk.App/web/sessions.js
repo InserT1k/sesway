@@ -4,6 +4,44 @@ import { showFiles, hideFiles, toggleFiles } from './files.js';
 const tabs = new Map();
 export let active;
 let prompts = Promise.resolve();
+let companion;
+let orientation = '';
+export function split(direction) {
+  if (direction && tabs.size < 2) return notify('splitHint');
+  orientation = direction;
+  companion = direction ? [...tabs.values()].reverse().find(t => t !== active) : null;
+  renderTabs();
+}
+
+export function switchPane() {
+  if (!companion || innerWidth <= 768) return false;
+  activate(companion);
+  return true;
+}
+
+export async function rename() {
+  if (!active) return;
+  const field = input('name',active.label || active.profile.name);
+  if (await modal('rename',[field],[['cancel',''],['save','ok','primary']],field,() => !!field.value.trim())) {
+    active.label = field.value.trim();
+    renderTabs();
+  }
+}
+
+export async function saveBuffer() {
+  const buffer = active.term.buffer.active;
+  const lines = [];
+  let size = 0;
+  for (let i = 0; i < buffer.length; i++) {
+    const row = buffer.getLine(i);
+    const text = row.translateToString(true);
+    if (i && !row.isWrapped) lines.push('\n');
+    size += text.length;
+    if (size > 900000) return notify('invalid');
+    lines.push(text);
+  }
+  await call('saveText',{ text:lines.join('') });
+}
 
 function theme() {
   const palette = colors[state.darkTerminal ? 'dark' : state.theme];
@@ -31,18 +69,21 @@ setInterval(status, 1000);
 
 export function renderTabs() {
   $('#tabs').replaceChildren();
+  const divided = companion && innerWidth > 768;
+  $('#panes').className = divided ? orientation : '';
   $('#tabs').hidden = tabs.size === 0;
   $('#empty').hidden = tabs.size > 0;
   for (const tab of tabs.values()) {
     const current = tab === active;
-    const select = button(tab.profile.name, () => activate(tab), 'Terminal', '');
-    select.replaceChildren(icon('Terminal'), el('span','cut',tab.profile.name),
+    const select = button(tab.label || tab.profile.name, () => activate(tab), 'Terminal', '');
+    select.replaceChildren(icon('Terminal'), el('span','cut',tab.label || tab.profile.name),
       el('small', '', t(tab.status)));
     const group = el('div', current ? 'tab active' : 'tab', select,
       button('close', () => closeTab(tab), 'X', 'icon','Ctrl+W'));
     $('#tabs').append(group);
     if (current) group.scrollIntoView({ block:'nearest', inline:'nearest' });
-    tab.pane.hidden = !current;
+    tab.pane.hidden = !current && !(divided && tab === companion);
+    tab.pane.classList.toggle('current',current);
     tab.term.options.theme = theme();
     tab.banner.replaceChildren();
     if (tab.status === 'disconnected') {
@@ -57,6 +98,7 @@ export function renderTabs() {
 }
 
 function activate(tab) {
+  if (tab === companion) companion = active;
   active = tab;
   hideFiles();
   renderTabs();
@@ -71,6 +113,7 @@ function activate(tab) {
 export async function closeTab(tab) {
   if (!tab) return;
   if (tab.status === 'connected' && !await confirmAction('closeOne', tab.profile.name, 'close')) return;
+  if (companion === tab || active === tab) companion = null;
   tabs.delete(tab.id);
   tab.observer.disconnect();
   tab.term.dispose();
@@ -152,7 +195,8 @@ async function connect(tab) {
   tab.algorithms = '';
   tab.path = tab.profile.directory || '.';
   tab.entries = null;
-  tab.term.reset();
+  if (tab.error) tab.term.writeln('');
+  else tab.term.reset();
   activate(tab);
   const { cols, rows } = tab.term;
   try {
@@ -161,6 +205,7 @@ async function connect(tab) {
   } catch (error) { tab.error = error; }
   if (!tabs.has(tab.id)) return;
   tab.status = 'disconnected';
+  window.dispatchEvent(new Event('activeTab'));
   tab.filesOpen = false;
   if (active === tab) hideFiles();
   renderTabs();
@@ -212,9 +257,16 @@ export function openTab(profile) {
   const id = crypto.randomUUID();
   const tab = { id, term, fit, search:finder, profile, pane, banner, started:Date.now() };
   tabs.set(id,tab);
+  screen.addEventListener('focusin', () => {
+    if (active !== tab && companion === tab) activate(tab);
+  });
   tab.observer = new ResizeObserver(() => { if (screen.clientWidth && screen.clientHeight) fit.fit(); });
   tab.observer.observe(screen);
   term.onResize(() => resize(tab));
+  term.onBell(() => {
+    pane.classList.add('bell');
+    setTimeout(() => pane.classList.remove('bell'),180);
+  });
   term.onData(text => {
     if (tab.status === 'connected') call('input', { id, text });
   });
@@ -244,9 +296,9 @@ export function openTab(profile) {
   connect(tab);
 }
 
-export function shortcut(event) {
+export function shortcut(code) {
   if (!active) return;
-  switch (event.code) {
+  switch (code) {
     case 'KeyS': toggleFiles(active); break;
     case 'KeyC':
       if (active.term.hasSelection()) call('copy',{ text:active.term.getSelection() });

@@ -84,11 +84,32 @@ try {
       assert.ok(await page.evaluate(() => document.querySelector('header').scrollWidth <= innerWidth));
     }
   }
+  await page.setViewportSize({ width:1280,height:800 });
+  await page.keyboard.press('Control+Shift+P');
+  await page.getByPlaceholder('Команда або профіль').fill('web-01');
+  await page.keyboard.press('Enter');
+  await page.locator('input[type=password]').fill(password);
+  await page.locator('dialog button.primary').click();
+  await page.locator('.tab.active').getByText('Активна').waitFor();
+  await page.keyboard.press('Control+Shift+D');
+  await page.locator('.vertical .pane:visible').nth(1).waitFor();
+  await page.keyboard.press('Control+Shift+E');
+  await page.locator('.horizontal .pane:visible').nth(1).waitFor();
+  await page.keyboard.press('Control+Shift+P');
+  await page.getByPlaceholder('Команда або профіль').fill('Клавіші');
+  await page.keyboard.press('Enter');
+  await page.getByLabel('Перемкнути тему',{ exact:true }).last().press('Control+Shift+Y');
+  await page.locator('dialog .primary').click();
+  await page.keyboard.press('Control+Shift+Y');
+  await page.waitForSelector('body.light');
   await page.close();
   host.stdin.end();
   await once(host,'exit');
   page = await launch();
   await page.locator('#tree').getByText('web-01').waitFor();
+  await page.waitForSelector('body.light');
+  await page.keyboard.press('Control+Shift+Y');
+  await page.waitForSelector('body.dark');
   assert.equal(await page.locator('.tab').count(),0);
   assert.ok(!readFileSync(join(work,'workspace.json'),'utf8').includes(password));
   await click('Утиліти');
@@ -114,8 +135,13 @@ try {
   await click('Імпортувати SSH config');
   await click('Імпортувати');
   await page.locator('#tree').getByText('lab-01').waitFor();
+  await page.keyboard.press('Control+Comma');
+  await page.getByRole('combobox',{ name:'Мова' }).selectOption('en');
+  await page.locator('dialog[open]').getByText('Settings',{ exact:true }).waitFor();
+  await page.keyboard.press('Escape');
+  await wait('Quick connect');
   assert.deepEqual(errors,[]);
-  console.log('PASS · profile → SSH → trust → terminal → SFTP → restart, 3 widths × 2 themes');
+  console.log('PASS · profile → SSH → trust → terminal → SFTP → restart, 3 widths × 2 themes, split sessions, bindings, diagnostics, exchange and languages');
 } finally {
   host?.stdin.end();
   server.stdin.end();

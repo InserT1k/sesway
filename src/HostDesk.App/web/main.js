@@ -2,7 +2,7 @@ import { tools, logViewer } from './tools.js';
 import { keyManager } from './keys.js';
 import { exchange } from './exchange.js';
 import { $, el, t, call, icon, button, input, modal, confirmAction, notify, state, settings, update, post, init, date } from './ui.js';
-import { active, openTab, renderTabs, closeTab, cycle, shortcut } from './sessions.js';
+import { active, openTab, renderTabs, split, switchPane, rename, saveBuffer, closeTab, cycle, shortcut } from './sessions.js';
 import { toggleFiles, hideFiles, showFiles } from './files.js';
 
 const policy = await call('policy');
@@ -127,7 +127,8 @@ async function edit(profile = {}) {
   }
   kind.onchange = () => { toggleProtocol(); controls.port.value = kind.value === 'remotePS' ? (ssl.checked ? 5986 : 5985) : remote.hidden ? 22 : 3389; };
   toggleProtocol();
-  const result = await modal(profile.id ? 'edit' : 'new',[el('label','',t('type'),kind),fields,remote,shellForm,details],
+  const generalError = el('p','error');
+  const result = await modal(profile.id ? 'edit' : 'new',[el('label','',t('type'),kind),fields,remote,shellForm,details,generalError],
     [['cancel',''],['save','save','primary']],controls.name,async () => {
       const next = { ...profile,rdp:null,powerShell:null,keyId:null };
       if (!keyField.hidden) {
@@ -168,7 +169,8 @@ async function edit(profile = {}) {
         selected = state.profiles.find(p => p.name === next.name);
         return true;
       } catch (error) {
-        errors[error === 'invalid' ? 'host' : 'name'].textContent = t(error);
+        const target = error === 'duplicateName' ? errors.name : generalError;
+        target.textContent = t(error);
         return false;
       }
     });
@@ -236,6 +238,7 @@ function actions() {
     button('remove',async () => {
       if (await confirmAction('remove',profile.name,'remove')) await update('remove',{ profileId:profile.id });
     },'Trash2','icon'));
+  if (policy.disableProfiles) bar.replaceChildren(bar.firstChild);
 }
 
 async function preferences() {
@@ -263,7 +266,7 @@ async function preferences() {
   };
   dark.onchange = () => settings({ darkTerminal:dark.checked });
   await modal('settings',[el('label','',t('language'),language),
-    button('theme',toggleTheme,'SunMoon'),el('label','row',dark,t('darkTerminal')),
+    button('theme',toggleTheme,'SunMoon'),button('bindings',editBindings,'Keyboard'),el('label','row',dark,t('darkTerminal')),
     el('h3','',t('known')),hosts,el('h3','',t('about')),el('p','','HostDesk ' + build.version + ' · ' + t(build.signature))],[['close','']],language);
 
 }
@@ -289,8 +292,8 @@ function render() {
   files.disabled = !active?.files || active.status !== 'connected';
   if (active && files.disabled) files.title = t('noFiles');
   bar.replaceChildren(button('profiles',toggleSide,'PanelLeft','icon','Ctrl+B'),el('strong','','HostDesk'),
-    field,go,el('div','space'),files,button('theme',toggleTheme,state.theme === 'dark' ? 'Sun' : 'Moon','icon','Ctrl+Shift+L'));
-  if (active && !active.profile.id) bar.append(button('save',() => edit(active.profile),'Save','icon'));
+    field,go,el('div','space'),button('commands',palette,'Command','icon','Ctrl+Shift+P'),files,button('theme',toggleTheme,state.theme === 'dark' ? 'Sun' : 'Moon','icon','Ctrl+Shift+L'));
+  if (active && !active.profile.id && !policy.disableProfiles) bar.append(button('save',() => edit(active.profile),'Save','icon'));
   for (const [op,symbol] of [['minimize','Minus'],['maximize','Square'],['quit','X']])
     bar.append(button(op === 'quit' ? 'close' : op,() => post({ op }),symbol,'icon caption'));
 
@@ -339,26 +342,111 @@ function splitter(selector, key, min, max) {
   };
 }
 
+const defaults = {
+  commands:'Ctrl+Shift+P',quick:'Ctrl+K',new:'Ctrl+T',closeTab:'Ctrl+W',
+  nextTab:'Ctrl+Tab',previousTab:'Ctrl+Shift+Tab',profiles:'Ctrl+B',settings:'Ctrl+,',
+  vertical:'Ctrl+Shift+D',horizontal:'Ctrl+Shift+E',copyText:'Ctrl+Shift+C',
+  insert:'Ctrl+Shift+V',search:'Ctrl+Shift+F',files:'Ctrl+Shift+S',theme:'Ctrl+Shift+L'
+};
+
+function commands() {
+  const actions = {
+    commands:palette,quick:() => quick.focus(),profiles:toggleSide,theme:toggleTheme,
+    settings:preferences,keys:keyManager,log:logViewer,bindings:editBindings
+  };
+  if (!policy.disableTools) actions.tools = tools;
+  if (!policy.disableProfiles) Object.assign(actions,{ new:() => edit(),exchange });
+  if (active) Object.assign(actions,{
+    closeTab:() => closeTab(active),nextTab:() => cycle(false),previousTab:() => cycle(true),
+    vertical:() => split('vertical'),horizontal:() => split('horizontal'),single:() => split(''),
+    copyText:() => shortcut('KeyC'),insert:() => shortcut('KeyV'),search:() => shortcut('KeyF'),
+    saveBuffer,rename,copy:() => launch(active.profile)
+  });
+  if (active?.files && active.status === 'connected') actions.files = () => toggleFiles(active);
+  if (selected && !policy.disableProfiles) actions.edit = () => edit(selected);
+  return actions;
+}
+
+function binding(event) {
+  if (!event.ctrlKey || event.altKey || event.metaKey || !/^(Key[A-Z]|Tab|Comma)$/.test(event.code)) return '';
+  return 'Ctrl+' + (event.shiftKey ? 'Shift+' : '') + event.code.replace('Key','').replace('Comma',',');
+}
+
+async function editBindings() {
+  const current = { ...defaults,...state.bindings };
+  const feedback = el('p','error');
+  const fields = Object.keys(defaults).map(name => {
+    const field = input(name,current[name]);
+    field.readOnly = true;
+    field.onkeydown = event => {
+      const key = binding(event);
+      if (!key) return;
+      event.preventDefault();
+      if (Object.values(current).includes(key) && current[name] !== key) {
+        feedback.textContent = t('conflict');
+        return;
+      }
+      feedback.textContent = '';
+      current[name] = field.value = key;
+    };
+    return el('label','row binding',t(name),field);
+  });
+  await modal('bindings',[el('p','hint',t('shortcutHint')),feedback,...fields],
+    [['cancel',''],['save','save','primary']],null,async () => {
+      await settings({ bindings:current });
+      return true;
+    });
+}
+
+async function palette() {
+  const search = input('commandSearch');
+  const results = el('div','commands');
+  const actions = commands();
+  const keys = { ...defaults,...state.bindings };
+  let execute;
+  function draw() {
+    results.replaceChildren();
+    const query = search.value.toLowerCase().trim();
+    function row(label,detail,action) {
+      if (!(label + ' ' + detail).toLowerCase().includes(query)) return;
+      const item = el('button','item',el('span','',label),el('small','',detail));
+      item.type = 'button';
+      item.onclick = () => { execute = action; item.closest('dialog').close(); };
+      results.append(item);
+    }
+    for (const [key,run] of Object.entries(actions))
+      if (key !== 'commands') row(t(key), keys[key] ?? '',run);
+    for (const profile of state.profiles) row(profile.name,profile.host,() => launch(profile));
+    if (!results.childElementCount) results.append(t('nothing'));
+  }
+  search.oninput = draw;
+  search.onkeydown = event => {
+    if (event.key === 'Enter') { event.preventDefault(); results.querySelector('button')?.click(); }
+    if (event.key === 'ArrowDown') results.querySelector('button')?.focus();
+  };
+  draw();
+  await modal('commands',[search,results],[['cancel','']],search);
+  execute?.();
+}
+
 document.addEventListener('keydown', event => {
   if ($('dialog[open]')) return;
-  if (event.key === 'Escape' && compact.matches) { side.hidden = true; hideFiles(); }
-  if (!event.ctrlKey) return;
-  if (event.shiftKey && ['KeyC','KeyV','KeyS','KeyF','KeyL'].includes(event.code)) {
-    event.preventDefault();
-    if (event.code === 'KeyL') toggleTheme();
-    else shortcut(event);
-    return;
+  if (event.key === 'Escape' && compact.matches && !event.target.closest('.terminal')) {
+    side.hidden = true;
+    hideFiles();
   }
-  if (event.target.closest('.terminal')) return;
-  const actions = { KeyB:toggleSide, KeyK:() => quick.focus(), KeyT:() => edit(), KeyW:() => closeTab(active),
-    Tab:() => cycle(event.shiftKey), Comma:preferences };
-  if (actions[event.code]) {
-    event.preventDefault();
-    actions[event.code]();
-  }
+  if (event.altKey && event.key.startsWith('Arrow') && switchPane()) { event.preventDefault(); event.stopPropagation(); return; }
+  if (event.target.closest('.terminal') && !event.shiftKey) return;
+  const key = binding(event);
+  if (!key) return;
+  const action = Object.entries({ ...defaults,...state.bindings }).find(([,value]) => value === key);
+  if (!action) return;
+  event.preventDefault();
+  event.stopPropagation();
+  commands()[action[0]]?.();
 },true);
 filter.oninput = renderTree;
-compact.onchange = () => { side.hidden = $('#left').hidden = compact.matches; };
+compact.onchange = () => { side.hidden = $('#left').hidden = compact.matches; if (state) renderTabs(); };
 compact.onchange();
 splitter('#left','sidebar',200,420);
 splitter('#right','files',240,800);

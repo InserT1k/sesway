@@ -13,14 +13,17 @@ export const post = data => bridge.postMessage(data);
 export function call(op, payload = {}) {
   return new Promise((resolve, reject) => {
     const seq = ++sequence;
+    const message = { op, seq, ...payload };
+    if (JSON.stringify(message).length > 1900000) return reject('invalid');
     pending.set(seq, { resolve, reject });
-    post({ op, seq, ...payload });
+    post(message);
   });
 }
 
 bridge.addEventListener('message', ({ data }) => {
   if (data.seq) {
     const callback = pending.get(data.seq);
+    if (!callback) return;
     pending.delete(data.seq);
     if (data.error) callback.reject(data.error);
     else callback.resolve(data.data);
@@ -50,7 +53,7 @@ export async function update(op, payload) {
 
 export function settings(changes) {
   const { theme, language, darkTerminal, sidebar, files } = state;
-  return update('settings', { theme, language, darkTerminal, sidebar, files, ...changes });
+  return update('settings', { theme, language, darkTerminal, sidebar, files, bindings:state.bindings, ...changes });
 }
 
 export function el(tag, className = '', ...children) {
@@ -66,6 +69,7 @@ export function icon(name) {
 
 export function button(key, action, symbol, className = '', shortcut = '') {
   const b = el('button', className);
+  if (shortcut && state?.bindings[key]) shortcut = state.bindings[key];
   b.type = 'button';
   b.title = t(key) + (shortcut ? ' · ' + shortcut : '');
   b.setAttribute('aria-label', b.title);
@@ -88,6 +92,12 @@ export function input(key, value = '', type = 'text') {
 }
 
 export function notify(error) {
+  const dialog = [...document.querySelectorAll('dialog[open] form')].at(-1);
+  if (dialog && error && error !== 'cancelled') {
+    dialog.querySelector('.notice')?.remove();
+    dialog.prepend(el('p','error notice',t(error)));
+    return;
+  }
   const bar = $('#notice');
   bar.hidden = !error || error === 'cancelled';
   if (!bar.hidden) bar.replaceChildren(el('span','',t(error)), button('close', () => notify(), 'X', 'icon'));
@@ -120,6 +130,7 @@ export function modal(title, content, actions, focus, validate) {
   }
   if (!form.onsubmit) form.onsubmit = event => event.preventDefault();
   dialog.showModal();
+  dialog.addEventListener('cancel', event => { if (submitting) event.preventDefault(); });
   (focus || buttons.firstChild).focus();
   return new Promise(resolve => {
     dialog.onclose = () => {

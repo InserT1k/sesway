@@ -38,6 +38,7 @@ public sealed record Workspace
     public Guid[] Recent { get; init; } = [];
     public string Theme { get; init; } = "dark";
     public string Language { get; init; } = "uk";
+    public Dictionary<string,string> Bindings { get; init; } = [];
     public bool DarkTerminal { get; init; }
     public int Sidebar { get; init; } = 264;
     public int Files { get; init; } = 344;
@@ -64,6 +65,9 @@ public sealed record Workspace
     public void Validate()
     {
         if (Version != 1) throw new NotSupportedException();
+        if (Bindings == null || Bindings.Count > 64 || Bindings.Any(pair => pair.Key.Length > 50 || pair.Value == null ||
+            !System.Text.RegularExpressions.Regex.IsMatch(pair.Value, @"^Ctrl\+(Shift\+)?([A-Z]|Tab|,)$")))
+            throw new InvalidDataException();
         if (Profiles is null || Profiles.Length > 10000 || Hosts is null || Recent is null
             || Hosts.Any(h => h.Value is null || string.IsNullOrEmpty(h.Value.Sha256))
             || Language is not ("uk" or "en") || Theme is not ("dark" or "light")
