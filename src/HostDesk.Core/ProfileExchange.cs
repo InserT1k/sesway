@@ -1,0 +1,136 @@
+using System.Text;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+
+namespace HostDesk.Core;
+
+public sealed record ProfileExchange(int Version, Profile[] Profiles)
+{
+    public static byte[] Export(Workspace state) =>
+        JsonSerializer.SerializeToUtf8Bytes(new ProfileExchange(1, state.Profiles.Select(Portable).ToArray()), Store.Json);
+
+    private static Profile Portable(Profile p) => p with
+    {
+        KeyId = null, Auth = p.Auth == "managed" ? "key" : p.Auth
+    };
+
+    public static ProfileExchange Parse(string json)
+    {
+        var data = JsonSerializer.Deserialize<ProfileExchange>(json, Store.Json);
+        if (data?.Version != 1 || data.Profiles is null || data.Profiles.Length > 1000)
+            throw new InvalidDataException();
+        foreach (var profile in data.Profiles)
+        {
+            if (profile == null) throw new InvalidDataException();
+            profile.Validate();
+        }
+        return data with { Profiles = data.Profiles.Select(Portable).ToArray() };
+    }
+
+    public static Workspace Merge(Workspace current, Profile[] incoming, string[] decisions)
+    {
+        if (incoming.Length != decisions.Length || incoming.Length > 1000) throw new InvalidDataException();
+        for (var i = 0; i < incoming.Length; i++)
+        {
+            var profile = incoming[i];
+            if (decisions[i] == "skip") continue;
+            var match = current.Profiles.FirstOrDefault(p =>
+                p.Name.Equals(profile.Name, StringComparison.OrdinalIgnoreCase));
+            var id = decisions[i] switch
+            {
+                "add" when match == null => Guid.Empty,
+                "replace" when match != null => match.Id,
+                _ => throw new InvalidOperationException("duplicate")
+            };
+            current = current.Upsert(profile with { Id = id });
+        }
+        return current;
+    }
+
+    public static string Read(string path)
+    {
+        using var stream = File.OpenRead(path);
+        if (stream.Length > 1024 * 1024) throw new InvalidDataException();
+        using var reader = new StreamReader(stream, new UTF8Encoding(false, true));
+        return reader.ReadToEnd();
+    }
+}
+
+public sealed record SshPreview(Profile[] Profiles, string[] Warnings);
+
+public static class OpenSshConfig
+{
+    private sealed record Block(string[] Patterns, Dictionary<string,string> Values)
+    {
+        public bool Matches(string alias)
+        {
+            bool included = false;
+            foreach (var pattern in Patterns)
+            {
+                bool exclude = pattern.StartsWith('!');
+                var glob = exclude ? pattern[1..] : pattern;
+                if (!System.IO.Enumeration.FileSystemName.MatchesSimpleExpression(glob, alias)) continue;
+                if (exclude) return false;
+                included = true;
+            }
+            return included;
+        }
+    }
+
+    public static SshPreview Parse(string config, string user)
+    {
+        List<Block> blocks = [];
+        List<string> warnings = [];
+        HashSet<string> aliases = new(StringComparer.OrdinalIgnoreCase);
+        Block current = new(["*"],new());
+        blocks.Add(current);
+        foreach (var raw in config.Split('\n'))
+        {
+            var line = raw.Trim();
+            if (line.Length == 0 || line.StartsWith('#')) continue;
+            if (line.Length > 4096 || blocks.Count > 2000 || aliases.Count > 1000 || warnings.Count > 2000)
+                throw new InvalidDataException();
+            var split = line.IndexOfAny([' ', '\t', '=']);
+            if (split < 1) throw new InvalidDataException();
+            var key = line[..split].ToLowerInvariant();
+            if (!Regex.IsMatch(key, "^[a-z][a-z0-9-]{0,63}$")) throw new InvalidDataException();
+            var value = line[split..].TrimStart(' ', '\t', '=').Split('#')[0].Trim().Trim('"');
+            if (key == "host")
+            {
+                var names = value.Split([' ', '\t'],StringSplitOptions.RemoveEmptyEntries);
+                if (names.Length is 0 or > 64) throw new InvalidDataException();
+                current = new(names,new());
+                blocks.Add(current);
+                foreach (var name in names)
+                    if (!name.StartsWith('!') && !name.Contains('*') && !name.Contains('?')) aliases.Add(name);
+                continue;
+            }
+            if (key is "hostname" or "user" or "port" or "identityfile" or "identitiesonly"
+                or "serveraliveinterval" or "connecttimeout")
+            {
+                current.Values.TryAdd(key, value);
+                continue;
+            }
+            warnings.Add(string.Join(' ',current.Patterns) + " · " + key);
+            if (key == "match") current = new(["Match"],new());
+        }
+
+        List<Profile> profiles = [];
+        foreach (var alias in aliases)
+        {
+            Dictionary<string,string> fields = [];
+            foreach (var block in blocks.Where(block => block.Matches(alias)))
+                foreach (var field in block.Values) fields.TryAdd(field.Key, field.Value);
+            string Field(string key, string fallback) => fields.GetValueOrDefault(key,fallback);
+            int Number(string key, int fallback) => fields.ContainsKey(key)
+                ? int.TryParse(fields[key],out var value) ? value : -1 : fallback;
+            var useKey = fields.ContainsKey("identityfile") || Field("identitiesonly","no").Equals("yes",StringComparison.OrdinalIgnoreCase);
+            var profile = new Profile(alias, Field("hostname",alias).Replace("%h",alias),Field("user",user),
+                Number("port",22), useKey ? "key" : "password",
+                KeepAlive:Number("serveraliveinterval",30),Timeout:Number("connecttimeout",20));
+            try { profile.Validate(); profiles.Add(profile); }
+            catch (InvalidDataException) { warnings.Add(alias + " · ⚠"); }
+        }
+        return new(profiles.ToArray(),warnings.ToArray());
+    }
+}

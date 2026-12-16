@@ -39,6 +39,9 @@ public class ConnectionTests
             profile = store.Update(w => w.Upsert(profile)).Profiles.Single();
             using var keyStream = new MemoryStream(Encoding.UTF8.GetBytes(server.GetProperty("key").GetString()!));
             using var key = new PrivateKeyFile(keyStream);
+            var publicInfo = KeyVault.Describe(key,"lab");
+            Assert.StartsWith("ssh-ed25519 ",publicInfo.Public);
+            Assert.DoesNotContain("PRIVATE",publicInfo.Public);
             AuthenticationMethod Auth() => keyLogin ? new PrivateKeyAuthenticationMethod(profile.User, key)
                 : new PasswordAuthenticationMethod(profile.User, server.GetProperty("password").GetString()!);
             using var reject = Auth();

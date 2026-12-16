@@ -6,17 +6,22 @@ namespace HostDesk.Core;
 public sealed record Profile(string Name, string Host, string User, int Port = 22,
     string Auth = "password", string Group = "", string Tags = "", string Environment = "",
     string Note = "", string Directory = ".", int KeepAlive = 30, int Timeout = 20,
-    int Scrollback = 10000, bool Favorite = false, Guid Id = default)
+    int Scrollback = 10000, bool Favorite = false, Guid Id = default, Rdp? Rdp = null, PowerShellOptions? PowerShell = null, Guid? KeyId = null)
 {
     [JsonIgnore]
     public string Endpoint => $"{Host.ToLowerInvariant()}:{Port}";
 
     public void Validate()
     {
+        Rdp?.Validate();
+        PowerShell?.Validate();
+        if (Rdp != null && PowerShell != null) throw new InvalidDataException();
         if (string.IsNullOrWhiteSpace(Name) || string.IsNullOrWhiteSpace(User)
             || string.IsNullOrWhiteSpace(Host) || Uri.CheckHostName(Host) == UriHostNameType.Unknown
+            || Host.Any(c => !char.IsLetterOrDigit(c) && !".:-_".Contains(c))
             || Port is < 1 or > 65535 || Timeout is < 1 or > 300 || KeepAlive is < 0 or > 3600
-            || Scrollback is < 100 or > 100000 || Auth is not ("password" or "key" or "interactive")
+            || Scrollback is < 100 or > 100000 || Auth is not ("password" or "key" or "interactive" or "managed")
+            || Auth == "managed" && (KeyId == null || KeyId == Guid.Empty)
             || new[] { Name, Host, User, Group, Tags, Environment, Directory, Note }
                 .Any(s => s is null || s.Length > 1024 || s.Any(char.IsControl)))
             throw new InvalidDataException();

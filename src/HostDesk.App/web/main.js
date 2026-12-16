@@ -1,4 +1,6 @@
-import { $, el, t, icon, button, input, modal, confirmAction, notify, state, settings, update, post, init, date } from './ui.js';
+import { keyManager } from './keys.js';
+import { exchange } from './exchange.js';
+import { $, el, t, call, icon, button, input, modal, confirmAction, notify, state, settings, update, post, init, date } from './ui.js';
 import { active, openTab, renderTabs, closeTab, cycle, shortcut } from './sessions.js';
 import { toggleFiles, hideFiles, showFiles } from './files.js';
 
@@ -13,7 +15,8 @@ let headerValue = '';
 function launch(profile) {
   if (compact.matches) side.hidden = true;
   notify();
-  openTab(profile);
+  if (profile.rdp) update('rdp',{ profile });
+  else openTab(profile);
 }
 
 function quickField() {
@@ -51,7 +54,7 @@ async function edit(profile = {}) {
   const errors = {};
   function add(parent, key, fallback = '', range = null, wide = false) {
     const value = profile[key] ?? fallback;
-    const field = key === 'auth' ? select({ password:t('password'), key:t('key'), interactive:t('interactive') },value)
+    const field = key === 'auth' ? select({ password:t('password'), key:t('key'), managed:t('managed'), interactive:t('interactive') },value)
       : input(key,value,range ? 'number' : 'text');
     if (range) [field.min, field.max] = range;
     field.required = range != null || ['name','host','user'].includes(key);
@@ -64,6 +67,11 @@ async function edit(profile = {}) {
   add(fields,'port',22,[1,65535]);
   add(fields,'user');
   add(fields,'auth','password');
+  const keys = await call('keys');
+  const managed = select(Object.fromEntries(keys.map(k => [k.id,k.name + ' · ' + k.fingerprint.slice(7,18)])),profile.keyId ?? keys[0]?.id);
+  const keyField = el('label','wide',t('managed'),managed);
+  fields.append(keyField);
+  controls.auth.onchange = () => { keyField.hidden = controls.auth.value !== 'managed' || kind.value !== 'ssh'; };
   add(fields,'group');
   add(fields,'environment');
   add(advanced,'tags');
@@ -72,9 +80,66 @@ async function edit(profile = {}) {
   add(advanced,'keepAlive',30,[0,3600]);
   add(advanced,'timeout',20,[1,300]);
   add(advanced,'scrollback',10000,[100,100000],true);
-  const result = await modal(profile.id ? 'edit' : 'new',[fields,details],
+  const ps = profile.powerShell;
+  const protocol = profile.rdp ? 'rdp' : ps ? (ps.remote ? 'remotePS' : 'localPS') : 'ssh';
+  const kind = select({ ssh:'SSH', rdp:'RDP', localPS:t('localPS'), remotePS:t('remotePS') },protocol);
+  const shell = select({ auto:t('auto'),pwsh:'pwsh.exe',powershell:'powershell.exe' },ps?.shell || 'auto');
+  const folder = input('folder',ps?.folder);
+  const ssl = input('ssl','','checkbox');
+  ssl.checked = ps?.ssl ?? true;
+  const auth = select({ Default:'Default',Kerberos:'Kerberos',Negotiate:'Negotiate' },ps?.authentication || 'Default');
+  const config = input('configuration',ps?.configuration);
+  const remoting = el('div','fields wide',el('label','',t('authentication'),auth),
+    el('label','',t('configuration'),config),el('label','row wide',ssl,t('ssl')));
+  const shellForm = el('div','fields',el('label','',t('folder'),folder),el('label','',t('shell'),shell),remoting);
+  ssl.onchange = () => { controls.port.value = ssl.checked ? 5986 : 5985; };
+  const remote = el('div','fields');
+  const options = {};
+  const model = { domain:'',gateway:'',screen:'full',width:1280,height:800,clipboard:false,drives:false,admin:false,...profile.rdp };
+  for (const [name,value] of Object.entries(model)) {
+    const checkbox = typeof value === 'boolean';
+    const field = name === 'screen' ? select({ full:t('full'),window:t('window'),multi:t('multi') },value)
+      : input(name,value,checkbox ? 'checkbox' : typeof value === 'number' ? 'number' : 'text');
+    if (checkbox) field.checked = value;
+    if (field.type === 'number') { field.min = 200; field.max = 8192; field.required = true; }
+    options[name] = field;
+    remote.append(checkbox ? el('label','row wide',field,t(name)) : el('label','',t(name),field));
+  }
+  function toggleProtocol() {
+    controls.auth.onchange();
+    remote.hidden = kind.value !== 'rdp';
+    shellForm.hidden = !kind.value.endsWith('PS');
+    remoting.hidden = kind.value !== 'remotePS';
+    controls.user.parentElement.hidden = !shellForm.hidden;
+    controls.host.parentElement.hidden = controls.port.parentElement.hidden = kind.value === 'localPS';
+    controls.scrollback.parentElement.hidden = !remote.hidden;
+    for (const key of ['auth','directory','keepAlive','timeout'])
+      controls[key].parentElement.hidden = kind.value !== 'ssh';
+  }
+  kind.onchange = () => { toggleProtocol(); controls.port.value = kind.value === 'remotePS' ? (ssl.checked ? 5986 : 5985) : remote.hidden ? 22 : 3389; };
+  toggleProtocol();
+  const result = await modal(profile.id ? 'edit' : 'new',[el('label','',t('type'),kind),fields,remote,shellForm,details],
     [['cancel',''],['save','save','primary']],controls.name,async () => {
-      const next = { ...profile };
+      const next = { ...profile,rdp:null,powerShell:null,keyId:null };
+      if (!keyField.hidden) {
+        if (!managed.value) { errors.auth.textContent = t('keyAbsent'); return false; }
+        next.keyId = managed.value;
+      }
+      if (kind.value !== 'ssh') controls.auth.value = 'password';
+      if (!shellForm.hidden) {
+        next.powerShell = { shell:shell.value,folder:folder.value,remote:!remoting.hidden,
+          ssl:ssl.checked,authentication:auth.value,configuration:config.value.trim() };
+        controls.user.value = 'PowerShell';
+        if (remoting.hidden) controls.host.value = 'localhost';
+      }
+      if (!remote.hidden) {
+        next.rdp = {};
+        for (const [name,field] of Object.entries(options)) {
+          if (!field.reportValidity()) return false;
+          next.rdp[name] = field.type === 'checkbox' ? field.checked :
+            field.type === 'number' ? Number(field.value) : field.value.trim();
+        }
+      }
       let invalid;
       for (const [name,field] of Object.entries(controls)) {
         const value = field.value.trim();
@@ -128,7 +193,7 @@ function renderTree() {
       const start = profile.name.toLowerCase().indexOf(query);
       if (query && start >= 0) label.replaceChildren(profile.name.slice(0,start),
         el('mark','',profile.name.slice(start,start+query.length)),profile.name.slice(start+query.length));
-      const row = el('button','item',icon(profile.favorite ? 'Star' : 'Server'),label,
+      const row = el('button','item',icon(profile.favorite ? 'Star' : profile.rdp ? 'Monitor' : profile.powerShell ? 'Terminal' : 'Server'),label,
         el('small','',profile.environment));
       row.title = profile.user + '@' + profile.host + ':' + profile.port;
       row.classList.toggle('active', (selected?.id ?? active?.profile.id) === profile.id);
@@ -190,7 +255,7 @@ async function preferences() {
   dark.onchange = () => settings({ darkTerminal:dark.checked });
   await modal('settings',[el('label','',t('language'),language),
     button('theme',toggleTheme,'SunMoon'),el('label','row',dark,t('darkTerminal')),
-    el('h3','',t('known')),hosts],[['close','']],language);
+    el('h3','',t('known')),hosts,el('h3','',t('about')),el('p','','HostDesk 0.1.0 · ' + t('unsigned'))],[['close','']],language);
 
 }
 
@@ -222,14 +287,15 @@ function render() {
 
   const nav = $('nav');
   nav.replaceChildren(button('profiles',() => filter.focus(),'Server','icon'));
-  for (const [key,symbol] of [['keys','KeyRound'],['tools','Wrench'],['log','ScrollText']]) {
+  nav.append(button('keys',keyManager,'KeyRound','icon'));
+  for (const [key,symbol] of [['tools','Wrench'],['log','ScrollText']]) {
     const disabled = button(key,null,symbol,'icon');
     disabled.disabled = true;
     disabled.title += ' · ' + t('later');
     nav.append(disabled);
   }
   nav.append(button('settings',preferences,'Settings','icon','Ctrl+,'));
-  $('#heading').replaceChildren(el('h3','',t('profiles')),button('new',() => edit(),'Plus','icon','Ctrl+T'));
+  $('#heading').replaceChildren(el('h3','grow',t('profiles')),button('exchange',exchange,'ArrowLeftRight','icon'),button('new',() => edit(),'Plus','icon','Ctrl+T'));
   filter.placeholder = t('filter');
   filter.setAttribute('aria-label', t('filter'));
   renderTree();

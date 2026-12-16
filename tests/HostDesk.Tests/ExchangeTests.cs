@@ -1,0 +1,72 @@
+using HostDesk.Core;
+using Xunit;
+using System.Text;
+
+namespace HostDesk.Tests;
+
+public class ExchangeTests
+{
+    [Fact]
+    public void WildcardsUseFirstMatchingValueAndDoNotCreateProfiles()
+    {
+        var preview = OpenSshConfig.Parse("""
+            Host web-01
+              HostName web-01.example.test
+              User engineer
+              IdentityFile ~/.ssh/test
+            Host web-* !web-02
+              Port 2222
+            Host web-02
+            Host *
+              User default
+              Port 22
+              ForwardAgent yes
+              ConnectTimeout 7
+              ServerAliveInterval 12
+              ProxyCommand ignored
+            """, "local");
+        Assert.Equal(2,preview.Profiles.Length);
+        var web = preview.Profiles.Single(p => p.Name == "web-01");
+        Assert.Equal(("engineer",2222,"key",7,12),(web.User, web.Port, web.Auth, web.Timeout, web.KeepAlive));
+        Assert.Equal(22,preview.Profiles.Single(p => p.Name == "web-02").Port);
+        Assert.Equal(2,preview.Warnings.Length);
+    }
+
+    [Fact]
+    public void ExchangeIgnoresSecretFieldsAndPreservesLocalIdsOnReplace()
+    {
+        var import = ProfileExchange.Parse("""
+            {"version":1,"profiles":[{"name":"Test","user":"test","host":"example.test",
+              "password":"forbidden","passphrase":"forbidden","privateKey":"forbidden","identityFile":"forbidden"}]}
+            """);
+        var workspace = ProfileExchange.Merge(new Workspace(),import.Profiles,["add"]);
+        var updated = ProfileExchange.Merge(workspace,import.Profiles,["replace"]);
+        Assert.Equal(workspace.Profiles.Single().Id,updated.Profiles.Single().Id);
+        var json = Encoding.UTF8.GetString(ProfileExchange.Export(updated));
+        Assert.DoesNotContain("forbidden",json);
+        Assert.Equal(updated.Profiles.Single(),ProfileExchange.Parse(json).Profiles.Single());
+        Assert.Throws<InvalidOperationException>(() => ProfileExchange.Merge(workspace,import.Profiles,["add"]));
+    }
+
+    [Fact]
+    public void PowerShellRestrictsSessionArguments()
+    {
+        var ps = new PowerShellOptions(Remote:true,Configuration:"Test.Endpoint");
+        var p = new Profile("test","example.test","PowerShell",5986, PowerShell:ps);
+        Assert.Contains("-UseSSL",ps.Arguments(p).Last());
+        Assert.Throws<InvalidDataException>(() => ps.Arguments(p with { Host = "host'; cmd" }));
+        Assert.Throws<InvalidDataException>(() => (ps with { Configuration = "x; cmd" }).Arguments(p));
+        Assert.Equal(["-NoLogo"],new PowerShellOptions().Arguments(p));
+    }
+
+    [Fact]
+    public void RdpRejectsExtraDirectivesAndDisablesRedirection()
+    {
+        var p = new Profile("test","example.test","engineer",3389,Rdp:new Rdp());
+        var output = p.Rdp!.Render(p);
+        Assert.Contains("redirectclipboard:i:0",output);
+        Assert.Contains("drivestoredirect:s:\r\n",output);
+        Assert.DoesNotContain("password",output);
+        Assert.Throws<InvalidDataException>(() => p.Rdp.Render(p with { User = "test\r\nredirectclipboard:i:1" }));
+    }
+}

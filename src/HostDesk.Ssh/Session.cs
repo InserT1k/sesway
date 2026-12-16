@@ -7,7 +7,7 @@ using Renci.SshNet.Common;
 namespace HostDesk.Ssh;
 
 public sealed class UntrustedHostException : Exception;
-public sealed class Session : IDisposable
+public sealed class Session : ITerminal
 {
     private readonly SshClient ssh;
     private readonly SftpClient sftp;

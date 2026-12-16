@@ -14,5 +14,7 @@ internal sealed class TestDesktop(string folder) : IDesktop
     public string OpenFile() => Path.Combine(folder, "payload.bin");
     public string SaveFile(string name) => Path.Combine(folder, "received.bin");
     public string ReadClipboard() => "line1\nline2";
+    public HostDesk.Ssh.ITerminal StartShell(Profile profile, uint cols, uint rows) => throw new NotSupportedException();
+    public void LaunchRdp(string content) => throw new NotSupportedException();
     public void Copy(string text) { }
 }

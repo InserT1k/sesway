@@ -8,6 +8,7 @@ using HostDesk.Core;
 
 using Renci.SshNet;
 using Renci.SshNet.Common;
+using HostDesk.Ssh;
 using Session = HostDesk.Ssh.Session;
 
 namespace HostDesk.App;
@@ -18,6 +19,10 @@ internal interface IDesktop
     string SaveFile(string name);
     string ReadClipboard();
     void Copy(string text);
+    KeyVault? Vault => null;
+    Task Generate(string path, string algorithm, string comment) => throw new NotSupportedException();
+    void LaunchRdp(string content);
+    ITerminal StartShell(Profile profile, uint cols, uint rows);
 }
 
 internal sealed class Controller(Store store, string local, Action<object> send, IDesktop desktop)
@@ -26,7 +31,7 @@ internal sealed class Controller(Store store, string local, Action<object> send,
     {
         public readonly CancellationTokenSource Lifetime = new();
         public readonly SemaphoreSlim Input = new(1);
-        public Session? Connection;
+        public ITerminal? Connection;
         public CancellationTokenSource? Transfer;
     }
 
@@ -66,7 +71,9 @@ internal sealed class Controller(Store store, string local, Action<object> send,
         SshOperationTimeoutException or TimeoutException => "timeoutError",
         SocketException { SocketErrorCode: SocketError.ConnectionRefused } => "refused",
         SocketException => "unreachable",
-        InvalidDataException => "invalid",
+        FileNotFoundException { FileName: "pwsh.exe" } => "noShell",
+        FileNotFoundException { FileName: "mstsc.exe" } => "noRdp",
+        JsonException or InvalidDataException => "invalid",
         IOException { Message: "exists" } => "exists",
         InvalidOperationException { Message: "duplicate" } => "duplicateName",
         SshConnectionException { DisconnectReason: DisconnectReason.KeyExchangeFailed } => "algorithms",
@@ -106,6 +113,69 @@ internal sealed class Controller(Store store, string local, Action<object> send,
                     break;
                 case "copy": desktop.Copy(Get("text")); break;
                 case "load": data = store.Current; break;
+                case "keys":
+                    data = await Task.Run(() => desktop.Vault?.List() ?? []);
+                    break;
+                case "removeKey":
+                    var keyId = message.GetProperty("keyId").GetGuid();
+                    if (store.Current.Profiles.Any(p => p.KeyId == keyId)) throw new InvalidOperationException();
+                    await Task.Run(() => desktop.Vault!.Remove(keyId));
+                    break;
+                case "publicKey":
+                    var destination = desktop.SaveFile("id.pub");
+                    await Task.Run(() =>
+                    {
+                        var publicKey = desktop.Vault!.List().Single(k => k.Id == message.GetProperty("keyId").GetGuid());
+                        File.WriteAllText(destination, publicKey.Public + "\n");
+                    });
+                    break;
+                case "importKey":
+                case "generateKey":
+                    var keyPath = op == "importKey" ? desktop.OpenFile() : desktop.SaveFile("id_hostdesk");
+                    if (op == "generateKey") await desktop.Generate(keyPath,Get("algorithm"),Get("name"));
+                    var reply = await Ask(id,"passphrase",Path.GetFileName(keyPath), CancellationToken.None);
+                    if (reply.Length == 0) throw new OperationCanceledException();
+                    await Task.Run(() => desktop.Vault!.Import(keyPath, Get("name"),reply[1..]));
+                    break;
+                case "rdp":
+                    var profile = ProfileValue();
+                    var rdp = profile.Rdp ?? throw new InvalidDataException();
+                    await Task.Run(() =>
+                    {
+                        desktop.LaunchRdp(rdp.Render(profile));
+                        File.AppendAllText(Path.Combine(local, "security.log"), $"{DateTimeOffset.UtcNow:O} rdp {profile.Endpoint}\n");
+                    });
+                    data = await Task.Run(() => store.Update(w => w.Remember(profile.Id)));
+                    break;
+                case "preview":
+                    var file = desktop.OpenFile();
+                    data = await Task.Run(() =>
+                    {
+                        var content = ProfileExchange.Read(file);
+                        return Get("format") == "ssh"
+                            ? OpenSshConfig.Parse(content, Environment.UserName)
+                            : new SshPreview(ProfileExchange.Parse(content).Profiles, []);
+                    });
+                    break;
+                case "import":
+                    var incoming = message.GetProperty("profiles").Deserialize<Profile[]>(Store.Json)!;
+                    var decisions = message.GetProperty("decisions").Deserialize<string[]>()!;
+                    data = await Task.Run(() => store.Update(w => ProfileExchange.Merge(w, incoming, decisions)));
+                    break;
+                case "export":
+                    var output = desktop.SaveFile("HostDesk.json");
+                    await Task.Run(() =>
+                    {
+                        var bytes = ProfileExchange.Export(store.Current);
+                        var temp = output + "." + Guid.NewGuid();
+                        try
+                        {
+                            File.WriteAllBytes(temp, bytes);
+                            File.Move(temp, output, true);
+                        }
+                        finally { File.Delete(temp); }
+                    });
+                    break;
                 case "save":
                     data = await Task.Run(() => store.Update(w => w.Upsert(ProfileValue())));
                     break;
@@ -169,13 +239,15 @@ internal sealed class Controller(Store store, string local, Action<object> send,
         {
             profile.Validate();
             string? file = null;
-            if (profile.Auth == "key")
+            if (profile.PowerShell == null && profile.Auth == "key")
             {
                 file = desktop.OpenFile();
             }
             await Task.Run(async () =>
             {
-                tab.Connection = await Connect(id, profile, file, message, token);
+                tab.Connection = profile.PowerShell != null
+                    ? desktop.StartShell(profile, message.GetProperty("cols").GetUInt32(), message.GetProperty("rows").GetUInt32())
+                    : await Connect(id, profile, file, message, token);
                 if (profile.Id != Guid.Empty) store.Update(w => w.Remember(profile.Id));
                 send(new { id, kind = "connected", data = new { tab.Connection.Algorithms, files = tab.Connection.Files != null } });
                 await tab.Connection.Read(bytes => Ask(id, "output", bytes, token), token);
@@ -197,10 +269,12 @@ internal sealed class Controller(Store store, string local, Action<object> send,
             return result.Length == 0 ? throw new OperationCanceledException() : result[1..];
         }
         if (file != null && new FileInfo(file).Length > 1024 * 1024) throw new InvalidDataException();
-        using var key = file == null ? null : new PrivateKeyFile(file, await Secret("passphrase"));
+        using var key = profile.Auth == "managed"
+            ? desktop.Vault!.Unlock(profile.KeyId!.Value,await Secret("passphrase"))
+            : file == null ? null : new PrivateKeyFile(file, await Secret("passphrase"));
         using AuthenticationMethod auth = profile.Auth switch
         {
-            "key" => new PrivateKeyAuthenticationMethod(profile.User, key!),
+            "key" or "managed" => new PrivateKeyAuthenticationMethod(profile.User, key!),
             "interactive" => new KeyboardInteractiveAuthenticationMethod(profile.User),
             _ => new PasswordAuthenticationMethod(profile.User, await Secret("password"))
         };
