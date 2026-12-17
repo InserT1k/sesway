@@ -23,6 +23,7 @@ const server = new Server({ hostKeys: [utils.generateKeyPairSync('ed25519').priv
   });
   client.on('ready', () => client.on('session', acceptSession => {
     const session = acceptSession();
+    session.on('exec',require('./operations.cjs'));
     let shell;
     session.on('pty', accept => accept());
     session.on('window-change', (accept, reject, size) => {

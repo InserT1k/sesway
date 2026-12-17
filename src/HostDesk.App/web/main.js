@@ -1,3 +1,7 @@
+import { monitor,highlightOn,toggleHighlight } from './resources.js';
+import { logs } from './liveLogs.js';
+import { compose } from './editor.js';
+import { docker,kube } from './services.js';
 import { securityPane, configure, lock } from './security.js';
 import { tools, logViewer } from './tools.js';
 import { keyManager } from './keys.js';
@@ -585,7 +589,29 @@ function render() {
   bar.replaceChildren(brand,button('profiles',toggleSide,'PanelLeft','icon','Ctrl+B'),
     address,el('div','space'),button('commands',palette,'Command','icon','Ctrl+Shift+P'),
     button('lock',lock,'LockKeyhole','icon','Ctrl+Shift+K'),button('theme',toggleTheme,state.theme === 'dark' ? 'Sun' : 'Moon','icon','Ctrl+Shift+L'));
-  if (active?.files) bar.insertBefore(files,address.nextSibling);
+  const strip = $('#sessionTools');
+  strip.hidden = !active?.term || active.status !== 'connected';
+  strip.replaceChildren();
+  if (!strip.hidden) {
+    const tab = active;
+    if (active.files) {
+      files.className = '';
+      strip.append(files);
+    }
+    if (!tab.profile.powerShell && !policy.disableTools) strip.append(
+      button('resources',() => monitor(tab),'Activity'),
+      button('liveLogs',() => logs(tab,'systemd',{ action:'journal' }),'ScrollText'),
+      button('Docker',() => docker(tab),'Boxes'),button('Kubernetes',() => kube(tab),'Network'));
+    const color = button('highlight',() => {
+      toggleHighlight();
+      color.classList.toggle('accent',highlightOn());
+      color.setAttribute('aria-pressed',highlightOn());
+    },'Highlighter','icon');
+    color.classList.toggle('accent',highlightOn());
+    color.setAttribute('aria-pressed',highlightOn());
+    strip.append(el('span','grow'),button('compose',() => compose(tab),'CodeXml'),color,
+      button('search',() => shortcut('KeyF'),'Search','icon','Ctrl+Shift+F'));
+  }
   if (active && !active.profile.id && !policy.disableProfiles) bar.append(button('save',() => edit(active.profile),'Save','icon'));
   for (const [op,symbol] of [['minimize','Minus'],['maximize','Square'],['quit','X']])
     bar.append(button(op === 'quit' ? 'close' : op,() => post({ op }),symbol,'icon caption'));
@@ -652,6 +678,13 @@ function commands() {
     copyText:() => shortcut('KeyC'),insert:() => shortcut('KeyV'),search:() => shortcut('KeyF'),
     saveBuffer,rename
   });
+  if (active?.term && active.status === 'connected') {
+    actions.compose = () => compose(active);
+    if (!active.profile.powerShell && !policy.disableTools) Object.assign(actions,{
+      resources:() => monitor(active),liveLogs:() => logs(active,'systemd',{ action:'journal' }),
+      Docker:() => docker(active),Kubernetes:() => kube(active)
+    });
+  }
   if (active?.term && active.status === 'connected') actions[active.recording ? 'stopRecording' : 'recordSession'] = recordSession;
   if (active?.files && active.status === 'connected') actions.files = () => toggleFiles(active);
   if (selected && !selected.shared && !policy.disableProfiles) actions.edit = () => edit(selected);

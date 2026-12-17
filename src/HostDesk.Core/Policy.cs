@@ -17,7 +17,7 @@ public sealed record Policy(bool DisableProfiles = false, bool DisableRdp = fals
         if (DisableProfiles && operation is "save" or "import" or "remove" or "folder" ||
             DisablePasswordSaving && operation == "saveSecret" ||
             DisableRdp && operation == "rdp" ||
-            DisableTools && operation == "check" ||
+            DisableTools && operation is "check" or "server" or "localResources" ||
             DisableUpdates && operation == "offlineUpdate" ||
             DisableLegacy && operation == "connect" && profile?.Legacy == true ||
             DisablePowerShell && (operation == "elevate" || operation == "connect" && profile?.PowerShell != null))

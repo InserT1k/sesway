@@ -1,0 +1,52 @@
+// Deterministic responses to SSH exec requests. No remote command is passed to a shell.
+const id = 'a'.repeat(64);
+let version = 41;
+let data = { 'app.conf':'port=8080\n', 'level':'info' };
+const metadata = { name:'web-gateway',resourceVersion:'71',creationTimestamp:'2026-01-04T12:00:00Z' };
+const container = { name:'proxy',image:'nginx:alpine',env:[{name:'token',value:'must-stay-private'}] };
+module.exports = (accept,reject,{ command }) => {
+  const channel = accept();
+  channel.on('error',() => {});
+  const send = (value,status = 0) => {
+    channel.write(typeof value === 'string' ? value : JSON.stringify(value));
+    channel.exit(status);
+    channel.end();
+  };
+  if (command.includes('/proc/meminfo')) return send([
+    'cpu 1000 400','mem 16777216 2400000','disk 104857600 101000000 97% /var',
+    'disk 52428800 20480000 40% /','user admin pts/0 2026-01-04 12:00 (10.10.0.2)',
+    'user deploy pts/1 2026-01-04 13:20 (10.10.0.3)','up 12 days, 6 hours','cpu 1100 465'
+  ].join('\n'));
+  if (command.startsWith('journalctl ') || command.includes(' logs ')) return send(
+    '2026-01-04 12:02:22 INFO ready\n2026-01-04 12:04:02 WARN retry\n2026-01-04 12:05:00 ERROR timeout\n');
+  if (command.startsWith('docker context ls')) return send({ Name:'default',Current:true });
+  if (command.includes("docker --context 'default' ps ")) return send(id+'\tweb-01\tnginx:alpine\trunning\tUp 2 days\t80/tcp\n');
+  if (command.includes(' stats ')) return send({ ID:id.slice(0,12),CPUPerc:'12%',MemUsage:'64 MiB' });
+  if (command === "docker --context 'default' restart "+id) return send(id);
+  if (command.startsWith('kubectl config get-contexts')) return send('staging\nproduction\n\nstaging\n');
+  if (command.includes("--context='staging' get namespaces")) return send('default\nfrontend\n');
+  if (command.includes("--context='staging' --namespace=default ")) {
+    if (command.includes(' get pods ')) return send({ items:[{metadata,spec:{ containers:[container],nodeName:'node-01' },
+      status:{ phase:'Running',podIP:'10.0.2.11',conditions:[{type:'Ready',status:'True'}] }}] });
+    if (command.includes(' get events ')) return send({ items:[{ metadata,type:'Warning',reason:'BackOff',
+      involvedObject:{name:metadata.name},message:'Example back-off',count:3 }] });
+    if (command.includes(' get deployments ')) return send({items:[{metadata,spec:{replicas:3,template:{spec:{containers:[container]}}},status:{readyReplicas:2}}]});
+    if (command.includes(' rollout restart deployments/web-gateway')) return send('restarted');
+    if (command.includes(' get configmaps ')) return send('configmap/web-settings\n');
+    if (command.includes(' get configmap web-settings ')) return send({metadata:{resourceVersion:String(version)},data});
+    if (command.includes(' patch configmap web-settings ')) {
+      let payload = '';
+      channel.on('data',chunk => payload += chunk);
+      channel.on('end',() => {
+        const [check,update] = JSON.parse(payload);
+        if (check.value !== String(version) || check.path !== '/metadata/resourceVersion' || update.path !== '/data')
+          return send('conflict',1);
+        version++;
+        data = update.value;
+        send('configmap/web-settings');
+      });
+      return;
+    }
+  }
+  send('unknown',127);
+};

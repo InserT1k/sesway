@@ -1,3 +1,5 @@
+import { footer } from './resources.js';
+import { highlight } from './highlight.js';
 import { configure } from './security.js';
 import { transfers } from './transfers.js';
 import { $, el, t, button, input, icon, call, post, modal, confirmAction, notify, state, colors, date, update } from './ui.js';
@@ -139,14 +141,14 @@ function theme() {
 export function status() {
   const tab = active;
   if (!state) return;
-  if (!tab) return $('footer').replaceChildren(icon('CircleCheck'),t('ready'),el('span','grow'),icon('Server'),String(state.profiles.length)+' · '+t('profiles'));
+  if (!tab) return footer(null,t('ready')+'   ·   '+t('thisPC')+'   ·   '+t('profiles')+' '+state.profiles.length,sessionPolicy.disableTools);
   const seconds = Math.floor((Date.now() - tab.started) / 1000);
   const elapsed = [Math.floor(seconds/3600), Math.floor(seconds/60)%60, seconds%60]
     .map(n => String(n).padStart(2,'0')).join(':');
   const { profile, term } = tab;
   const parts = [t(tab.status), profile.user + '@' + profile.host + ':' + profile.port, tab.algorithms,
     tab.status === 'connected' && elapsed, term && term.cols + '×' + term.rows, term && 'UTF-8'];
-  $('footer').replaceChildren(icon('Terminal'), parts.filter(Boolean).join('   ·   '));
+  footer(tab,parts.filter(Boolean).join('   ·   '),sessionPolicy.disableTools);
 }
 setInterval(status, 1000);
 
@@ -259,6 +261,7 @@ export async function closeTab(tab) {
   tabs.delete(tab.id);
   clearTimeout(tab.retryTimer);
   tab.observer.disconnect();
+  tab.cleanHighlight?.();
   tab.term?.dispose();
   tab.pane.remove();
   if (active === tab) activate([...tabs.values()].at(-1));
@@ -458,7 +461,7 @@ export function openTab(profile, label = "", now = true) {
   }
   const term = new Terminal({
     theme:theme(), fontFamily:'"Cascadia Mono", Consolas, monospace', fontSize:13,
-    scrollback:profile.scrollback ?? 10000, allowProposedApi:false,
+    scrollback:profile.scrollback ?? 10000, allowProposedApi:true,
     linkHandler: { activate() {}, allowNonHttpProtocols:false }
   });
   const fit = new FitAddon.FitAddon();
@@ -491,6 +494,7 @@ export function openTab(profile, label = "", now = true) {
   tab.observer = new ResizeObserver(() => { if (screen.clientWidth && screen.clientHeight) fit.fit(); });
   tab.observer.observe(screen);
   term.onResize(() => resize(tab));
+  highlight(tab);
   term.onBell(() => {
     pane.classList.add('bell');
     setTimeout(() => pane.classList.remove('bell'),180);

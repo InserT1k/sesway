@@ -1,3 +1,4 @@
+import { editRemote, tailFile } from './editor.js';
 import { $, el, button, input, icon, t, date, state, call, notify, modal, confirmAction } from './ui.js';
 
 const panel = $('#files');
@@ -78,10 +79,12 @@ async function fileMenu(tab,file) {
   const path = tab.path.replace(/\/$/,'') + '/' + file.name;
   const actions = [['close',''],['copyPath','copy']];
   if (!file.link && (file.regular || file.directory)) {
-    if (file.regular) actions.push(['viewFile','viewFile']);
+    if (file.regular) actions.push(['editFile','editor'],['liveLogs','tail'],['viewFile','viewFile']);
     actions.push(['renameFile','renameFile'],['permissions','permissions'],['remove','removeFile']);
   }
   const choice = await modal('more',[el('pre','',path)],actions);
+  if (choice === 'editor') return editRemote(tab,file.name,() => refreshFiles(tab));
+  if (choice === 'tail') return tailFile(tab,file.name);
   if (choice === 'copy') return call('copy',{ text:path });
   if (choice) await manage(tab,choice,file);
 }
@@ -119,7 +122,14 @@ function render(tab) {
     el('div','row',button('up', () => list('..'),'ArrowUp','icon'),path,
       button('refresh', () => list(path.value),'RefreshCw','icon')),
     el('div','row',filter,el('label','row',hidden,t('hidden'))),
-    el('div','row',upload,button('newFolder',() => manage(tab,'newFolder'),'FolderPlus','icon'),
+    el('div','row',upload,button('newFile',async () => {
+      const name = input('name');
+      name.required = true;
+      name.maxLength = 255;
+      name.oninput = () => name.setCustomValidity(!name.value.trim() || name.value.includes('/') || ['.','..'].includes(name.value) ? t('invalid') : '');
+      if (await modal('newFile',[name],[['cancel',''],['continue','yes','primary']],name,() => name.reportValidity()))
+        editRemote(tab,name.value,() => refreshFiles(tab),true);
+    },'FilePlus2','icon'),button('newFolder',() => manage(tab,'newFolder'),'FolderPlus','icon'),
       button('folderShell',() => changeFolder(tab),'Terminal','icon')),scroll);
   if (tab.busy) {
     for (const control of panel.querySelectorAll('button,input')) control.disabled = true;
@@ -152,7 +162,7 @@ function render(tab) {
       head.append(header);
     }
     head.append(el('th'));
-    head.lastChild.style.width = '36px';
+    head.lastChild.style.width = '64px';
     table.replaceChildren(head);
     const rows = tab.entries.filter(file => (tab.hidden || !file.name.startsWith('.')) &&
       file.name.toLowerCase().includes(filter.value.toLowerCase()));
@@ -175,7 +185,10 @@ function render(tab) {
           ? file[key].toLocaleString(state.language) : file[key];
         row.append(el('td','',text));
       }
-      row.append(el('td','',button('more',() => fileMenu(tab,file),'Ellipsis','icon')));
+      const extra = el('div','row');
+      if (file.regular && !file.link) extra.append(button('editFile',() => editRemote(tab,file.name,() => refreshFiles(tab)),'Pencil','icon'));
+      extra.append(button('more',() => fileMenu(tab,file),'Ellipsis','icon'));
+      row.append(el('td','',extra));
       row.oncontextmenu = event => { event.preventDefault(); fileMenu(tab,file); };
       table.append(row);
     }

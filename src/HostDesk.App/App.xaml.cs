@@ -121,7 +121,7 @@ public partial class App : Application
             {
                 if (exiting) return;
                 args.Cancel = true;
-                if (controller.Active && MessageBox.Show(MainWindow, messages["closeAll"], "HostDesk",
+                if (controller.Active && MessageBox.Show(MainWindow, messages[controller.Unsaved ? "closeDirty" : "closeAll"], "HostDesk",
                     MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes) return;
                 exiting = true;
                 await Task.Yield();
@@ -155,7 +155,7 @@ public partial class App : Application
 
     private void Dispatch(string raw)
     {
-        if (exiting || raw.Length > 2_000_000) return;
+        if (exiting || raw.Length > 5_000_000) return;
         JsonElement message;
         try { message = JsonSerializer.Deserialize<JsonElement>(raw, Store.Json); }
         catch (JsonException) { return; }

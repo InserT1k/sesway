@@ -19,7 +19,7 @@ public sealed record LocalTargetState(bool Exists, DateTime WriteTime, long Leng
     }
 }
 
-public sealed class RemoteFiles(SftpClient client)
+public sealed partial class RemoteFiles(SftpClient client)
 {
     public string Directory => client.WorkingDirectory;
     public async Task<List<Entry>> List(string path, CancellationToken token)

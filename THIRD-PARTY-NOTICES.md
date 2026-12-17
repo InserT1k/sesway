@@ -6,7 +6,7 @@ Microsoft.Extensions.Logging.Abstractions 8.0.3 і DependencyInjection.Abstracti
 DnsClient.NET 1.8.0 за Apache-2.0 (Copyright 2017–2024 MichaCo).
 
 Локальні ресурси у web/vendor постачаються з відповідними файлами LICENSE.
-Використано xterm.js 6.0.0, addon-fit 0.11.0 та addon-search 0.16.0 (MIT),
+Використано CodeMirror 5.65.21 (MIT), xterm.js 6.0.0, addon-fit 0.11.0 та addon-search 0.16.0 (MIT),
 Lucide 1.93.0 (ISC та MIT) і Cascadia Mono 5.3.1 (OFL-1.1, пакет Fontsource).
 Windows-пакети містять .NET Desktop Runtime і Microsoft Edge WebView2 Fixed Version Runtime.
 Файли ліцензій і повідомлень Microsoft зберігаються в складі оригінальних компонентів.

@@ -3,6 +3,7 @@
   "text.secondary": ["surface.1", "surface.2", "surface.3", "sidebar.bg", "selection.bg"],
   "text.muted": ["surface.1", "surface.2"],
   "accent": ["surface.1", "surface.2", "surface.3", "sidebar.bg", "selection.bg"],
+  "code": ["surface.1"],
   "header.text": ["header.bg"],
   "header.text2": ["header.bg"],
   "button.primary.text": ["button.primary.bg"],

@@ -17,6 +17,7 @@ namespace HostDesk.App;
 
 internal interface IDesktop
 {
+    Task<string> Resources() => throw new NotSupportedException();
     string OpenFile();
     string[] OpenFiles() => [OpenFile()];
     string SaveFile(string name);
@@ -45,6 +46,7 @@ internal sealed class Controller(Store store, string local, Action<object> send,
         public ITerminal? Connection;
         public Profile? Profile;
         public CancellationTokenSource? Transfer;
+        public readonly ConcurrentDictionary<string,CancellationTokenSource> Tools = new();
         public readonly Transfers Queue = new();
         public readonly SessionCapture Capture = new();
     }
@@ -58,7 +60,8 @@ internal sealed class Controller(Store store, string local, Action<object> send,
     private string? latestBundle;
     private bool updating;
     private readonly ConcurrentDictionary<Guid,byte> rejected = new();
-    public bool Active => !tabs.IsEmpty || operation != null;
+    public bool Unsaved { get; private set; }
+    public bool Active => Unsaved || !tabs.IsEmpty || operation != null;
 
     private Task Log(string name, string outcome, Guid? profile = null) => Task.Run(() =>
     {
@@ -94,6 +97,8 @@ internal sealed class Controller(Store store, string local, Action<object> send,
     private static string Error(Exception e) => e switch
     {
         OperationCanceledException => "cancelled",
+        ServerError error => error.Message,
+        IOException { Message: "remoteChanged" or "ownerMismatch" } => e.Message,
         System.Security.Cryptography.CryptographicException => "wrongMaster",
         IOException { Message: "rdpFailed" } => "rdpFailed",
         IOException { Message: "keyFailed" } => "keyFailed",
@@ -157,8 +162,9 @@ internal sealed class Controller(Store store, string local, Action<object> send,
             var profile = ProfileValue();
             return sharedProfiles.GetValueOrDefault(profile.Id,profile);
         }
-        bool audit = op is "folder" or "master" or "forgetSecret" or "saveSecret" or "lock" or "offlineUpdate" or "connect" or "transfer" or "manage" or "save" or "remove" or "settings" or "import"
+        bool audit = op is "writeDocument" or "folder" or "master" or "forgetSecret" or "saveSecret" or "lock" or "offlineUpdate" or "connect" or "transfer" or "manage" or "save" or "remove" or "settings" or "import"
             or "installKey" or "renameKey" or "addAgent" or "changePhrase" or "elevate" or "export" or "importKey" or "generateKey" or "removeKey" or "rdp" or "forget" or "bundle";
+        string auditName = op == "connect" ? "disconnect" : op;
         try
         {
             object? data = null;
@@ -170,6 +176,32 @@ internal sealed class Controller(Store store, string local, Action<object> send,
             policy.Check(op, op == "connect" ? LaunchProfile() : null);
             switch (op)
             {
+                case "dirty":
+                    Unsaved = message.GetProperty("value").GetBoolean();
+                    break;
+                case "localResources":
+                    data = await Task.Run(desktop.Resources);
+                    break;
+                case "stopTool":
+                    if (current != null && current.Tools.TryGetValue(Get("requestId"),out var running)) running.Cancel();
+                    break;
+                case "server":
+                    if (current?.Connection is not Session toolSession) throw new IOException();
+                    var request = message.GetProperty("request").Deserialize<ServerRequest>(Store.Json)!;
+                    var plan = ServerPlan.Build(request);
+                    audit = plan.Changes;
+                    auditName = request.Action;
+                    var requestId = Get("requestId");
+                    using (var lifetime = CancellationTokenSource.CreateLinkedTokenSource(current.Lifetime.Token))
+                    {
+                        if (current.Tools.Count >= 4 || !current.Tools.TryAdd(requestId,lifetime)) throw new ServerError("busy");
+                        try
+                        {
+                            data = await Task.Run(() => toolSession.Execute(plan,lifetime.Token),lifetime.Token);
+                        }
+                        finally { current.Tools.TryRemove(requestId,out _); }
+                    }
+                    break;
                 case "security":
                     data = new { configured = desktop.Passwords.Configured, saved = desktop.Passwords.Saved() };
                     break;
@@ -515,6 +547,8 @@ internal sealed class Controller(Store store, string local, Action<object> send,
                     await current.Queue.Run(service,job,Get("name"),message.GetProperty("replace").GetBoolean(),
                         (done,total) => send(new { id, kind = "progress", data = new { job,done,total } }),current.Lifetime.Token);
                     break;
+                case "readDocument":
+                case "writeDocument":
                 case "list":
                 case "manage":
                     if (current?.Connection?.Files is null) throw new IOException();
@@ -522,12 +556,12 @@ internal sealed class Controller(Store store, string local, Action<object> send,
                     break;
                 default: throw new InvalidDataException();
             }
-            if (audit) await Log(op == "connect" ? "disconnect" : op,"success",AuditProfile());
+            if (audit) await Log(auditName,"success",AuditProfile());
             send(new { seq, data });
         }
         catch (Exception e)
         {
-            if (audit) await Log(op,Error(e),AuditProfile());
+            if (audit) await Log(op == "connect" ? op : auditName,Error(e),AuditProfile());
             send(new { seq, error = Error(e) });
         }
     }
@@ -685,6 +719,15 @@ internal sealed class Controller(Store store, string local, Action<object> send,
 
         try
         {
+            if (op is "readDocument" or "writeDocument")
+            {
+                string Field(string name) => message.GetProperty(name).GetString()!;
+                if (Field("folder") != files.Directory) throw new IOException("remoteChanged");
+                if (op == "readDocument")
+                    return await Task.Run(() => files.ReadDocument(Field("name"),message.GetProperty("tail").GetBoolean(),token),token);
+                return await Task.Run(() => files.SaveDocument(Field("name"),Field("revision"),Field("text"),
+                    message.GetProperty("bom").GetBoolean(),token),token);
+            }
             if (op == "list")
             {
                 var entries = await Task.Run(() => files.List(message.GetProperty("path").GetString()!, token), token);

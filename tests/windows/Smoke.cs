@@ -75,6 +75,8 @@ public partial class App
                     throw new InvalidOperationException(".NET did not start from the bundled folder.");
             }
             await WaitFor("document.querySelector('#empty h1') && !document.body.hidden");
+            step = "Offline CodeMirror and native resource counters";
+            await WaitFor("typeof CodeMirror === 'function' && document.querySelectorAll('footer .metric').length === 4");
             step = "Embedded RDP control, settings and event bindings";
             rdp.Position("test",300,110,640,480);
             await rdp.Run("test",new HostDesk.Core.Profile("test","localhost","fixture",3389,

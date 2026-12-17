@@ -112,6 +112,8 @@ public sealed class Session : ITerminal
         shell.Flush();
     }
 
+    public Task<ServerResult> Execute(ServerPlan plan,CancellationToken token) => ServerTools.Run(ssh,plan,token);
+
     public async Task InstallPublicKey(string publicKey, CancellationToken token)
     {
         using var command = ssh.CreateCommand(AuthorizedKey.InstallCommand(publicKey));

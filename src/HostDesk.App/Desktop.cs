@@ -11,6 +11,7 @@ namespace HostDesk.App;
 
 internal sealed class Desktop(Window window, EmbeddedRdp rdp, PasswordSafe passwords, AppLock appLock) : IDesktop
 {
+    public Task<string> Resources() => LocalResources.Read();
     public PasswordSafe Passwords => passwords;
     public void Lock() => appLock.Lock();
     public void Position(string id,int x,int y,int width,int height) => rdp.Position(id,x,y,width,height);

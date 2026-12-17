@@ -1,0 +1,270 @@
+import { el,input,icon,button,t,confirmAction,modal } from './ui.js';
+import { sheet,choice,remote,task,target } from './workbench.js';
+import { documentEditor } from './editor.js';
+import { logs } from './liveLogs.js';
+
+const lines = text => text.trimEnd().split(/\r?\n/).filter(Boolean);
+const jsonRows = text => lines(text).map(row => JSON.parse(row));
+const badge = (value,style = '') => el('span','flag '+style,value);
+const action = (name,run,glyph,style = '') => button(name,run,glyph,'mini '+style);
+const time = stamp => stamp ? new Date(stamp).toLocaleString(document.documentElement.lang) : '';
+function options(field,items,selected) {
+  field.replaceChildren(...items.map(value => new Option(value,value)));
+  if (items.includes(selected)) field.value = selected;
+  field.disabled = items.length === 0;
+}
+function row(name,detail,flag,actions = [],glyph = 'Box') {
+  const heading = el('strong','cut',name);
+  heading.title = name;
+  return el('div','serviceRow',el('span','glyph',icon(glyph)),el('div','grow',heading,el('small','mono',detail)),
+    flag,el('div','serviceActions',...actions));
+}
+
+function collection(ui,placeholder) {
+  const query = input(placeholder);
+  query.className = 'grow';
+  const list = el('div','serviceList');
+  const counter = el('strong');
+  const more = button('showMore',() => { limit += 80; render(); },'ChevronDown');
+  let items = [],limit = 80;
+  ui.content.append(list);
+  ui.bottom.append(counter,el('span','grow'),el('span','hint',t('sessionRights')));
+  function render() {
+    const q = query.value.toLowerCase().trim();
+    const filtered = items.filter(item => !q || item.text.toLowerCase().includes(q));
+    counter.textContent = filtered.length+' / '+items.length;
+    list.replaceChildren(...filtered.slice(0,limit).map(item => item.view()));
+    if (!filtered.length) list.append(el('p','hint',t(items.length ? 'nothing' : 'noResources')));
+    if (filtered.length > limit) list.append(more);
+  }
+  query.oninput = () => { limit = 80; render(); };
+  return { query,show(next) { items = next; limit = 80; render(); list.scrollTop = 0; },
+    clear() { items = []; list.replaceChildren(); counter.textContent = ''; } };
+}
+
+async function chooseValue(title,label,field) {
+  const ok = await modal(title,[el('p','mono',label),field],[['cancel',''],['continue','ok','primary']],field,() => field.reportValidity());
+  return ok ? field.value : null;
+}
+
+function control(tab,ui,perform,refresh) {
+  return async function change(request,label) {
+    const detail = [target(tab),request.context,request.namespace,request.kind,label,request.value].filter(Boolean).join('\n');
+    if (!await confirmAction(request.action,detail+'\n\n'+t('impact'),'execute')) return;
+    let done = false;
+    await perform(async signal => {
+      await remote(tab,request,signal);
+      done = true;
+    },true);
+    if (done) refresh();
+  };
+}
+
+export function docker(tab) {
+  const ui = sheet(tab,'Docker','Boxes');
+  const perform = task(ui);
+  const context = choice('context',[]);
+  const data = collection(ui,'filterResources');
+  const stats = button('dockerStats',() => { showStats = !showStats; stats.classList.toggle('chosen',showStats); refresh(); },'Activity');
+  let showStats = false;
+  const change = control(tab,ui,perform,refresh);
+  ui.toolbar.append(context,data.query,stats,button('refresh',() => refresh(true),'RefreshCw','icon'));
+  context.onchange = () => refresh();
+  function refresh(reset = false) {
+    data.clear();
+    return perform(async signal => {
+      const ask = async action => (await remote(tab,{ action,context:context.value },signal)).text;
+      if (reset || !context.value) {
+        const contexts = jsonRows(await ask('dockerContexts'));
+        if (signal.aborted) return;
+        options(context,contexts.map(c => c.Name),context.value || contexts.find(c => c.Current === true || c.Current === '*')?.Name);
+        if (!context.value) throw 'noContexts';
+      }
+      const selected = context.value;
+      const result = lines(await ask('dockerList'));
+      if (signal.aborted) return;
+      const usage = showStats ? jsonRows(await ask('dockerStats')) : [];
+      if (signal.aborted) return;
+      data.show(result.map(line => {
+        const [id,name,image,state,status,ports] = line.split('\t');
+        const running = state === 'running', paused = state === 'paused';
+        const request = { context:selected,name:id };
+        const metrics = usage.find(item => item.ID && id.startsWith(item.ID));
+        const detail = [image,status,ports,metrics && 'CPU '+metrics.CPUPerc+' · RAM '+metrics.MemUsage].filter(Boolean).join('  ·  ');
+        const label = name+' · '+id.slice(0,12);
+        const run = (key,glyph,style) => action(key,() => change({ ...request,action:key },label),glyph,style);
+        return { text:name+' '+id+' '+detail,view:() => row(name,detail,
+          badge(state,running ? 'accent' : paused ? 'warning' : 'error'),[
+            action('liveLogs',() => logs(tab,selected+' / '+name,{ ...request,action:'dockerLogs' }),'ScrollText'),
+            ...(running ? [run('dockerRestart','RotateCw'),run('dockerPause','Pause'),run('dockerStop','Square','error')] :
+              [paused ? run('dockerResume','Play') : run('dockerStart','Play')]),
+            action('dockerPolicy',async () => {
+              const value = await chooseValue('dockerPolicy',label,choice('dockerPolicy',['no','unless-stopped','always','on-failure'].map(v => [v,v])));
+              if (value) await change({ ...request,action:'dockerPolicy',value },label);
+            },'Settings2')
+          ]) };
+      }));
+    });
+  }
+  refresh();
+}
+
+async function chooseKey(tab,scope,name,perform) {
+  await perform(async signal => {
+    const obj = JSON.parse((await remote(tab,{ ...scope,action:'config',name },signal)).text);
+    if (signal.aborted) return;
+    if (obj.immutable) throw 'immutable';
+    const keys = Object.keys(obj.data ?? {}).sort();
+    if (!keys.length) throw 'emptyKeys';
+    const key = await chooseValue('editKey',name,choice('editKey',keys.map(k => [k,k])));
+    if (key && !signal.aborted) configEditor(tab,scope,name,key);
+  });
+}
+
+function configEditor(tab,scope,name,key) {
+  const title = [scope.context,scope.namespace,'ConfigMap',name,key].filter(Boolean).join(' / ');
+  const load = async signal => {
+    const obj = JSON.parse((await remote(tab,{ ...scope,action:'config',name },signal)).text);
+    if (obj.immutable) throw 'immutable';
+    const fields = obj.data ?? {};
+    if (key && !Object.hasOwn(fields,key)) throw 'remoteChanged';
+    return { text:key ? fields[key] : JSON.stringify(fields,null,2),fields,revision:obj.metadata.resourceVersion };
+  };
+  documentEditor(tab,{ title,name:key || 'data.json',config:true,load,
+    write:async (value,snapshot) => {
+      let fields;
+      if (key) value = JSON.stringify({ ...snapshot.fields,[key]:value });
+      try { fields = JSON.parse(value); } catch { throw 'jsonError'; }
+      if (!fields || Array.isArray(fields) || typeof fields !== 'object' ||
+          Object.entries(fields).some(([k,v]) => !/^[-._a-zA-Z0-9]{1,253}$/.test(k) || typeof v !== 'string')) throw 'jsonError';
+      await remote(tab,{ ...scope,action:'patch',name,value,revision:snapshot.revision });
+      const next = await load();
+      const actual = next.fields;
+      if (Object.keys(actual).length !== Object.keys(fields).length || Object.entries(fields).some(([k,v]) => actual[k] !== v))
+        throw 'remoteChanged';
+      return next;
+    }
+  });
+}
+
+export function kube(tab) {
+  const ui = sheet(tab,'Kubernetes','Network');
+  const perform = task(ui);
+  const context = choice('context',[]);
+  const namespace = choice('namespace',[]);
+  const kind = choice('resourceKind',['pods','deployments','statefulsets','daemonsets','services','configmaps','events']);
+  const data = collection(ui,'filterResources');
+  const change = control(tab,ui,perform,refresh);
+  const warnings = input('warningsOnly','','checkbox');
+  const warningFilter = el('label','row',warnings,t('warningsOnly'));
+  const specific = input('manualNamespace');
+  const manual = button('setNamespace',async () => {
+    specific.value = namespace.value;
+    specific.pattern = '[a-z0-9][a-z0-9\\-]*';
+    specific.required = true;
+    const value = await chooseValue('setNamespace',context.value,specific);
+    if (!value) return;
+    if (![...namespace.options].some(o => o.value === value)) namespace.add(new Option(value,value));
+    namespace.disabled = false;
+    namespace.value = value;
+    refresh();
+  },'Pencil','icon');
+  ui.toolbar.append(context,namespace,manual,kind,data.query,warningFilter,button('refresh',() => refresh(true),'RefreshCw','icon'));
+  context.onchange = () => { namespace.replaceChildren(); refresh(); };
+  namespace.onchange = warnings.onchange = () => refresh();
+  kind.onchange = () => { data.query.value = ''; refresh(); };
+  function events(name) { kind.value = 'events'; data.query.value = name; warnings.checked = false; refresh(); }
+  function refresh(reset = false) {
+    data.clear();
+    warningFilter.hidden = kind.value !== 'events';
+    return perform(async signal => {
+      if (reset || !context.value) {
+        const [all,current] = (await remote(tab,{ action:'contexts' },signal)).text.trim().split(/\r?\n\r?\n/);
+        if (signal.aborted) return;
+        options(context,lines(all),context.value || current);
+        if (!context.value) throw 'noContexts';
+      }
+      if (reset || !namespace.value) {
+        try {
+          const result = await remote(tab,{ action:'namespaces',context:context.value },signal);
+          if (signal.aborted) return;
+          options(namespace,lines(result.text),namespace.value || 'default');
+        } catch (e) {
+          if (e !== 'denied') throw e;
+          options(namespace,[namespace.value || 'default']);
+        }
+        if (!namespace.value) throw 'manualNamespace';
+      }
+      const scope = { context:context.value,namespace:namespace.value,kind:kind.value };
+      const response = await remote(tab,{ ...scope,action:'resources' },signal);
+      if (signal.aborted) return;
+      if (scope.kind === 'configmaps') {
+        data.show(lines(response.text).map(item => {
+          const name = item.split('/').pop();
+          return { text:name,view:() => row(name,scope.namespace,badge('ConfigMap'),[
+            action('editKey',() => chooseKey(tab,scope,name,perform),'Pencil'),
+            action('editConfig',() => configEditor(tab,scope,name),'FileCode2'),
+            action('events',() => events(name),'History')
+          ],'FileCog') };
+        }));
+        return;
+      }
+      const resources = JSON.parse(response.text).items;
+      if (scope.kind === 'events') {
+        const stamp = e => e.lastTimestamp || e.eventTime || e.series?.lastObservedTime || e.metadata.creationTimestamp;
+        resources.sort((a,b) => (stamp(b) || '').localeCompare(stamp(a) || ''));
+        data.show(resources.filter(e => !warnings.checked || e.type === 'Warning').map(e => {
+          const name = [e.involvedObject?.name || e.regarding?.name,e.reason].join(' · ');
+          const detail = [time(stamp(e)),e.message || e.note,'×'+(e.count || e.series?.count || 1)].join('   ');
+          return { text:name+' '+detail,view:() => row(name,detail,badge(e.type,e.type === 'Warning' ? 'warning' : 'accent'),[],'History') };
+        }));
+        return;
+      }
+      data.show(resources.map(item => {
+        const { metadata,spec,status = {} } = item;
+        const name = metadata.name;
+        const detail = [time(metadata.creationTimestamp)];
+        const request = { ...scope,name };
+        const actions = [action('events',() => events(name),'History')];
+        let state,ok;
+        if (scope.kind === 'pods') {
+          const containers = [...(spec.initContainers ?? []),...spec.containers];
+          const statuses = status.containerStatuses ?? [];
+          state = statuses.find(c => c.state?.waiting)?.state.waiting.reason || status.phase;
+          ok = status.phase === 'Succeeded' || status.conditions?.some(c => c.type === 'Ready' && c.status === 'True');
+          detail.push(spec.nodeName,status.podIP,t('restarts')+' '+statuses.reduce((sum,c) => sum+c.restartCount,0));
+          async function showLog(previous) {
+            const names = containers.map(c => [c.name,c.name]);
+            const container = names.length === 1 ? names[0][0] : await chooseValue('container',name,choice('container',names));
+            if (container) logs(tab,[scope.context,scope.namespace,name,container].join(' / '),
+              { ...request,container,action:previous ? 'oldLogs' : 'podLogs' });
+          }
+          actions.unshift(action('liveLogs',() => showLog(false),'ScrollText'),action('oldLogs',() => showLog(true),'History'));
+        } else if (scope.kind === 'services') {
+          state = spec.type;
+          ok = true;
+          detail.push(spec.clusterIP,spec.ports?.map(p => p.port+'/'+p.protocol).join(', '));
+        } else {
+          const desired = spec.replicas ?? status.desiredNumberScheduled ?? 0;
+          const ready = status.readyReplicas ?? status.numberReady ?? 0;
+          state = ready+'/'+desired;
+          ok = ready === desired;
+          detail.push(spec.template.spec.containers.map(c => c.image).join(', '));
+          actions.unshift(action('rollout',() => change({ ...request,action:'rollout' },name),'RotateCw'));
+          if (scope.kind !== 'daemonsets') actions.unshift(action('scale',async () => {
+            const amount = input('replicas',desired,'number');
+            amount.required = true;
+            amount.min = 0;
+            amount.max = 9999;
+            const value = await chooseValue('replicas',name,amount);
+            if (value !== null && Number(value) !== desired)
+              await change({ ...request,action:'scale',value,revision:metadata.resourceVersion },name);
+          },'Scaling'));
+        }
+        const description = detail.filter(Boolean).join('  ·  ');
+        return { text:name+' '+description+' '+state,view:() => row(name,description,badge(state,ok ? 'accent' : 'warning'),actions,'Hexagon') };
+      }));
+    });
+  }
+  refresh();
+}
