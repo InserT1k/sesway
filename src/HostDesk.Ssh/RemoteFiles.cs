@@ -8,6 +8,17 @@ namespace HostDesk.Ssh;
 public sealed record Entry(string Name, bool Directory, bool Link, bool Regular, long Size,
     DateTime Modified, string Mode, int Owner);
 
+public sealed record LocalTargetState(bool Exists, DateTime WriteTime, long Length)
+{
+    public static LocalTargetState Read(string path)
+    {
+        var file = new FileInfo(path);
+        if (!file.Exists) return new(false,default,0);
+        if (file.Attributes.HasFlag(FileAttributes.ReparsePoint)) throw new InvalidDataException();
+        return new(true,file.LastWriteTimeUtc,file.Length);
+    }
+}
+
 public sealed class RemoteFiles(SftpClient client)
 {
     public string Directory => client.WorkingDirectory;
@@ -139,12 +150,14 @@ public sealed class RemoteFiles(SftpClient client)
     }
 
     public async Task Download(string name, string local, Action<long,long> progress, CancellationToken token,
-        TransferPause? pause = null, string? folder = null)
+        TransferPause? pause = null, string? folder = null, LocalTargetState? targetState = null)
     {
         if (!SafeName.Valid(name)) throw new InvalidDataException();
         var path = Child(folder ?? Directory,name);
         var attributes = await client.GetAsync(path,token);
         if (attributes.IsSymbolicLink || !attributes.IsRegularFile) throw new InvalidDataException();
+        var expected = targetState ?? LocalTargetState.Read(local);
+        if (LocalTargetState.Read(local) != expected) throw new IOException("exists");
         var temp = Path.Combine(Path.GetDirectoryName(local)!, ".hostdesk-" + Guid.NewGuid());
         await using var source = await client.OpenAsync(path, FileMode.Open, FileAccess.Read, token);
         var target = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None, 65536, true);
@@ -152,7 +165,8 @@ public sealed class RemoteFiles(SftpClient client)
         {
             await using (target) await Copy(source, target, attributes.Length, progress, token,pause);
             token.ThrowIfCancellationRequested();
-            File.Move(temp, local, true);
+            if (LocalTargetState.Read(local) != expected) throw new IOException("exists");
+            File.Move(temp,local,expected.Exists);
         }
         finally { File.Delete(temp); }
     }
