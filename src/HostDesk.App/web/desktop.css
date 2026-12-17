@@ -173,3 +173,15 @@ input[type=checkbox] { width:16px; height:16px; }
   .segments button { font-size:12px; }
   dialog .buttons { position:sticky; bottom:-16px; background:var(--surface-2); padding-bottom:12px; }
 }
+header .sftp { border-color:transparent; color:var(--brand); }
+form[aria-busy=true] { cursor:progress; }
+.buttons .submit { color:var(--accent); border-color:var(--accent); }
+@media (max-width:920px) {
+  header .sftp { font-size:0; width:26px; gap:0; padding:0; }
+}
+.terminal .xterm-viewport { background:transparent; }
+#side:has(#actions .primary) #actions { flex-wrap:nowrap; }
+@media (max-height:550px) {
+  nav { gap:5px; padding-block:6px; }
+  #heading { height:44px; }
+}

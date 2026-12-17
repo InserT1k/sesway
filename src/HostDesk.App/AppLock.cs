@@ -19,6 +19,22 @@ internal sealed class AppLock(Grid root, FrameworkElement browser, EmbeddedRdp r
     private readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromSeconds(5) };
     private Grid? overlay;
     public bool IsLocked => overlay != null;
+#if WINDOWS_SMOKE
+    public async Task VerifyLock()
+    {
+        var credential = Guid.NewGuid().ToString();
+        await Task.Run(() => safe.Configure("",credential));
+        Lock();
+        if (!IsLocked || !safe.Locked || browser.IsVisible || !rdp.Locked) throw new InvalidOperationException("Lock failed.");
+        var panel = (StackPanel)overlay!.Children[0];
+        var field = panel.Children.OfType<PasswordBox>().Single();
+        var button = panel.Children.OfType<Button>().Single();
+        field.Password = credential;
+        button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        for (var i = 0; i < 100 && IsLocked; i++) await Task.Delay(100);
+        if (IsLocked || safe.Locked || !browser.IsVisible || rdp.Locked) throw new InvalidOperationException("Unlock failed.");
+    }
+#endif
 
     public void Start()
     {

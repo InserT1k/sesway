@@ -4,7 +4,7 @@
 
 ## Правила
 
-Готові приклади містяться в admin. Підтримано DWORD DisableRdp, DisablePowerShell, DisableTools, DisableProfiles, DisableLegacy, ForcePasteConfirmation і DisableUpdates під HKLM\Software\Policies\HostDesk. Значення 1 вмикає заборону, 0 її знімає. DisableProfiles забороняє створення, імпорт, редагування й видалення профілів. Інші параметри блокують запуск RDP, PowerShell або перевірок. Перезапустіть застосунок після зміни політики.
+Готові приклади містяться в admin. Підтримано DWORD DisablePasswordSaving, DisableRdp, DisablePowerShell, DisableTools, DisableProfiles, DisableLegacy, ForcePasteConfirmation і DisableUpdates під HKLM\Software\Policies\HostDesk. Значення 1 вмикає заборону, 0 її знімає. DisableProfiles забороняє створення, імпорт, редагування й видалення профілів. DisablePasswordSaving забороняє запис і використання збережених секретів. Видалення і блокування залишаються доступними. Інші параметри блокують запуск RDP, PowerShell або перевірок. Перезапустіть застосунок після зміни політики.
 
 Для файлових параметрів розмістіть admin/policy.json у %PROGRAMDATA%\HostDesk. Власником теки й файла має бути SYSTEM або група Administrators. Залиште право запису лише їм. Застосунок ігнорує файл із небезпечними ACL і пише подію unsafeAcl. Значення реєстру мають пріоритет. Для лабораторної перевірки групових політик скопіюйте HostDesk.admx та відповідні мовні теки ADML до PolicyDefinitions.
 

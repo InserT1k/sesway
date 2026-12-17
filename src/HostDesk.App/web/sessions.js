@@ -20,7 +20,8 @@ $('#panes').append(separator);
 separator.hidden = true;
 
 function persist() {
-  const stored = [...tabs.values()].filter(tab => tab.profile.id && state.profiles.some(p => p.id === tab.profile.id)).slice(0,20);
+  const ids = new Set(state.profiles.map(p => p.id));
+  const stored = [...tabs.values()].filter(tab => ids.has(tab.profile.id)).slice(0,20);
   const layout = {
     tabs:stored.map(tab => ({ profile:tab.profile.id,label:tab.label ?? '' })),
     active:stored.indexOf(active), companion:stored.indexOf(companion), direction:orientation,split:ratio
@@ -237,7 +238,7 @@ export function home() {
 }
 
 function activate(tab, save = true) {
-  if (tab === companion) companion = active;
+  if (tab && tab === companion) companion = active;
   if (tab?.profile.rdp) companion = null;
   active = tab;
   hideFiles();
@@ -356,6 +357,10 @@ async function connect(tab, auto = false) {
   clearTimeout(tab.retryTimer);
   tab.retryTimer = null;
   if (!auto) tab.retries = 0;
+  if (['restored','disconnected'].includes(tab.status) && tab.profile.id) {
+    const updated = state.profiles.find(p => p.id === tab.profile.id);
+    if (updated && !!updated.rdp === !!tab.profile.rdp && !updated.rdp?.external) tab.profile = updated;
+  }
   if (tab.pendingConnect || ['connecting','connected'].includes(tab.status)) return;
   tab.pendingConnect = true;
   try {

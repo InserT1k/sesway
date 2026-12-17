@@ -176,6 +176,7 @@ function render(tab) {
         row.append(el('td','',text));
       }
       row.append(el('td','',button('more',() => fileMenu(tab,file),'Ellipsis','icon')));
+      row.oncontextmenu = event => { event.preventDefault(); fileMenu(tab,file); };
       table.append(row);
     }
   }

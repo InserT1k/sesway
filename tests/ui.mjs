@@ -47,13 +47,39 @@ async function launch() {
 }
 try {
   const [line] = await once(createInterface({ input:server.stdout }), 'line');
-  const { port, password } = JSON.parse(line);
+  const { port, password, key } = JSON.parse(line);
   let page = await launch();
   const click = text => page.getByRole('button',{ name:text,exact:true }).first().click();
   const wait = text => page.getByText(text,{ exact:true }).first().waitFor();
+  async function capture(name) {
+    if (process.env.CAPTURE_DIR) await page.screenshot({ path:join(process.env.CAPTURE_DIR,name+'.png') });
+  }
+  const menu = text => page.getByRole('menuitem',{ name:text,exact:true }).click();
+  const tree = page.locator('#tree');
+  const nameField = () => page.getByPlaceholder('Назва',{ exact:true });
+  await capture('home');
+  await click('Нова папка');
+  await nameField().fill('Operations');
+  await click('Зберегти');
+  await tree.getByText('Operations').click({ button:'right' });
+  await menu('Перейменувати');
+  await nameField().fill('Production');
+  await click('Зберегти');
+  await tree.getByText('Production').waitFor();
   await click('Новий профіль');
+  await capture('editor');
   for (const [name,value] of Object.entries({ Назва:'web-01', Адреса:'127.0.0.1', Користувач:'fixture', Порт:String(port) }))
     await page.getByPlaceholder(name,{ exact:true }).fill(value);
+  await click('Зберегти');
+  await tree.locator('.item').dragTo(tree.getByText('Production'));
+  await tree.locator('details').filter({hasText:'Production'}).getByText('web-01').waitFor();
+  await tree.locator('.item').press('F2');
+  await nameField().fill('web-primary');
+  await click('Зберегти');
+  await tree.getByText('web-primary').click({button:'right'});
+  await capture('context');
+  await menu('Налаштування профілю');
+  await nameField().fill('web-01');
   await click('Зберегти');
   await page.locator('#tree .item').dblclick();
   await page.locator('input[type=password]').fill(password);
@@ -133,6 +159,7 @@ try {
   assert.equal(await page.locator('input[type=password]').count(),0);
   assert.equal(await page.locator('#panes.horizontal .pane:visible').count(),2);
   assert.ok(!readFileSync(join(work,'workspace.json'),'utf8').includes(password));
+  await page.locator('#tree').getByText('Production').waitFor();
   await click('Утиліти');
   await page.getByRole('combobox',{ name:'Утиліти',exact:true }).selectOption('shaText');
   await page.getByPlaceholder('Текст',{ exact:true }).fill('abc');
@@ -161,6 +188,52 @@ try {
   await page.locator('dialog[open]').getByText('Settings',{ exact:true }).waitFor();
   await page.keyboard.press('Escape');
   await page.getByRole('textbox',{name:'Quick connect',exact:true}).waitFor();
+  await click('Connections');
+  await page.locator('#tree').getByText('web-01').click({button:'right'});
+  await menu('Profile settings');
+  await page.getByPlaceholder('Ask at sign-in').fill(password);
+  await click('Save');
+  const master = randomBytes(20).toString('hex');
+  await page.getByPlaceholder('Master password',{exact:true}).fill(master);
+  await page.getByPlaceholder('Confirm master password',{exact:true}).fill(master);
+  await page.locator('dialog').last().locator('.primary').click();
+  await page.locator('dialog').first().waitFor({state:'detached'});
+  await page.locator('#tree').getByText('web-01').dblclick();
+  await page.locator('.tab.active').getByText('Connected').waitFor();
+  assert.equal(await page.locator('input[type=password]').count(),0);
+  for (const file of ['workspace.json','credentials.v1','events.jsonl']) {
+    const bytes = readFileSync(join(work,file));
+    assert.ok(!bytes.includes(password) && !bytes.includes(master));
+  }
+  await click('Passwords');
+  await click('Forget password');
+  await page.locator('dialog').last().locator('.danger').click();
+  await page.getByText('Save a password in a profile or at sign-in.').waitFor();
+  await page.keyboard.press('Escape');
+  await page.locator('#tree').getByText('web-01').click({button:'right'});
+  await menu('Profile settings');
+  await page.locator('dialog select:visible').first().selectOption('key');
+  writeFileSync(join(work,'payload.bin'),key);
+  await click('Browse');
+  await click('Save');
+  await page.locator('dialog').first().waitFor({state:'detached'});
+  assert.equal(JSON.parse(readFileSync(join(work,'workspace.json'))).profiles.find(p => p.name === 'web-01').keyPath,join(work,'payload.bin'));
+  await page.locator('#tree').getByText('web-01').dblclick();
+  await page.locator('.tab.active').getByText('Connected').waitFor();
+  assert.equal(await page.locator('input[type=password]').count(),0);
+  await page.locator('#tabs > button').click();
+  await page.locator('.launchers button').nth(1).click();
+  await page.getByPlaceholder('Name',{exact:true}).fill('desktop-lab');
+  await page.locator('dialog .fields input').nth(1).fill('localhost');
+  assert.equal(await page.locator('dialog .fields input').nth(2).inputValue(),'3389');
+  await page.locator('dialog .fields input').nth(3).fill('fixture');
+  await click('Save and connect');
+  await page.locator('.remoteDesktop').waitFor();
+  await page.locator('dialog input[type=password]').waitFor();
+  await page.locator('dialog').getByRole('button',{name:'Cancel',exact:true}).click();
+  await page.locator('.tab.active').getByText('Disconnected').waitFor();
+  await page.locator('.tab.active button.icon').click();
+  assert.equal(await page.locator('.remoteDesktop').count(),0);
   assert.deepEqual(errors,[]);
   console.log('PASS · profile → SSH → trust → terminal → SFTP → restart, 3 widths × 2 themes, split sessions, bindings, session recording, diagnostics, exchange and languages');
 } catch (error) {

@@ -173,24 +173,27 @@ async function edit(profile = {},preset = '') {
     for (const key of ['auth','directory','keepAlive','timeout','startupCommand'])
       controls[key].parentElement.hidden = kind.value !== 'ssh';
   }
-  kind.onchange = () => { toggleProtocol(); controls.port.value = kind.value === 'remotePS' ? (ssl.checked ? 5986 : 5985) : remote.hidden ? 22 : 3389; };
+  kind.onchange = () => { password.value = ''; toggleProtocol(); controls.port.value = kind.value === 'remotePS' ? (ssl.checked ? 5986 : 5985) : remote.hidden ? 22 : 3389; };
   options.external.onchange = toggleProtocol;
+  controls.auth.addEventListener('change',() => { password.value = ''; });
+  password.autocomplete = 'new-password';
   const help = el('p','hint');
   const protocols = el('div','protocols');
   kind.hidden = true;
   for (const option of kind.options) {
-    const b = button(option.value,() => { kind.value = option.value; kind.onchange(); },
+    const b = button(option.value,() => { if (kind.value !== option.value) { kind.value = option.value; kind.onchange(); } },
       option.value === 'rdp' ? 'Monitor' : option.value === 'ssh' ? 'Terminal' : 'SquareTerminal');
     b.dataset.kind = option.value;
     b.disabled = option.disabled;
     protocols.append(b);
   }
+  fields.insertBefore(options.domain.parentElement,secretField);
   advanced.append(remote);
   if (preset) kind.onchange();
   else toggleProtocol();
   const generalError = el('p','error');
   const result = await modal(profile.id ? 'edit' : 'new',[kind,protocols,help,fields,shellForm,details,generalError],
-    [['cancel',''],['save','save','primary']],controls.name,async () => {
+    [['cancel',''],['save','save','primary'],['saveConnect','launch','submit']],controls.name,async () => {
       const next = { ...profile,rdp:null,powerShell:null,keyId:null };
       next.keyPath = pathField.hidden ? '' : keyPath.value.trim();
       if (next.keyPath && !/^(?:[a-z]:[\\/]|\/(?!\/))/i.test(next.keyPath)) {
@@ -205,26 +208,27 @@ async function edit(profile = {},preset = '') {
         if (!managed.value) { errors.auth.textContent = t('keyAbsent'); return false; }
         next.keyId = managed.value;
       }
-      if (kind.value !== 'ssh') controls.auth.value = 'password';
+
       if (!shellForm.hidden) {
         next.powerShell = { shell:shell.value,folder:folder.value,remote:!remoting.hidden,
           ssl:ssl.checked,authentication:auth.value,configuration:config.value.trim() };
-        controls.user.value = 'PowerShell';
-        if (remoting.hidden) controls.host.value = 'localhost';
+
       }
       if (!remote.hidden) {
         next.rdp = {};
         for (const [name,field] of Object.entries(options)) {
-          if (!field.reportValidity()) return false;
+          if (!field.validity.valid) { details.open = true; field.reportValidity(); return false; }
           next.rdp[name] = field.type === 'checkbox' ? field.checked :
             field.type === 'number' ? Number(field.value) : field.value.trim();
         }
       }
       let invalid;
       for (const [name,field] of Object.entries(controls)) {
-        const value = field.value.trim();
+        const value = name === 'auth' && kind.value !== 'ssh' ? 'password' :
+          name === 'user' && !shellForm.hidden ? 'PowerShell' :
+          name === 'host' && kind.value === 'localPS' ? 'localhost' : field.value.trim();
         next[name] = field.type === 'number' ? Number(value) : value;
-        const bad = !field.validity.valid || (field.required && !value) ||
+        const bad = !field.parentElement.hidden && !field.validity.valid || (field.required && !value) ||
           (name === 'host' && !/^[\p{L}\d.:_-]+$/u.test(value));
         errors[name].textContent = bad ? t('invalid') : '';
         if (bad) invalid ??= field;
@@ -252,7 +256,7 @@ async function edit(profile = {},preset = '') {
       }
     });
   password.value = '';
-  if (result) { renderTree(); renderHome(); }
+  if (result) { renderTree(); if (result === 'launch') launch(selected); }
 }
 
 const protocol = p => p.rdp ? 'RDP' : p.powerShell ? p.powerShell.remote ? 'WinRM' : 'PS' : 'SSH';
@@ -424,7 +428,10 @@ function actions() {
   const p = selected;
   const bar = $('#actions');
   bar.replaceChildren();
-  if (!p) return;
+  if (!p) {
+    if (state.profiles.length) bar.append(el('small','hint',t('treeHelp')));
+    return;
+  }
   bar.append(button('connect',() => launch(p),'Play','primary grow'));
   if (editable(p)) bar.append(button('profileSettings',() => edit(p),'Settings2','icon'),
     button('more',e => context(e,profileItems(p)),'Ellipsis','icon'));
@@ -570,7 +577,7 @@ function render() {
   quick = field;
   field.value = headerValue;
   field.oninput = () => { headerValue = field.value; };
-  const files = button('files',() => toggleFiles(active),'FolderOpen','icon','Ctrl+Shift+S');
+  const files = button('files',() => toggleFiles(active),'FolderOpen',innerWidth > 920 ? 'sftp' : 'icon','Ctrl+Shift+S');
   files.disabled = !active?.files || active.status !== 'connected';
   if (active && files.disabled) files.title = t('noFiles');
   const brand = el('div','brand',el('span','logo',icon('Terminal')),el('strong','','HostDesk'));
@@ -595,7 +602,7 @@ function render() {
   filter.placeholder = t('filter');
   filter.setAttribute('aria-label', t('filter'));
   renderTree();
-  renderHome();
+  if (!active) renderHome();
   renderTabs();
   if (policy.disableProfiles) {
     for (const control of document.querySelectorAll('#heading button,#actions button:not(:first-child),#empty .primary')) {
@@ -643,7 +650,7 @@ function commands() {
   if (active?.term) Object.assign(actions,{
     vertical:() => split('vertical'),horizontal:() => split('horizontal'),single:() => split(''),
     copyText:() => shortcut('KeyC'),insert:() => shortcut('KeyV'),search:() => shortcut('KeyF'),
-    saveBuffer,rename,copy:() => launch(active.profile)
+    saveBuffer,rename
   });
   if (active?.term && active.status === 'connected') actions[active.recording ? 'stopRecording' : 'recordSession'] = recordSession;
   if (active?.files && active.status === 'connected') actions.files = () => toggleFiles(active);
@@ -666,7 +673,7 @@ async function editBindings() {
       const key = binding(event);
       if (!key) return;
       event.preventDefault();
-      if (Object.values(current).includes(key) && current[name] !== key) {
+      if (key === 'Ctrl+Shift+K' || Object.values(current).includes(key) && current[name] !== key) {
         feedback.textContent = t('conflict');
         return;
       }

@@ -108,6 +108,8 @@ public partial class App
                     await web.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png,output);
                 }
             }
+            step = "Locking and unlocking a live console with DPAPI and master password";
+            await appLock.VerifyLock();
             step = "Offline updater rejects an unsigned HostDesk process";
             try
             {
@@ -116,7 +118,7 @@ public partial class App
                 throw new InvalidOperationException("Unsigned image was accepted.");
             }
             catch (IOException error) when (error.Message == "updateSigned") { }
-            File.WriteAllText(Path.Combine(Report,"passed.txt"),"WPF, WebView2 and PowerShell ran. Unsigned update was refused.");
+            File.WriteAllText(Path.Combine(Report,"passed.txt"),"WPF, WebView2, embedded RDP setup, lock, unlock and PowerShell ran. Unsigned update was refused.");
             exiting = true;
             await controller.Stop();
             view.Dispose();

@@ -119,15 +119,23 @@ export function modal(title, content, actions, focus, validate) {
   let submitting = false;
   for (const [label, value, style] of actions) {
     const b = button(label, () => dialog.close(value), null, style);
-    if (style === 'primary' && validate) {
+    if ((style === 'primary' || style === 'submit') && validate) {
+      b.value = value;
       b.type = 'submit';
       b.onclick = null;
       form.onsubmit = async event => {
         event.preventDefault();
         if (submitting) return;
         submitting = true;
-        try { if (await validate()) dialog.close(value); }
-        finally { submitting = false; }
+        const choice = event.submitter?.value || value;
+        for (const control of buttons.children) control.disabled = true;
+        form.setAttribute('aria-busy','true');
+        try { if (await validate()) dialog.close(choice); }
+        finally {
+          submitting = false;
+          for (const control of buttons.children) control.disabled = false;
+          form.removeAttribute('aria-busy');
+        }
       };
     }
     buttons.append(b);
