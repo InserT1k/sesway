@@ -25,11 +25,11 @@ internal static class OfflineInstaller
           $query = 'SELECT {0}Value{0} FROM {0}Property{0} WHERE {0}Property{0} = ''{1}''' -f ([char]96),$name
           $view = $db.OpenView($query)
           try {
-            $view.Execute()
+            [void]$view.Execute()
             $record = $view.Fetch()
             if ($null -eq $record) { throw 'Missing Windows Installer property.' }
             return $record.GetType().InvokeMember('StringData',[Reflection.BindingFlags]::GetProperty,$null,$record,@(1))
-          } finally { $view.Close() }
+          } finally { [void]$view.Close() }
         }
         try {
           $expected = Get-AuthenticodeSignature -LiteralPath $env:HOSTDESK_UPDATE_EXE
@@ -58,11 +58,17 @@ internal static class OfflineInstaller
           $version = Property $db 'ProductVersion'
           [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($db)
           [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($installer)
-          if ($family -ine '{D972777D-D1C1-41BC-A542-F4CC06682622}' -or
-              $version -notmatch '^\d+\.\d+\.\d+$' -or
-              [version]$version -le [version]$env:HOSTDESK_UPDATE_VERSION) {
-            Announce @{ error='updateVersion' }; exit 1
+          $upgradeCode = [guid]::Empty
+          $candidate = $null
+          $running = [version]$env:HOSTDESK_UPDATE_VERSION
+          if (![guid]::TryParse([string]$family,[ref]$upgradeCode) -or
+              $upgradeCode -ne [guid]'D972777D-D1C1-41BC-A542-F4CC06682622' -or
+              ![version]::TryParse([string]$version,[ref]$candidate) -or
+              $candidate.Revision -gt 0 -or $candidate.Build -lt 0 -or $candidate -le $running) {
+            $detail = 'UpgradeCode={0}; ProductVersion={1}; Running={2}' -f $upgradeCode,$candidate,$running
+            Announce @{ error='updateVersion'; phase='msi'; code=$detail }; exit 1
           }
+          $version = $candidate.ToString(3)
           $phase = 'ready'
           $parent = Get-Process -Id ([int]$env:HOSTDESK_UPDATE_PID)
           $null = $parent.Handle
