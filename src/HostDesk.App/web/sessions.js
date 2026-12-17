@@ -1,3 +1,4 @@
+import { configure } from './security.js';
 import { transfers } from './transfers.js';
 import { $, el, t, button, input, icon, call, post, modal, confirmAction, notify, state, colors, date, update } from './ui.js';
 import { showFiles, hideFiles, toggleFiles, refreshFiles } from './files.js';
@@ -32,7 +33,7 @@ export function restoreLayout() {
   if (!layout?.tabs.length) return;
   const restored = layout.tabs.map(saved => {
     const profile = state.profiles.find(p => p.id === saved.profile);
-    return profile && !profile.rdp ? openTab(profile,saved.label,false) : null;
+    return profile && !profile.rdp?.external ? openTab(profile,saved.label,false) : null;
   });
   orientation = layout.direction;
   ratio = layout.split;
@@ -64,6 +65,7 @@ separator.onpointermove = event => {
 };
 separator.onlostpointercapture = persist;
 export function split(direction) {
+  if (direction && (active?.profile.rdp || [...tabs.values()].some(t => t.profile.rdp))) return notify('rdpSplit');
   if (direction && tabs.size < 2) return notify('splitHint');
   orientation = direction;
   companion = direction ? [...tabs.values()].reverse().find(t => t !== active) : null;
@@ -135,17 +137,37 @@ function theme() {
 
 export function status() {
   const tab = active;
-  if (!tab) return $('footer').replaceChildren(icon('CircleCheck'), t('ready'));
+  if (!state) return;
+  if (!tab) return $('footer').replaceChildren(icon('CircleCheck'),t('ready'),el('span','grow'),icon('Server'),String(state.profiles.length)+' · '+t('profiles'));
   const seconds = Math.floor((Date.now() - tab.started) / 1000);
   const elapsed = [Math.floor(seconds/3600), Math.floor(seconds/60)%60, seconds%60]
     .map(n => String(n).padStart(2,'0')).join(':');
   const { profile, term } = tab;
   const parts = [t(tab.status), profile.user + '@' + profile.host + ':' + profile.port, tab.algorithms,
-    tab.status === 'connected' && elapsed, term.cols + '×' + term.rows, 'UTF-8'];
+    tab.status === 'connected' && elapsed, term && term.cols + '×' + term.rows, term && 'UTF-8'];
   $('footer').replaceChildren(icon('Terminal'), parts.filter(Boolean).join('   ·   '));
 }
 setInterval(status, 1000);
 
+let lastBounds = '';
+function placeRdp() {
+  if (!state) return;
+  let rect;
+  if (active?.profile.rdp && ['connected','connecting'].includes(active.status) &&
+      !$('dialog[open],.context') && !(innerWidth <= 768 && !$('#side').hidden)) {
+    rect = active.screen.getBoundingClientRect();
+  }
+  const area = { id:rect ? active.id : '', x:Math.round(rect?.x || 0), y:Math.round(rect?.y || 0),
+    width:Math.round(rect?.width || 0), height:Math.round(rect?.height || 0) };
+  const stamp = JSON.stringify(area);
+  if (stamp === lastBounds) return;
+  lastBounds = stamp;
+  call('rdpBounds',area).catch(notify);
+}
+new MutationObserver(() => {
+  if (active?.profile.rdp) placeRdp();
+}).observe(document.body,{ childList:true,subtree:true,attributes:true,attributeFilter:['open','hidden'] });
+window.addEventListener('resize',placeRdp);
 export function renderTabs() {
   $('#tabs').replaceChildren();
   const divided = companion && innerWidth > 768;
@@ -162,11 +184,13 @@ export function renderTabs() {
     companion.pane.style.order = 2;
   }
   $('#tabs').hidden = tabs.size === 0;
-  $('#empty').hidden = tabs.size > 0;
+  $('#empty').hidden = !!active;
+  $('#panes').hidden = !active;
+  if (tabs.size) $('#tabs').append(button('connections',home,'House','icon'));
   for (const tab of tabs.values()) {
     const current = tab === active;
     const select = button(tab.label || tab.profile.name, () => activate(tab), 'Terminal', '');
-    select.replaceChildren(icon('Terminal'), el('span','cut',tab.label || tab.profile.name),
+    select.replaceChildren(icon(tab.profile.rdp ? 'Monitor' : tab.profile.powerShell ? 'SquareTerminal' : 'Terminal'), el('span','cut',tab.label || tab.profile.name),
       el('small', '', t(tab.status)));
     if (tab.recording) select.append(el('small','error',t('recording')));
     const group = el('div', current ? 'tab active' : 'tab', select,
@@ -187,7 +211,7 @@ export function renderTabs() {
     if (current) group.scrollIntoView({ block:'nearest', inline:'nearest' });
     tab.pane.hidden = !current && !(divided && tab === companion);
     tab.pane.classList.toggle('current',current);
-    tab.term.options.theme = theme();
+    if (tab.term) tab.term.options.theme = theme();
     tab.banner.replaceChildren();
     if (tab.status === 'disconnected' || tab.status === 'restored') {
       tab.banner.append(el('span','cut grow',t(tab.retryTimer ? 'autoReconnect' : tab.error ?? 'restored')),
@@ -202,17 +226,25 @@ export function renderTabs() {
     }
     tab.banner.hidden = !tab.banner.childElementCount;
   }
+  placeRdp();
   status();
+}
+
+export function home() {
+  companion = null;
+  activate(null,false);
+  if (innerWidth <= 768) $('#side').hidden = true;
 }
 
 function activate(tab, save = true) {
   if (tab === companion) companion = active;
+  if (tab?.profile.rdp) companion = null;
   active = tab;
   hideFiles();
   renderTabs();
   if (tab) {
-    tab.fit.fit();
-    tab.term.focus();
+    tab.fit?.fit();
+    tab.term?.focus();
     if (tab.filesOpen) showFiles(tab);
   }
   window.dispatchEvent(new Event('activeTab'));
@@ -226,7 +258,7 @@ export async function closeTab(tab) {
   tabs.delete(tab.id);
   clearTimeout(tab.retryTimer);
   tab.observer.disconnect();
-  tab.term.dispose();
+  tab.term?.dispose();
   tab.pane.remove();
   if (active === tab) activate([...tabs.values()].at(-1));
   else { renderTabs(); persist(); }
@@ -255,6 +287,7 @@ async function trust({ endpoint, presented, old }) {
 }
 
 async function prompt(tab, kind, data) {
+  if (kind === 'rememberPath') return await confirmAction(kind,data,'save') ? 'yes' : '';
   if (kind === 'trust') return trust(data);
   if (kind === 'keyCommand') return await confirmAction('installKey',
     [data.server,data.fingerprint,t(kind),data.command].join('\n\n'),'installKey') ? 'yes' : '';
@@ -264,8 +297,15 @@ async function prompt(tab, kind, data) {
   const body = [el('strong','mono',label)];
   if (kind === 'challenge') body.push(el('pre','',data));
   body.push(field);
+  const save = input('rememberSecret','','checkbox');
+  if (tab.profile.id && !tab.profile.shared && kind !== 'challenge' && !sessionPolicy.disablePasswordSaving) {
+    body.push(el('label','row',save,t('rememberSecret')));
+    save.onchange = async () => {
+      if (save.checked && !(await call('security')).configured) save.checked = !!await configure();
+    };
+  }
   const result = await modal(kind,body,[['cancel',''],['connect','submit','primary']],field,() => true);
-  const value = result ? ':' + field.value : '';
+  const value = result ? (save.checked ? '+' : ':') + field.value : '';
   field.value = '';
   return value;
 }
@@ -274,8 +314,13 @@ window.addEventListener('session', event => {
   const { id, kind, key, data } = event.detail;
   const tab = tabs.get(id);
   const reply = (value = '') => post({ op:'reply',key,value });
+  if (kind === 'secretFailed') return notify(kind);
   if (!tab) return;
   switch (kind) {
+    case 'keyPath':
+      tab.profile = { ...tab.profile,keyPath:data };
+      update('load');
+      break;
     case 'connected':
       tab.algorithms = data.algorithms;
       tab.started = Date.now();
@@ -283,8 +328,8 @@ window.addEventListener('session', event => {
       tab.status = kind;
       tab.files = data.files;
       renderTabs();
-      resize(tab);
-      if (active === tab) tab.term.focus();
+      if (tab.term) resize(tab);
+      if (active === tab) tab.term?.focus();
       update('load');
       break;
     case 'output':
@@ -323,21 +368,23 @@ async function connect(tab, auto = false) {
 
 async function start(tab,auto) {
   tab.queue?.panel.remove();
-  tab.queue = transfers(tab, () => refreshFiles(tab));
-  tab.pane.append(tab.queue.panel);
+  if (tab.term) {
+    tab.queue = transfers(tab, () => refreshFiles(tab));
+    tab.pane.append(tab.queue.panel);
+  }
   tab.status = 'connecting';
   tab.files = false;
   tab.filesOpen = false;
   tab.algorithms = '';
   tab.path = tab.profile.directory || '.';
   tab.entries = null;
-  if (tab.error) tab.term.writeln('');
-  else tab.term.reset();
+  if (tab.error) tab.term?.writeln('');
+  else tab.term?.reset();
   if (auto && active !== tab) renderTabs();
   else activate(tab);
-  const { cols, rows } = tab.term;
+  const { cols, rows } = tab.term || {};
   try {
-    await call('connect', { id:tab.id, profile:tab.profile, cols, rows });
+    await call(tab.profile.rdp ? 'rdp' : 'connect', { id:tab.id, profile:tab.profile, cols, rows });
     tab.error = 'disconnected';
   } catch (error) { tab.error = error; }
   if (!tabs.has(tab.id)) return;
@@ -387,10 +434,23 @@ export async function search(tab) {
   await modal('search',[query,el('label','row',match,t('case')),el('label','row',regex,t('regex')),result,
     button('previousMatch',() => find(true),'ArrowLeft')],
     [['close',''],['next','next','primary']],query,() => find());
-  tab.term.focus();
+  tab.term?.focus();
 }
 
 export function openTab(profile, label = "", now = true) {
+  if (profile.rdp) {
+    const id = crypto.randomUUID();
+    const screen = el('div','remoteDesktop',icon('Monitor'),el('strong','',profile.name),el('span','mono',profile.host));
+    const banner = el('div','row');
+    const pane = el('div','pane',banner,screen);
+    const observer = new ResizeObserver(placeRdp);
+    const tab = { id,profile,label,pane,banner,screen,observer,started:Date.now(),status:'restored' };
+    tabs.set(id,tab);
+    $('#panes').append(pane);
+    observer.observe(screen);
+    if (now) connect(tab);
+    return tab;
+  }
   const term = new Terminal({
     theme:theme(), fontFamily:'"Cascadia Mono", Consolas, monospace', fontSize:13,
     scrollback:profile.scrollback ?? 10000, allowProposedApi:false,
@@ -412,6 +472,7 @@ export function openTab(profile, label = "", now = true) {
   pane.ondrop = event => {
     event.preventDefault();
     if (!grabbed || !orientation || grabbed === tab) return;
+    if (tab.profile.rdp || grabbed.profile.rdp) return;
     active = tab;
     companion = grabbed;
     grabbed = null;
@@ -463,7 +524,7 @@ export function openTab(profile, label = "", now = true) {
 }
 
 export function shortcut(code) {
-  if (!active) return;
+  if (!active?.term) return;
   switch (code) {
     case 'KeyS': toggleFiles(active); break;
     case 'KeyC':

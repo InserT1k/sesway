@@ -1,8 +1,9 @@
+import { securityPane, configure, lock } from './security.js';
 import { tools, logViewer } from './tools.js';
 import { keyManager } from './keys.js';
 import { exchange } from './exchange.js';
 import { $, el, t, call, icon, button, input, modal, confirmAction, notify, state, settings, update, post, init, date } from './ui.js';
-import { active, openTab, restoreLayout, setSessionPolicy, renderTabs, split, switchPane, rename, saveBuffer, recordSession, closeTab, cycle, shortcut } from './sessions.js';
+import { home, active, openTab, restoreLayout, setSessionPolicy, renderTabs, split, switchPane, rename, saveBuffer, recordSession, closeTab, cycle, shortcut } from './sessions.js';
 import { toggleFiles, hideFiles, showFiles } from './files.js';
 
 const policy = await call('policy');
@@ -20,7 +21,7 @@ function launch(profile) {
   if ((profile.rdp && policy.disableRdp) || (profile.powerShell && policy.disablePowerShell)) return notify('managedPolicy');
   if (compact.matches) side.hidden = true;
   notify();
-  if (profile.rdp) update('rdp',{ profile });
+  if (profile.rdp?.external) update('rdp',{ profile });
   else openTab(profile);
 }
 
@@ -51,7 +52,7 @@ function select(options, value) {
   return field;
 }
 
-async function edit(profile = {}) {
+async function edit(profile = {},preset = '') {
   if (policy.disableProfiles || profile.shared) return notify('managedPolicy');
   const fields = el('div','fields');
   const advanced = el('div','fields');
@@ -77,9 +78,33 @@ async function edit(profile = {}) {
   const managed = select(Object.fromEntries(keys.map(k => [k.id,k.name + ' · ' + k.fingerprint.slice(7,18)])),profile.keyId ?? keys[0]?.id);
   const keyField = el('label','wide',t('managed'),managed);
   fields.append(keyField);
-  controls.auth.onchange = () => { keyField.hidden = controls.auth.value !== 'managed' || kind.value !== 'ssh'; };
-  add(fields,'group');
-  add(fields,'environment');
+
+  add(fields,'group','',null,true);
+  const list = el('datalist');
+  list.id = 'folders';
+  for (const folder of state.folders) list.append(new Option(folder));
+  controls.group.setAttribute('list','folders');
+  fields.append(list);
+  add(advanced,'environment');
+  const keyPath = input('keyPath',profile.keyPath);
+  keyPath.className = 'grow mono';
+  const pathField = el('label','wide',t('keyPath'),el('div','row',keyPath,
+    button('browse',async () => { keyPath.value = await call('pickKey'); },'FolderOpen')));
+  const secretInfo = await call('security');
+  const saved = secretInfo.saved.includes(profile.id);
+  const password = input(saved ? 'keepSecret' : 'askLater','','password');
+  const passwordLabel = el('span');
+  const secretField = el('label','wide',passwordLabel,password);
+  fields.insertBefore(pathField,controls.group.parentElement);
+  fields.insertBefore(secretField,controls.group.parentElement);
+  controls.auth.onchange = () => {
+    const ssh = kind.value === 'ssh';
+    keyField.hidden = controls.auth.value !== 'managed' || !ssh;
+    pathField.hidden = controls.auth.value !== 'key' || !ssh;
+    secretField.hidden = policy.disablePasswordSaving || !(ssh && ['password','key','managed'].includes(controls.auth.value)
+      || kind.value === 'rdp' && !options.external.checked);
+    passwordLabel.textContent = t(ssh && controls.auth.value !== 'password' ? 'savePhrase' : 'savePassword');
+  };
   add(advanced,'tags');
   add(advanced,'note');
   add(advanced,'directory','.',null,true);
@@ -100,7 +125,7 @@ async function edit(profile = {}) {
     el('p','hint wide',t('legacyWarning')));
   advanced.append(sshOptions);
   const ps = profile.powerShell;
-  const protocol = profile.rdp ? 'rdp' : ps ? (ps.remote ? 'remotePS' : 'localPS') : 'ssh';
+  const protocol = preset || (profile.rdp ? 'rdp' : ps ? (ps.remote ? 'remotePS' : 'localPS') : 'ssh');
   const kind = select({ ssh:'SSH', rdp:'RDP', localPS:t('localPS'), remotePS:t('remotePS') },protocol);
   for (const option of kind.options) {
     option.disabled = option.value === 'rdp' ? policy.disableRdp : option.value.endsWith('PS') && policy.disablePowerShell;
@@ -118,7 +143,7 @@ async function edit(profile = {}) {
   ssl.onchange = () => { controls.port.value = ssl.checked ? 5986 : 5985; };
   const remote = el('div','fields');
   const options = {};
-  const model = { domain:'',gateway:'',screen:'full',width:1280,height:800,clipboard:false,drives:false,admin:false,...profile.rdp };
+  const model = { domain:'',external:false,gateway:'',screen:'full',width:1280,height:800,clipboard:false,drives:false,admin:false,...profile.rdp };
   for (const [name,value] of Object.entries(model)) {
     const checkbox = typeof value === 'boolean';
     const field = name === 'screen' ? select({ full:t('full'),window:t('window'),multi:t('multi') },value)
@@ -126,11 +151,19 @@ async function edit(profile = {}) {
     if (checkbox) field.checked = value;
     if (field.type === 'number') { field.min = 200; field.max = 8192; field.required = true; }
     options[name] = field;
-    remote.append(checkbox ? el('label','row wide',field,t(name)) : el('label','',t(name),field));
+    const container = name === 'domain' ? fields : remote;
+    container.append(checkbox ? el('label','row wide',field,t(name)) : el('label','',t(name),field));
   }
   function toggleProtocol() {
     controls.auth.onchange();
-    remote.hidden = kind.value !== 'rdp';
+    remote.hidden = options.domain.parentElement.hidden = kind.value !== 'rdp';
+    options.screen.parentElement.hidden = !options.external.checked;
+
+    help.textContent = t(kind.value+'Help');
+    for (const b of protocols.children) {
+      b.classList.toggle('chosen',b.dataset.kind === kind.value);
+      b.setAttribute('aria-pressed',b.dataset.kind === kind.value);
+    }
     shellForm.hidden = !kind.value.endsWith('PS');
     remoting.hidden = kind.value !== 'remotePS';
     controls.user.parentElement.hidden = !shellForm.hidden;
@@ -141,11 +174,30 @@ async function edit(profile = {}) {
       controls[key].parentElement.hidden = kind.value !== 'ssh';
   }
   kind.onchange = () => { toggleProtocol(); controls.port.value = kind.value === 'remotePS' ? (ssl.checked ? 5986 : 5985) : remote.hidden ? 22 : 3389; };
-  toggleProtocol();
+  options.external.onchange = toggleProtocol;
+  const help = el('p','hint');
+  const protocols = el('div','protocols');
+  kind.hidden = true;
+  for (const option of kind.options) {
+    const b = button(option.value,() => { kind.value = option.value; kind.onchange(); },
+      option.value === 'rdp' ? 'Monitor' : option.value === 'ssh' ? 'Terminal' : 'SquareTerminal');
+    b.dataset.kind = option.value;
+    b.disabled = option.disabled;
+    protocols.append(b);
+  }
+  advanced.append(remote);
+  if (preset) kind.onchange();
+  else toggleProtocol();
   const generalError = el('p','error');
-  const result = await modal(profile.id ? 'edit' : 'new',[el('label','',t('type'),kind),fields,remote,shellForm,details,generalError],
+  const result = await modal(profile.id ? 'edit' : 'new',[kind,protocols,help,fields,shellForm,details,generalError],
     [['cancel',''],['save','save','primary']],controls.name,async () => {
       const next = { ...profile,rdp:null,powerShell:null,keyId:null };
+      next.keyPath = pathField.hidden ? '' : keyPath.value.trim();
+      if (next.keyPath && !/^(?:[a-z]:[\\/]|\/(?!\/))/i.test(next.keyPath)) {
+        generalError.textContent = t('keyMissing');
+        keyPath.focus();
+        return false;
+      }
       next.retryAuto = !sshOptions.hidden && retry.checked;
       next.legacy = !sshOptions.hidden && legacy.checked;
       next.terminalType = terminal.value;
@@ -183,8 +235,15 @@ async function edit(profile = {}) {
         return false;
       }
       try {
+        const savePassword = !secretField.hidden && password.value;
+        if (savePassword && !(await call('security')).configured && !await configure()) return false;
+        next.id ||= crypto.randomUUID();
+        profile = { ...profile,id:next.id };
+        filter.value = '';
+        collapsed.delete(next.group);
         await update('save',{ profile:next });
-        selected = state.profiles.find(p => p.name === next.name);
+        selected = state.profiles.find(p => p.id === next.id);
+        if (savePassword) await call('saveSecret',{ profileId:next.id,secret:password.value });
         return true;
       } catch (error) {
         const target = error === 'duplicateName' ? errors.name : generalError;
@@ -192,72 +251,231 @@ async function edit(profile = {}) {
         return false;
       }
     });
-  if (result) renderTree();
+  password.value = '';
+  if (result) { renderTree(); renderHome(); }
+}
+
+const protocol = p => p.rdp ? 'RDP' : p.powerShell ? p.powerShell.remote ? 'WinRM' : 'PS' : 'SSH';
+const symbol = p => p.rdp ? 'Monitor' : p.powerShell ? 'SquareTerminal' : 'Terminal';
+const editable = p => !p.shared && !policy.disableProfiles;
+const saveProfile = profile => update('save',{ profile });
+let dragged;
+let homeView = 'all';
+
+function context(event,items) {
+  event.preventDefault();
+  event.stopPropagation();
+  $('.context')?.remove();
+  const menu = el('div','context');
+  menu.setAttribute('role','menu');
+  const anchor = event.currentTarget;
+  for (const [label,action,glyph] of items) {
+    const item = button(label,() => { menu.remove(); anchor.focus(); return action(); },glyph,label === 'remove' ? 'error' : '');
+    item.setAttribute('role','menuitem');
+    if (label === 'renameFile') item.append(el('kbd','', 'F2'));
+    menu.append(item);
+  }
+  document.body.append(menu);
+  const rect = anchor.getBoundingClientRect();
+  menu.style.left = Math.max(4,Math.min(innerWidth-menu.offsetWidth-6,event.clientX || rect.left+10))+'px';
+  menu.style.top = Math.max(4,Math.min(innerHeight-menu.offsetHeight-6,event.clientY || rect.bottom))+'px';
+  menu.firstChild.focus();
+  menu.onfocusout = e => { if (!menu.contains(e.relatedTarget)) menu.remove(); };
+  menu.onkeydown = e => {
+    if (e.key === 'Escape' || e.key === 'Tab') { e.preventDefault(); menu.remove(); anchor.focus(); }
+    if (e.key === 'ArrowDown') (e.target.nextElementSibling || menu.firstChild).focus();
+    if (e.key === 'ArrowUp') (e.target.previousElementSibling || menu.lastChild).focus();
+  };
+}
+
+function attach(node,items) {
+  node.oncontextmenu = e => context(e,items);
+  node.onkeydown = e => {
+    if (e.key === 'ContextMenu' || e.shiftKey && e.key === 'F10') return context(e,items);
+    const label = { F2:'renameFile',Delete:'remove',Enter:e.altKey ? 'profileSettings' : 'connect' }[e.key];
+    const match = items.find(i => i[0] === label);
+    if (match) { e.preventDefault(); match[1](); }
+  };
+}
+
+async function nameDialog(title,value,save) {
+  const name = input('name',value);
+  name.maxLength = 120;
+  const error = el('small','error');
+  const result = modal(title,[name,error],[['cancel',''],['save','yes','primary']],name,async () => {
+    const text = name.value.trim();
+    if (!text) { error.textContent = t('invalid'); return false; }
+    try {
+      if (text !== value) await save(text);
+      return true;
+    } catch (e) { error.textContent = t(e); return false; }
+  });
+  name.select();
+  await result;
+}
+
+function folderDialog(before = '') {
+  return nameDialog(before ? 'renameFile' : 'addFolder',before,async after => {
+    filter.value = '';
+    collapsed.delete(after);
+    await update('folder',{ before,after });
+  });
+}
+
+function profileItems(p) {
+  const items = [['connect',() => launch(p),'Play']];
+  if (editable(p)) items.push(
+    ['profileSettings',() => edit(p),'Settings2'],
+    ['renameFile',() => nameDialog('renameFile',p.name,name => saveProfile({ ...p,name })),'Pencil'],
+    ['move',async () => {
+      const folder = select({},'');
+      folder.add(new Option(t('ungrouped'),''));
+      for (const name of state.folders) folder.add(new Option(name,name));
+      folder.value = p.group;
+      await modal('move',[folder],[['cancel',''],['save','yes','primary']],folder,async () => {
+        collapsed.delete(folder.value);
+        await saveProfile({ ...p,group:folder.value });
+        return true;
+      });
+    },'FolderInput'],
+    ['copy',() => edit({ ...p,id:undefined,name:p.name+' (2)' }),'Copy'],
+    [p.favorite ? 'unfavorite' : 'favorite',() => saveProfile({ ...p,favorite:!p.favorite }),p.favorite ? 'StarOff' : 'Star'],
+    ['remove',async () => {
+      if (await confirmAction('remove',p.name,'remove')) await update('remove',{ profileId:p.id });
+    },'Trash2']);
+  return items;
 }
 
 function renderTree() {
   const query = filter.value.trim().toLowerCase();
   const tree = $('#tree');
   const groups = new Map();
-  function add(group, profile) {
-    if (!groups.has(group)) groups.set(group,[]);
-    groups.get(group).push(profile);
-  }
-  for (const profile of state.profiles.toSorted((a,b) => a.name.localeCompare(b.name,state.language))) {
-    if (![profile.name,profile.host,profile.tags,profile.note,profile.group,profile.environment]
-      .some(text => text.toLowerCase().includes(query))) continue;
-    if (profile.favorite) add(t('favorite'),profile);
-    add(profile.group || profile.environment || t('all'),profile);
+  const folders = new Set([...state.folders,...state.profiles.map(p => p.group)].filter(Boolean));
+  for (const name of [...folders].sort((a,b) => a.localeCompare(b,state.language))) groups.set(name,[]);
+  groups.set('',[]);
+  const stars = [];
+  for (const p of state.profiles.toSorted((a,b) => a.name.localeCompare(b.name,state.language))) {
+    if (![p.name,p.user,p.host,p.tags,p.note,p.group,p.environment,protocol(p)].some(text => text.toLowerCase().includes(query))) continue;
+    if (p.favorite) stars.push(p);
+    groups.get(p.group).push(p);
   }
   tree.replaceChildren();
-  if (!groups.size) tree.append(el('p','hint',t(query ? 'nothing' : 'none')));
-  for (const [name,profiles] of groups) {
-    const group = el('details','',el('summary','',name,el('span','',profiles.length)));
-    group.open = !!query || !collapsed.has(name);
-    group.ontoggle = () => {
-      if (!query) group.open ? collapsed.delete(name) : collapsed.add(name);
+  const rootItems = [['new',() => edit(),'Plus'],['addFolder',() => folderDialog(),'FolderPlus']];
+  tree.oncontextmenu = e => { if (!policy.disableProfiles) context(e,rootItems); };
+  function group(name,profiles) {
+    const star = name === null;
+    if (!profiles.length && (!name || query && !name.toLowerCase().includes(query))) return;
+    const label = star ? t('favorite') : name || t('ungrouped');
+    const summary = el('summary','',icon('ChevronRight'),icon(star ? 'Star' : 'Folder'),el('strong','cut grow',label),el('small','',profiles.length));
+    const block = el('details','',summary);
+    block.open = !!query || !collapsed.has(name);
+    block.ontoggle = () => {
+      if (!query && block.isConnected) block.open ? collapsed.delete(name) : collapsed.add(name);
     };
+    if (!policy.disableProfiles && !star) {
+      const items = [['new',() => edit({ group:name }),'Plus'],rootItems[1]];
+      if (name && state.folders.includes(name)) items.push(
+        ['renameFile',() => folderDialog(name),'Pencil'],
+        ['remove',async () => {
+          if (await confirmAction('remove',label+'\n'+t('removeFolder'),'remove')) await update('folder',{ before:name,after:'' });
+        },'Trash2']);
+      attach(summary,items);
+      block.ondragover = e => { if (dragged) { e.preventDefault(); block.classList.add('drop'); } };
+      block.ondragleave = () => block.classList.remove('drop');
+      block.ondrop = e => {
+        e.preventDefault();
+        block.classList.remove('drop');
+        collapsed.delete(name);
+        if (dragged && dragged.group !== name) saveProfile({ ...dragged,group:name });
+      };
+    }
     for (const profile of profiles) {
       const label = el('span','',profile.name);
       const start = profile.name.toLowerCase().indexOf(query);
       if (query && start >= 0) label.replaceChildren(profile.name.slice(0,start),
         el('mark','',profile.name.slice(start,start+query.length)),profile.name.slice(start+query.length));
-      const row = el('button','item',icon(profile.shared ? 'LockKeyhole' : profile.favorite ? 'Star' : profile.rdp ? 'Monitor' : profile.powerShell ? 'Terminal' : 'Server'),label,
-        el('small','',profile.environment));
-      row.title = profile.user + '@' + profile.host + ':' + profile.port + (profile.shared ? ' · '+t('managedPolicy') : '');
-      row.classList.toggle('active', (selected?.id ?? active?.profile.id) === profile.id);
+      const row = el('button','item',icon(symbol(profile)),label,el('small','',protocol(profile)));
+      if (profile.shared) row.append(icon('LockKeyhole'));
+      row.title = profile.user+'@'+profile.host+':'+profile.port+' · '+t('treeHelp');
+      row.classList.toggle('active',(selected?.id ?? active?.profile.id) === profile.id);
       row.onclick = () => {
         selected = profile;
         for (const item of tree.querySelectorAll('.item')) item.classList.toggle('active',item === row);
         actions();
       };
       row.ondblclick = () => launch(profile);
-      row.onkeydown = event => {
-        if (event.key === 'Enter') { event.preventDefault(); launch(profile); }
-      };
-      group.append(row);
+      attach(row,profileItems(profile));
+      row.draggable = editable(profile);
+      row.ondragstart = e => { dragged = profile; e.dataTransfer.setData('text/plain','HostDesk'); };
+      row.ondragend = () => { dragged = null; };
+      block.append(row);
     }
-    tree.append(group);
+    if (!profiles.length && !policy.disableProfiles)
+      block.append(button('addHere',() => edit({ group:name }),'Plus','link'));
+    tree.append(block);
   }
+  group(null,stars);
+  for (const [name,profiles] of groups) group(name,profiles);
+  if (!tree.children.length) tree.append(el('p','hint',t(query ? 'nothing' : 'none')));
   actions();
 }
 
 function actions() {
-  const profile = selected;
+  const p = selected;
   const bar = $('#actions');
   bar.replaceChildren();
-  if (!profile) return;
-  bar.append(
-    button('connect', () => launch(profile),'Play','icon'),
-    button('edit', () => edit(profile),'Pencil','icon'),
-    button('copy', () => edit({ ...profile,id:undefined,name:profile.name + ' (2)' }),'Copy','icon'),
-    button('favorite', () => update('save',{ profile:{ ...profile,favorite:!profile.favorite } }),
-      profile.favorite ? 'StarOff' : 'Star','icon'),
-    button('remove',async () => {
-      if (await confirmAction('remove',profile.name,'remove')) await update('remove',{ profileId:profile.id });
-    },'Trash2','icon'));
-  if (profile.shared || policy.disableProfiles) bar.replaceChildren(bar.firstChild);
-  if (profile.shared) bar.append(el('small','hint',t('managedPolicy')));
+  if (!p) return;
+  bar.append(button('connect',() => launch(p),'Play','primary grow'));
+  if (editable(p)) bar.append(button('profileSettings',() => edit(p),'Settings2','icon'),
+    button('more',e => context(e,profileItems(p)),'Ellipsis','icon'));
+}
+
+function renderHome() {
+  const empty = $('#empty');
+  const title = el('div','row',el('h1','grow',t('connections')),button('new',() => edit(),'Plus','primary'));
+  const launchers = el('div','launchers');
+  for (const [type,glyph] of [['ssh','Terminal'],['rdp','Monitor'],['localPS','SquareTerminal']]) {
+    const action = el('button','launcher',el('span','glyph',icon(glyph)),
+      el('div','grow',el('strong','',t(type)),el('small','',t(type+'Short'))),icon('ArrowUpRight'));
+    action.disabled = type === 'localPS' ? policy.disablePowerShell : policy.disableProfiles || type === 'rdp' && policy.disableRdp;
+    action.onclick = () => type === 'localPS'
+      ? launch({ name:t('localPS'),host:'localhost',user:'PowerShell',powerShell:{} }) : edit({},type);
+    launchers.append(action);
+  }
+  const recent = state.recent.map(id => state.profiles.find(p => p.id === id)).filter(Boolean);
+  const options = { all:state.profiles,recent,favorite:state.profiles.filter(p => p.favorite) };
+  const tabs = el('div','homeTabs');
+  for (const key of Object.keys(options)) {
+    const b = button(key,() => { homeView = key; renderHome(); },{ all:'Server',recent:'History',favorite:'Star' }[key],
+      key === homeView ? 'chosen' : '');
+    tabs.append(b);
+  }
+  const list = el('div','homeList');
+  const matches = options[homeView];
+  if (!matches.length) {
+    const art = el('div','diagram',icon('Monitor'),icon('Server'),icon('Laptop'));
+    list.append(el('section','welcome',art,el('h2','',t('empty'+homeView)),el('p','hint',t(homeView+'Hint'))));
+    if (homeView === 'all' && !policy.disableProfiles) list.firstChild.append(button('exchange',exchange,'Import'));
+  } else {
+    let count = 0;
+    const more = button('showMore',draw,'ChevronDown');
+    function draw() {
+      more.remove();
+      for (const p of matches.slice(count,count+60)) {
+        const info = el('div','grow',el('strong','cut',p.name),el('small','cut mono',p.user+'@'+p.host+':'+p.port));
+        const row = el('div','hostRow',el('span','glyph',icon(symbol(p))),info,
+          el('span','protocol',protocol(p)),el('span','cut groupName',p.group || p.environment),
+          button('connect',() => launch(p),'Play','link'),button('more',e => context(e,profileItems(p)),'Ellipsis','icon'));
+        info.ondblclick = () => launch(p);
+        attach(row,profileItems(p));
+        list.append(row);
+      }
+      count += 60;
+      if (count < matches.length) list.append(more);
+    }
+    draw();
+  }
+  empty.replaceChildren(title,launchers,tabs,list);
 }
 
 window.addEventListener('session',async ({ detail }) => {
@@ -272,7 +490,7 @@ async function offlineUpdate() {
   if (await call('offlineUpdate')) post({ op:'quit' });
 }
 
-async function preferences() {
+async function preferences(section = "general") {
   const language = select({ uk:'Українська',en:'English' },state.language);
   const dark = input('darkTerminal','','checkbox');
   dark.checked = state.darkTerminal;
@@ -304,16 +522,34 @@ async function preferences() {
     preferences();
   };
   dark.onchange = () => settings({ darkTerminal:dark.checked });
-  await modal('settings',[el('label','',t('language'),language),
+  const pages = {
+    general:el('div','stack',el('label','',t('language'),language),
     button('theme',toggleTheme,'SunMoon'),button('bindings',editBindings,'Keyboard'),el('label','row',dark,t('darkTerminal')),
     el('label','row',pasteGuard,t('pasteProtection') + (pasteGuard.disabled ? ' · ' + t('managedPolicy') : '')),
-    el('h3','',t('known')),button('knownImport',async () => {
+    ),
+    vault:await securityPane(policy),
+    known:el('div','stack',el('h3','',t('known')),button('knownImport',async () => {
       if (!await confirmAction('knownImport',t('importWarning'),'import')) return;
       const before = Object.keys(state.hosts).length;
       await update('knownImport');
       known();
       hosts.prepend(el('p','accent',t('imported')+' · '+(Object.keys(state.hosts).length-before)));
-    },'Import'),hosts,el('h3','',t('about')),el('p','','HostDesk ' + build.version + ' · ' + t(build.signature)),updateActions],[['close','']],language);
+    },'Import'),hosts),
+    about:el('div','stack',el('p','','HostDesk ' + build.version + ' · ' + t(build.signature)),updateActions)
+  };
+  const menu = el('div','segments');
+  const panel = el('div','options');
+  function show(key) {
+    panel.replaceChildren(pages[key]);
+    for (const b of menu.children) b.classList.toggle('chosen',b.dataset.page === key);
+  }
+  for (const key of Object.keys(pages)) {
+    const b = button(key,() => show(key));
+    b.dataset.page = key;
+    menu.append(b);
+  }
+  show(section);
+  await modal('settings',[menu,panel],[['close','']],menu.firstChild);
 
 }
 
@@ -337,32 +573,29 @@ function render() {
   const files = button('files',() => toggleFiles(active),'FolderOpen','icon','Ctrl+Shift+S');
   files.disabled = !active?.files || active.status !== 'connected';
   if (active && files.disabled) files.title = t('noFiles');
-  bar.replaceChildren(button('profiles',toggleSide,'PanelLeft','icon','Ctrl+B'),el('strong','','HostDesk'),
-    field,go,el('div','space'),button('commands',palette,'Command','icon','Ctrl+Shift+P'),files,button('theme',toggleTheme,state.theme === 'dark' ? 'Sun' : 'Moon','icon','Ctrl+Shift+L'));
+  const brand = el('div','brand',el('span','logo',icon('Terminal')),el('strong','','HostDesk'));
+  const address = el('div','address',icon('Zap'),field,el('kbd','','Ctrl K'),go);
+  bar.replaceChildren(brand,button('profiles',toggleSide,'PanelLeft','icon','Ctrl+B'),
+    address,el('div','space'),button('commands',palette,'Command','icon','Ctrl+Shift+P'),
+    button('lock',lock,'LockKeyhole','icon','Ctrl+Shift+K'),button('theme',toggleTheme,state.theme === 'dark' ? 'Sun' : 'Moon','icon','Ctrl+Shift+L'));
+  if (active?.files) bar.insertBefore(files,address.nextSibling);
   if (active && !active.profile.id && !policy.disableProfiles) bar.append(button('save',() => edit(active.profile),'Save','icon'));
   for (const [op,symbol] of [['minimize','Minus'],['maximize','Square'],['quit','X']])
     bar.append(button(op === 'quit' ? 'close' : op,() => post({ op }),symbol,'icon caption'));
 
   const nav = $('nav');
-  nav.replaceChildren(button('profiles',() => filter.focus(),'Server','icon'));
+  nav.replaceChildren(button('connections',home,'LayoutGrid','icon'));
   nav.append(button('keys',keyManager,'KeyRound','icon'));
   const toolButton = button('tools',tools,'Wrench','icon');
   if (policy.disableTools) { toolButton.disabled = true; toolButton.title = t('managedPolicy'); }
   nav.append(toolButton,button('log',logViewer,'ScrollText','icon'));
-  nav.append(button('settings',preferences,'Settings','icon','Ctrl+,'));
-  $('#heading').replaceChildren(el('h3','grow',t('profiles')),button('exchange',exchange,'ArrowLeftRight','icon'),button('new',() => edit(),'Plus','icon','Ctrl+T'));
+  nav.append(button('vault',() => preferences('vault'),'ShieldCheck','icon'));
+  nav.append(button('settings',() => preferences(),'Settings','icon','Ctrl+,'));
+  $('#heading').replaceChildren(el('h3','grow',t('profiles')),button('exchange',exchange,'ArrowLeftRight','icon'),button('addFolder',() => folderDialog(),'FolderPlus','icon'),button('new',() => edit(),'Plus','icon','Ctrl+T'));
   filter.placeholder = t('filter');
   filter.setAttribute('aria-label', t('filter'));
   renderTree();
-  const empty = $('#empty');
-  empty.replaceChildren(el('h1','',t('quick')),el('div','row',...quickField()),button('new',() => edit(),'Plus','primary'));
-  const recent = state.recent.map(id => state.profiles.find(p => p.id === id)).filter(Boolean);
-  if (recent.length) empty.append(el('h3','',t('recent')));
-  for (const p of recent) {
-    const row = el('button','item',icon('History'),el('span','',p.name),el('small','',p.host));
-    row.onclick = () => launch(p);
-    empty.append(row);
-  }
+  renderHome();
   renderTabs();
   if (policy.disableProfiles) {
     for (const control of document.querySelectorAll('#heading button,#actions button:not(:first-child),#empty .primary')) {
@@ -384,8 +617,7 @@ function splitter(selector, key, min, max) {
   };
   handle.onlostpointercapture = async () => {
     await settings({ [key]:parseInt(document.body.style.getPropertyValue('--'+key)) });
-    if (active?.status === 'connected') actions[active.recording ? 'stopRecording' : 'recordSession'] = recordSession;
-  if (active?.filesOpen) showFiles(active);
+    if (active?.filesOpen) showFiles(active);
   };
 }
 
@@ -398,7 +630,7 @@ const defaults = {
 
 function commands() {
   const actions = {
-    commands:palette,quick:() => quick.focus(),profiles:toggleSide,theme:toggleTheme,
+    lock,commands:palette,quick:() => quick.focus(),profiles:toggleSide,theme:toggleTheme,
     settings:preferences,keys:keyManager,log:logViewer,bindings:editBindings
   };
   if (!policy.disableTools) actions.tools = tools;
@@ -406,11 +638,14 @@ function commands() {
   if (!policy.disableProfiles) Object.assign(actions,{ new:() => edit(),exchange });
   if (active) Object.assign(actions,{
     closeTab:() => closeTab(active),nextTab:() => cycle(false),previousTab:() => cycle(true),
+    copy:() => launch(active.profile)
+  });
+  if (active?.term) Object.assign(actions,{
     vertical:() => split('vertical'),horizontal:() => split('horizontal'),single:() => split(''),
     copyText:() => shortcut('KeyC'),insert:() => shortcut('KeyV'),search:() => shortcut('KeyF'),
     saveBuffer,rename,copy:() => launch(active.profile)
   });
-  if (active?.status === 'connected') actions[active.recording ? 'stopRecording' : 'recordSession'] = recordSession;
+  if (active?.term && active.status === 'connected') actions[active.recording ? 'stopRecording' : 'recordSession'] = recordSession;
   if (active?.files && active.status === 'connected') actions.files = () => toggleFiles(active);
   if (selected && !selected.shared && !policy.disableProfiles) actions.edit = () => edit(selected);
   return actions;
@@ -479,7 +714,13 @@ async function palette() {
 }
 
 document.addEventListener('keydown', event => {
-  if ($('dialog[open]')) return;
+  if (event.ctrlKey && event.shiftKey && event.code === 'KeyK') {
+    event.preventDefault();
+    event.stopPropagation();
+    lock();
+    return;
+  }
+  if ($('dialog[open],.context')) return;
   if (event.key === 'Escape' && compact.matches && !event.target.closest('.terminal')) {
     side.hidden = true;
     hideFiles();
