@@ -1,4 +1,4 @@
-import { $, el, button, input, icon, t, date, state, call, notify } from './ui.js';
+import { $, el, button, input, icon, t, date, state, call, notify, modal, confirmAction } from './ui.js';
 
 const panel = $('#files');
 let shown;
@@ -21,15 +21,6 @@ async function operate(tab, op, args = {}) {
   tab.error = null;
   tab.message = 'busy';
   tab.retry = () => operate(tab,op,args);
-  const start = performance.now();
-  tab.progress = ({ done, total }) => {
-    const speed = Math.round(done / 1024 * 1000 / Math.max(1,performance.now()-start));
-    tab.progressText = Math.floor(total ? 100*done/total : 100) + '% · ' + speed + ' ' + t('speed');
-    if (shown === tab) {
-      $('#meter').value = total ? done/total : 1;
-      $('#amount').textContent = tab.progressText;
-    }
-  };
   if (shown === tab) render(tab);
   let refresh = false;
   try {
@@ -39,8 +30,10 @@ async function operate(tab, op, args = {}) {
       tab.path = result.path;
       tab.message = null;
     } else {
-      tab.message = 'done';
-      refresh = op === 'upload';
+      if (args.action === 'viewFile')
+        await modal('viewFile',[el('strong','mono',args.name),el('pre','',result)],[['close','']]);
+      else refresh = true;
+      tab.message = null;
     }
   } catch (error) {
     tab.message = null;
@@ -48,11 +41,56 @@ async function operate(tab, op, args = {}) {
     if (op === 'list') tab.entries = null;
   } finally {
     tab.busy = false;
-    tab.progress = null;
-    tab.progressText = '';
+
     if (shown === tab) render(tab);
   }
-  if (refresh) await operate(tab,'list',{ path:tab.path });
+  if (refresh || tab.reload) { tab.reload = false; await operate(tab,'list',{ path:tab.path }); }
+}
+
+export function refreshFiles(tab) {
+  if (tab.busy) tab.reload = true;
+  else if (shown === tab) operate(tab,'list',{ path:tab.path });
+  else tab.entries = null;
+}
+
+async function manage(tab,action,file) {
+  let name = file?.name || '';
+  let value = '';
+  if (action === 'removeFile') {
+    if (!await confirmAction('remove',name,'remove')) return;
+  } else if (action !== 'viewFile') {
+    const field = input(action,action === 'permissions' ? file.mode : name);
+    const error = el('p','error');
+    const result = await modal(action,[field,error],[['cancel',''],['save','yes','primary']],field,() => {
+      if (action === 'permissions' ? /^[0-7]{3}$/.test(field.value) :
+        field.value.trim() && !['.','..'].includes(field.value) && !field.value.includes('/')) return true;
+      error.textContent = t('invalid');
+      return false;
+    });
+    if (!result) return;
+    if (action === 'newFolder') name = field.value;
+    else value = field.value;
+  }
+  await operate(tab,'manage',{ action,name,value });
+}
+
+async function fileMenu(tab,file) {
+  const path = tab.path.replace(/\/$/,'') + '/' + file.name;
+  const actions = [['close',''],['copyPath','copy']];
+  if (!file.link && (file.regular || file.directory)) {
+    if (file.regular) actions.push(['viewFile','viewFile']);
+    actions.push(['renameFile','renameFile'],['permissions','permissions'],['remove','removeFile']);
+  }
+  const choice = await modal('more',[el('pre','',path)],actions);
+  if (choice === 'copy') return call('copy',{ text:path });
+  if (choice) await manage(tab,choice,file);
+}
+
+async function changeFolder(tab) {
+  if (/[\x00-\x1f\x7f]/.test(tab.path)) return notify('invalid');
+  const command = "cd -- '" + tab.path.replaceAll("'","'\"'\"'") + "'";
+  if (await confirmAction('folderShell',tab.profile.name+'\n'+command,'execute'))
+    await call('input',{ id:tab.id,text:command+'\r' });
 }
 
 export function showFiles(tab) {
@@ -72,7 +110,7 @@ function render(tab) {
   filter.className = 'grow';
   const hidden = input('hidden','','checkbox');
   hidden.checked = !!tab.hidden;
-  const upload = button('upload', () => operate(tab,'upload'),'Upload');
+  const upload = button('upload', () => tab.queue.pick(),'Upload');
   upload.disabled = !tab.entries;
   const table = el('table');
   const scroll = el('div','scroll',table);
@@ -81,7 +119,8 @@ function render(tab) {
     el('div','row',button('up', () => list('..'),'ArrowUp','icon'),path,
       button('refresh', () => list(path.value),'RefreshCw','icon')),
     el('div','row',filter,el('label','row',hidden,t('hidden'))),
-    el('div','row',upload),scroll);
+    el('div','row',upload,button('newFolder',() => manage(tab,'newFolder'),'FolderPlus','icon'),
+      button('folderShell',() => changeFolder(tab),'Terminal','icon')),scroll);
   if (tab.busy) {
     for (const control of panel.querySelectorAll('button,input')) control.disabled = true;
     const progress = el('progress');
@@ -112,6 +151,8 @@ function render(tab) {
       if (['mode','owner'].includes(key)) header.style.width = '60px';
       head.append(header);
     }
+    head.append(el('th'));
+    head.lastChild.style.width = '36px';
     table.replaceChildren(head);
     const rows = tab.entries.filter(file => (tab.hidden || !file.name.startsWith('.')) &&
       file.name.toLowerCase().includes(filter.value.toLowerCase()));
@@ -122,7 +163,7 @@ function render(tab) {
     if (!rows.length) table.append(el('tr','',el('td','hint',t('emptyFolder'))));
     for (const file of rows) {
       const action = button(file.directory ? 'path' : 'download',
-        () => file.directory ? list(file.name) : operate(tab,'download',{ name:file.name }),
+        () => file.directory ? list(file.name) : tab.queue.pick(file.name),
         file.link ? 'Link' : file.directory ? 'Folder' : 'Download');
       action.disabled = file.link || !(file.directory || file.regular);
       action.title = (file.link ? t('link') : action.title) + ' · ' + file.name;
@@ -134,6 +175,7 @@ function render(tab) {
           ? file[key].toLocaleString(state.language) : file[key];
         row.append(el('td','',text));
       }
+      row.append(el('td','',button('more',() => fileMenu(tab,file),'Ellipsis','icon')));
       table.append(row);
     }
   }

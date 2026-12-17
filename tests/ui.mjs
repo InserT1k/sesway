@@ -71,7 +71,11 @@ try {
   await page.keyboard.press('Control+Shift+S');
   await click('Відвантажити');
   await page.getByText('payload.bin',{ exact:true }).click();
-  await wait('Передачу завершено');
+  await page.locator('.transfers').getByText('Передачу завершено',{ exact:true }).nth(1).waitFor();
+  await page.getByRole('button',{name:'Створити каталог',exact:true}).click();
+  await page.getByPlaceholder('Створити каталог').fill('folder');
+  await page.locator('dialog .primary').click();
+  await page.locator('#files').getByText('folder',{exact:true}).waitFor();
   assert.ok(readFileSync(join(work,'received.bin')).equals(sample));
   for (const width of [1280,768,390]) {
     await page.setViewportSize({ width, height:width === 390 ? 480 : 800 });

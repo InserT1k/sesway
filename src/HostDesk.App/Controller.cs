@@ -18,6 +18,7 @@ namespace HostDesk.App;
 internal interface IDesktop
 {
     string OpenFile();
+    string[] OpenFiles() => [OpenFile()];
     string SaveFile(string name);
     string ReadClipboard();
     void Copy(string text);
@@ -36,6 +37,7 @@ internal sealed class Controller(Store store, string local, Action<object> send,
         public readonly SemaphoreSlim Input = new(1);
         public ITerminal? Connection;
         public CancellationTokenSource? Transfer;
+        public readonly Transfers Queue = new();
     }
 
     private readonly ConcurrentDictionary<string, Tab> tabs = new();
@@ -90,6 +92,7 @@ internal sealed class Controller(Store store, string local, Action<object> send,
         FileNotFoundException { FileName: "pwsh.exe" } => "noShell",
         FileNotFoundException { FileName: "mstsc.exe" } => "noRdp",
         JsonException or InvalidDataException => "invalid",
+        IOException { Message: "tooLarge" } => "tooLarge",
         IOException { Message: "exists" } => "exists",
         InvalidOperationException { Message: "agent" } => "agentError",
         InvalidOperationException { Message: "duplicate" } => "duplicateName",
@@ -117,7 +120,7 @@ internal sealed class Controller(Store store, string local, Action<object> send,
         var seq = message.GetProperty("seq").GetInt64();
         string Get(string name) => message.GetProperty(name).GetString()!;
         Profile ProfileValue() => message.GetProperty("profile").Deserialize<Profile>(Store.Json)!;
-        bool audit = op is "connect" or "upload" or "download" or "save" or "remove" or "settings" or "import"
+        bool audit = op is "connect" or "transfer" or "manage" or "save" or "remove" or "settings" or "import"
             or "renameKey" or "addAgent" or "changePhrase" or "elevate" or "export" or "importKey" or "generateKey" or "removeKey" or "rdp" or "forget" or "bundle";
         try
         {
@@ -315,9 +318,22 @@ internal sealed class Controller(Store store, string local, Action<object> send,
                     }
                     finally { current.Input.Release(); }
                     break;
+                case "pickTransfer":
+                    if (current?.Connection?.Files is not { } remote) throw new IOException();
+                    data = current.Queue.Pick(desktop,remote,message.TryGetProperty("name",out var name)
+                        ? name.GetString() : null);
+                    break;
+                case "control":
+                    current?.Queue.Control(message.GetProperty("job").GetGuid(),Get("action"));
+                    break;
+                case "transfer":
+                    if (current?.Connection?.Files is not { } service) throw new IOException();
+                    var job = message.GetProperty("job").GetGuid();
+                    await current.Queue.Run(service,job,Get("name"),message.GetProperty("replace").GetBoolean(),
+                        (done,total) => send(new { id, kind = "progress", data = new { job,done,total } }),current.Lifetime.Token);
+                    break;
                 case "list":
-                case "download":
-                case "upload":
+                case "manage":
                     if (current?.Connection?.Files is null) throw new IOException();
                     data = await Transfer(id, current, op, message);
                     break;
@@ -410,7 +426,7 @@ internal sealed class Controller(Store store, string local, Action<object> send,
         tab.Transfer = cancel;
         var token = cancel.Token;
         var files = tab.Connection!.Files!;
-        void Progress(long done, long total) => send(new { id, kind = "progress", data = new { done, total } });
+
         try
         {
             if (op == "list")
@@ -418,19 +434,8 @@ internal sealed class Controller(Store store, string local, Action<object> send,
                 var entries = await Task.Run(() => files.List(message.GetProperty("path").GetString()!, token), token);
                 return new { entries, path = files.Directory };
             }
-            if (op == "upload")
-            {
-                var source = desktop.OpenFile();
-                await Task.Run(() => files.Upload(source, Progress, token), token);
-            }
-            else
-            {
-                var name = message.GetProperty("name").GetString()!;
-                if (!SafeName.Valid(name)) throw new InvalidDataException();
-                var destination = desktop.SaveFile(name);
-                await Task.Run(() => files.Download(name, destination, Progress, token), token);
-            }
-            return null;
+            return await Task.Run(() => files.Manage(message.GetProperty("action").GetString()!,
+                message.GetProperty("name").GetString()!,message.GetProperty("value").GetString()!,token),token);
         }
         finally { tab.Transfer = null; }
     }

@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Text;
 using HostDesk.Core;
 using Renci.SshNet;
 
@@ -35,7 +36,55 @@ public sealed class RemoteFiles(SftpClient client)
             $"{Bits(a.OthersCanRead, a.OthersCanWrite, a.OthersCanExecute)}";
     }
 
-    private static async Task Copy(Stream input, Stream output, long length, Action<long,long> progress, CancellationToken token)
+    private static string Child(string folder, string name)
+    {
+        if (name is "" or "." or ".." || name.Contains('/') || name.Any(char.IsControl) ||
+            name.Length > 255 || !folder.StartsWith('/') || folder.Any(char.IsControl)) throw new InvalidDataException();
+        return folder.TrimEnd('/') + "/" + name;
+    }
+
+    public async Task<string?> Manage(string action, string name, string value, CancellationToken token)
+    {
+        var path = Child(Directory,name);
+        if (action == "newFolder")
+        {
+            await client.CreateDirectoryAsync(path,token);
+            return null;
+        }
+        var item = await client.GetAsync(path,token);
+        if (item.IsSymbolicLink || !item.IsRegularFile && !item.IsDirectory) throw new InvalidDataException();
+        switch (action)
+        {
+            case "removeFile":
+                if (item.IsDirectory) await client.DeleteDirectoryAsync(path,token);
+                else await client.DeleteFileAsync(path,token);
+                break;
+            case "renameFile":
+                var destination = Child(Directory,value);
+                if (await client.ExistsAsync(destination,token)) throw new IOException("exists");
+                await client.RenameFileAsync(path,destination,token);
+                break;
+            case "permissions":
+                if (value.Length != 3 || value.Any(c => c is < '0' or > '7')) throw new InvalidDataException();
+                client.ChangePermissions(path,short.Parse(value,System.Globalization.CultureInfo.InvariantCulture));
+                break;
+            case "viewFile":
+                const int limit = 256 * 1024;
+                if (!item.IsRegularFile || item.Length > limit) throw new IOException("tooLarge");
+                await using (var file = await client.OpenAsync(path,FileMode.Open,FileAccess.Read,token))
+                {
+                    var data = new byte[limit+1];
+                    var count = await file.ReadAtLeastAsync(data,data.Length,false,token);
+                    if (count > limit || data.AsSpan(0,count).Contains((byte)0)) throw new IOException("tooLarge");
+                    return new UTF8Encoding(false,true).GetString(data,0,count);
+                }
+            default: throw new InvalidDataException();
+        }
+        return null;
+    }
+
+    private static async Task Copy(Stream input, Stream output, long length, Action<long,long> progress,
+        CancellationToken token, TransferPause? pause)
     {
         var buffer = new byte[65536];
         long total = 0;
@@ -43,6 +92,7 @@ public sealed class RemoteFiles(SftpClient client)
         int count;
         while ((count = await input.ReadAsync(buffer, token)) != 0)
         {
+            if (pause != null) await pause.Wait(token);
             total += count;
             if (total > length) throw new IOException();
             await output.WriteAsync(buffer.AsMemory(0, count), token);
@@ -57,19 +107,28 @@ public sealed class RemoteFiles(SftpClient client)
         progress(total, length);
     }
 
-    public async Task Upload(string local, Action<long,long> progress, CancellationToken token)
+    public async Task Upload(string local, Action<long,long> progress, CancellationToken token,
+        TransferPause? pause = null, string? folder = null, string? destination = null, bool replace = false)
     {
-        var name = Path.GetFileName(local);
+        var name = destination ?? Path.GetFileName(local);
         if (!SafeName.Valid(name)) throw new InvalidDataException();
-        if (await client.ExistsAsync(name, token)) throw new IOException("exists");
+        folder ??= Directory;
+        var path = Child(folder,name);
+        if (await client.ExistsAsync(path,token))
+        {
+            if (!replace) throw new IOException("exists");
+            var existing = await client.GetAsync(path,token);
+            if (!existing.IsRegularFile || existing.IsSymbolicLink) throw new InvalidDataException();
+        }
         await using var source = File.OpenRead(local);
-        var temp = ".hostdesk-" + Guid.NewGuid();
+        var temp = Child(folder,".hostdesk-" + Guid.NewGuid());
         var target = await client.OpenAsync(temp, FileMode.CreateNew, FileAccess.Write, token);
         try
         {
-            await using (target) await Copy(source, target, source.Length, progress, token);
+            await using (target) await Copy(source, target, source.Length, progress, token,pause);
             token.ThrowIfCancellationRequested();
-            await client.RenameFileAsync(temp, name, token);
+            if (replace) client.RenameFile(temp,path,true);
+            else await client.RenameFileAsync(temp,path,token);
         }
         catch
         {
@@ -79,17 +138,19 @@ public sealed class RemoteFiles(SftpClient client)
         }
     }
 
-    public async Task Download(string name, string local, Action<long,long> progress, CancellationToken token)
+    public async Task Download(string name, string local, Action<long,long> progress, CancellationToken token,
+        TransferPause? pause = null, string? folder = null)
     {
         if (!SafeName.Valid(name)) throw new InvalidDataException();
-        var attributes = await client.GetAttributesAsync(name, token);
+        var path = Child(folder ?? Directory,name);
+        var attributes = await client.GetAsync(path,token);
         if (attributes.IsSymbolicLink || !attributes.IsRegularFile) throw new InvalidDataException();
         var temp = Path.Combine(Path.GetDirectoryName(local)!, ".hostdesk-" + Guid.NewGuid());
-        await using var source = await client.OpenAsync(name, FileMode.Open, FileAccess.Read, token);
+        await using var source = await client.OpenAsync(path, FileMode.Open, FileAccess.Read, token);
         var target = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None, 65536, true);
         try
         {
-            await using (target) await Copy(source, target, attributes.Size, progress, token);
+            await using (target) await Copy(source, target, attributes.Length, progress, token,pause);
             token.ThrowIfCancellationRequested();
             File.Move(temp, local, true);
         }

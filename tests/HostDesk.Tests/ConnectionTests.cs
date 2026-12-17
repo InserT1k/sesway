@@ -103,11 +103,22 @@ public class ConnectionTests
             await Expect("size=112x36");
 
             var files = Assert.IsType<RemoteFiles>(session.Files);
+            await files.Manage("newFolder","example","",token);
+            await files.Manage("renameFile","example","renamed",token);
+            await files.Manage("permissions","renamed","700",token);
+            Assert.Contains(await files.List(".",token),e => e.Name == "renamed" && e.Mode == "700");
+            await files.Manage("removeFile","renamed","",token);
+            await Assert.ThrowsAsync<InvalidDataException>(() => files.Manage("newFolder","../bad","",token));
             var source = Path.Combine(local.FullName, "transfer.bin");
             var result = source + ".download";
             var data = RandomNumberGenerator.GetBytes(250001);
             await File.WriteAllBytesAsync(source, data, token);
-            await files.Upload(source, (_, _) => { }, token);
+            var pause = new TransferPause();
+            pause.Pause();
+            var uploading = files.Upload(source, (_, _) => { }, token,pause);
+            Assert.False(uploading.IsCompleted);
+            pause.Resume();
+            await uploading;
             await Assert.ThrowsAsync<IOException>(() => files.Upload(source, (_, _) => { }, token));
             Assert.Contains(await files.List(".", token), entry => entry.Name == "transfer.bin");
             await files.Download("transfer.bin", result, (_, _) => { }, token);
@@ -122,6 +133,7 @@ public class ConnectionTests
             var empty = Path.Combine(local.FullName, "empty.txt");
             await File.WriteAllBytesAsync(empty, [], token);
             await files.Upload(empty, (_, _) => { }, token);
+            Assert.Equal("",await files.Manage("viewFile","empty.txt","",token));
             await files.Download("empty.txt", result, (_, _) => { }, token);
             Assert.Equal(0, new FileInfo(result).Length);
 

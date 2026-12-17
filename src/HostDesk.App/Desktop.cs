@@ -14,6 +14,13 @@ internal sealed class Desktop(Window window) : IDesktop
         dialog.ShowDialog(window) == true ? dialog.FileName : throw new OperationCanceledException();
 
     public string OpenFile() => Pick(new OpenFileDialog());
+    public string[] OpenFiles()
+    {
+        var dialog = new OpenFileDialog { Multiselect = true };
+        Pick(dialog);
+        return dialog.FileNames;
+    }
+
     public string SaveFile(string name) => Pick(new SaveFileDialog { FileName = name, OverwritePrompt = true });
     public string ReadClipboard() => Clipboard.GetText();
     public HostDesk.Ssh.ITerminal StartShell(HostDesk.Core.Profile profile, uint cols, uint rows) =>

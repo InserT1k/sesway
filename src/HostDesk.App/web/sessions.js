@@ -1,5 +1,6 @@
+import { transfers } from './transfers.js';
 import { $, el, t, button, input, icon, call, post, modal, confirmAction, notify, state, colors, date, update } from './ui.js';
-import { showFiles, hideFiles, toggleFiles } from './files.js';
+import { showFiles, hideFiles, toggleFiles, refreshFiles } from './files.js';
 
 const tabs = new Map();
 export let active;
@@ -177,7 +178,7 @@ window.addEventListener('session', event => {
       tab.term.write(Uint8Array.from(atob(data), c => c.charCodeAt(0)), reply);
       break;
     case 'progress':
-      tab.progress?.(data);
+      tab.queue?.progress(data);
       break;
     default:
       prompts = prompts.then(async () => {
@@ -189,6 +190,9 @@ window.addEventListener('session', event => {
 });
 
 async function connect(tab) {
+  tab.queue?.panel.remove();
+  tab.queue = transfers(tab, () => refreshFiles(tab));
+  tab.pane.append(tab.queue.panel);
   tab.status = 'connecting';
   tab.files = false;
   tab.filesOpen = false;

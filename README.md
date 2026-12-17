@@ -2,24 +2,45 @@
 
 Windows-консоль адміністратора з профілями, вкладками SSH і PowerShell, RDP, SFTP, менеджером ключів та локальною діагностикою. Попередня збірка для Windows x64. Стан етапів та обмеження наведено в [журналі розробки](docs/PROGRESS.md).
 
-## Збірка й запуск
+## Запуск готової збірки на Windows
 
-Потрібні .NET SDK 10.0.405, Node.js 24 та npm. З кореня репозиторію виконайте
+Потрібна підтримувана версія Windows x64, [Microsoft .NET Desktop Runtime 10 x64](https://dotnet.microsoft.com/en-us/download/dotnet/10.0) і [Microsoft Edge WebView2 Evergreen Runtime x64](https://developer.microsoft.com/microsoft-edge/webview2/). Якщо WebView2 уже встановлено, використовуйте наявний Runtime.
 
-```powershell
-npm ci --ignore-scripts
-npm run assets
+1. Увійдіть у GitHub під обліковим записом із доступом до репозиторію. Відкрийте [збірки гілки hostdesk-preview](https://github.com/InserT1k/hostdesk/actions/workflows/build.yml?query=branch%3Ahostdesk-preview) і виберіть останню успішну.
+2. Унизу сторінки в розділі **Artifacts** завантажте **HostDesk-win-x64-unsigned**. Розпакуйте завантажений архів. Усередині є переносний ZIP і MSI. Для першої перевірки розпакуйте переносний ZIP в окрему теку.
+3. Запустіть **HostDesk.App.exe** з розпакованої теки. Тримайте поруч із ним решту файлів пакета. Попередня збірка без цифрового підпису може викликати попередження SmartScreen. Звіряйте джерело завантаження з GitHub Actions цього репозиторію.
+
+MSI встановлює застосунок для всієї машини. Для встановлення потрібні права адміністратора. Варіанти розгортання описано в окремому посібнику. [Розгортання в закритій мережі](docs/ADMIN.md).
+
+## Збірка з коду
+
+1. Встановіть [.NET SDK 10.0.405 x64](https://dotnet.microsoft.com/en-us/download/dotnet/10.0), [Node.js 24 LTS x64 з npm](https://nodejs.org/en/download) і WebView2 Evergreen Runtime x64. SDK містить Desktop Runtime для збірки й запуску на цій машині. Для генерації ключів потрібен **OpenSSH Client** у додаткових компонентах Windows.
+2. Завантажте й розпакуйте [ZIP вихідного коду](https://github.com/InserT1k/hostdesk/archive/refs/heads/hostdesk-preview.zip) або клонуйте гілку \`hostdesk-preview\` за допомогою Git.
+3. Відкрийте PowerShell у теці з \`HostDesk.slnx\`. Виконайте команду нижче. Скрипт відновить залежності за lock-файлами, створить локальні ресурси, запустить тести, опублікує збірку та відкриє застосунок.
+
+\`\`\`powershell
+.\scripts\build.ps1 -Run
+\`\`\`
+
+Якщо політика машин забороняє запуск локальних скриптів, ті самі кроки можна виконати в PowerShell вручну.
+
+\`\`\`powershell
+npm.cmd ci --ignore-scripts
+npm.cmd run assets
+npm.cmd test
 dotnet restore --locked-mode
 dotnet build -c Release --no-restore
+dotnet test tests/HostDesk.Tests -c Release --no-build --filter "FullyQualifiedName!~ConnectionTests"
 dotnet publish src/HostDesk.App -c Release --no-build --no-restore -o artifacts/app
 .\artifacts\app\HostDesk.App.exe
-```
+\`\`\`
 
-Для запуску потрібні Windows, .NET Desktop Runtime 10 x64 та Microsoft Edge WebView2 Runtime. Переносьте всю теку публікації. [Розгортання в закритій мережі](docs/ADMIN.md).
+## Що перевірити на своєму Windows
 
-Створіть SSH-профіль, двічі клацніть його або натисніть Enter. Звірте SHA-256 ключа через незалежний канал. Ctrl+Shift+S відкриває SFTP. Кнопка «Відвантажити» пропонує вибрати локальний файл, натискання назви віддаленого файла відкриває діалог збереження. Вимкнення активної вкладки потребує підтвердження.
-
-Ctrl+Shift+P відкриває палітру команд. З двома вкладками Ctrl+Shift+D або Ctrl+Shift+E показує дві панелі. Ctrl+Shift+L перемикає тему. Для налаштувань поза терміналом натисніть Ctrl+кому. Обмін профілями доступний біля заголовка списку. Майстер ZIP відкривається у розділі «Утиліти».
+- Створіть локальний профіль PowerShell і відкрийте його клавішею Enter. Виконайте \`Get-Date\`, перевірте прокручування, виділення та зміну розміру вікна.
+- Якщо маєте дозволений тестовий SSH-сервер, створіть профіль, відкрийте його й звірте відбиток SHA-256 ключа через незалежний канал. Відкрийте SFTP через Ctrl+Shift+S та передайте пробний файл у двох напрямках.
+- Ctrl+Shift+P відкриває палітру команд. З двома вкладками Ctrl+Shift+D або Ctrl+Shift+E показує дві панелі. Ctrl+Shift+L перемикає тему.
+- Для візуальної перевірки зробіть знімки широкого й вузького вікна в обох темах. Найкорисніші кадри — профілі, PowerShell, SSH з панеллю SFTP та несподівані діалоги. Використовуйте тестові імена. Приховайте реальні адреси, імена користувачів та секрети.
 
 ## Перевірки
 

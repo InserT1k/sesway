@@ -162,3 +162,8 @@ textarea::placeholder { color:var(--hint); }
   :focus-visible { outline:2px solid Highlight; }
   .active { border:1px solid Highlight; }
 }
+.transfers { flex:none; max-height:36%; overflow:auto; padding:4px 8px; background:var(--surface-2); }
+.transfers summary { font-weight:600; }
+.transfers .row { gap:4px; }
+.transfers progress { display:block; }
+.transfers > div { border-top:1px solid var(--border-subtle); }
