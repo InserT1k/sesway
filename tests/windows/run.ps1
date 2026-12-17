@@ -1,4 +1,5 @@
 $ErrorActionPreference = 'Stop'
+Get-ChildItem -LiteralPath "Registry::HKEY_CLASSES_ROOT\CLSID" -ErrorAction SilentlyContinue | Where-Object { $_.GetValue("") -match "RDP Client Control" } | ForEach-Object { Write-Host "::notice::$($_.PSChildName) $($_.GetValue(""))" }
 dotnet build src/HostDesk.App --no-restore -c Release -p:WindowsSmoke=true -o artifacts/native-test
 if ($LASTEXITCODE) { throw 'Smoke build failed' }
 Copy-Item -LiteralPath 'artifacts/app/WebView2Runtime' -Destination 'artifacts/native-test/WebView2Runtime' -Recurse

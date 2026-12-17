@@ -56,6 +56,7 @@ internal sealed class EmbeddedRdp(Grid root)
         var settings = p.Rdp!;
         var type = Type.GetTypeFromProgID("MsRdpClient10NotSafeForScripting")
             ?? Type.GetTypeFromProgID("MsRdpClient9NotSafeForScripting")
+            ?? Type.GetTypeFromCLSID(new Guid("A0C63C30-F08D-4AB4-907C-34905D770C7D"))
             ?? throw new FileNotFoundException(null,"mstsc.exe");
         using var client = new Client(type.GUID.ToString());
         using var host = new WindowsFormsHost
