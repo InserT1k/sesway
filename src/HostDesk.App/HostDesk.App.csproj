@@ -23,6 +23,22 @@
   <ItemGroup Condition="'$(WindowsSmoke)' == 'true'">
     <Compile Include="../../tests/windows/Smoke.cs" />
   </ItemGroup>
+  <Target Name="PublishRuntimeNotices" AfterTargets="Publish" DependsOnTargets="ResolveFrameworkReferences" Condition="'$(SelfContained)' == 'true'">
+    <ItemGroup>
+      <DotNetRuntimePack Include="@(ResolvedRuntimePack)" Condition="'%(ResolvedRuntimePack.FrameworkName)' == 'Microsoft.NETCore.App'" />
+      <DesktopRuntimePack Include="@(ResolvedRuntimePack)" Condition="'%(ResolvedRuntimePack.FrameworkName)' == 'Microsoft.WindowsDesktop.App'" />
+      <RuntimeNotice Include="@(DotNetRuntimePack->'%(PackageDirectory)/LICENSE.TXT')">
+        <PublishedName>dotnet-license.txt</PublishedName>
+      </RuntimeNotice>
+      <RuntimeNotice Include="@(DotNetRuntimePack->'%(PackageDirectory)/THIRD-PARTY-NOTICES.TXT')">
+        <PublishedName>dotnet-third-party-notices.txt</PublishedName>
+      </RuntimeNotice>
+      <RuntimeNotice Include="@(DesktopRuntimePack->'%(PackageDirectory)/LICENSE')">
+        <PublishedName>windows-desktop-license.txt</PublishedName>
+      </RuntimeNotice>
+    </ItemGroup>
+    <Copy SourceFiles="@(RuntimeNotice)" DestinationFiles="@(RuntimeNotice->'$(PublishDir)licenses/%(PublishedName)')" />
+  </Target>
   <Target Name="CheckAssets" BeforeTargets="Build" Condition="!Exists('web/vendor/xterm.js')">
     <Error Text="Run npm ci and npm run assets in the repository root." />
   </Target>

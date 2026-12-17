@@ -38,10 +38,11 @@ try {
     }
     if ($LASTEXITCODE) { throw 'WiX failed' }
     if ($cert) { Invoke-HostDeskSign "$name.msi" }
-    Compress-Archive -Path "$publish/*" -DestinationPath "$name.zip" -CompressionLevel Fastest
+    [IO.Compression.ZipFile]::CreateFromDirectory($publish,[IO.Path]::GetFullPath("$name.zip"),
+    [IO.Compression.CompressionLevel]::Fastest,$false)
 $archive = [IO.Compression.ZipFile]::OpenRead("$name.zip")
 try {
-    foreach ($entry in 'HostDesk.App.exe','coreclr.dll','hostfxr.dll','WebView2Runtime/msedgewebview2.exe') {
+    foreach ($entry in 'HostDesk.App.exe','coreclr.dll','hostfxr.dll','WebView2Runtime/msedgewebview2.exe','licenses/dotnet-license.txt','licenses/windows-desktop-license.txt') {
         if (!$archive.GetEntry($entry)) { throw "Portable ZIP is missing $entry." }
     }
 }
