@@ -41,6 +41,7 @@ internal sealed class Controller(Store store, string local, Action<object> send,
         public ITerminal? Connection;
         public CancellationTokenSource? Transfer;
         public readonly Transfers Queue = new();
+        public readonly SessionCapture Capture = new();
     }
 
     private readonly ConcurrentDictionary<string, Tab> tabs = new();
@@ -388,6 +389,15 @@ internal sealed class Controller(Store store, string local, Action<object> send,
                     }
                     finally { current.Input.Release(); }
                     break;
+                case "recordStart":
+                    if (current?.Connection == null) throw new IOException();
+                    var raw = message.GetProperty("raw").GetBoolean();
+                    var capturePath = desktop.SaveFile(raw ? "HostDesk-session.log" : "HostDesk-session.txt");
+                    await Task.Run(() => current.Capture.Start(capturePath,raw,current.Lifetime.Token));
+                    break;
+                case "recordStop":
+                    if (current != null) await current.Capture.Stop();
+                    break;
                 case "pickTransfer":
                     if (current?.Connection?.Files is not { } remote) throw new IOException();
                     data = current.Queue.Pick(desktop,remote,message.TryGetProperty("name",out var name)
@@ -449,13 +459,27 @@ internal sealed class Controller(Store store, string local, Action<object> send,
                     }
                     finally { tab.Input.Release(); }
                 }
-                await tab.Connection.Read(bytes => Ask(id, "output", bytes, token), token);
+                await tab.Connection.Read(async bytes =>
+                {
+                    try { await tab.Capture.Write(bytes,token); }
+                    catch (IOException)
+                    {
+                        try { await tab.Capture.Stop(); }
+                        catch (IOException) { }
+                        send(new { id, kind = "recordFailed" });
+                    }
+                    await Ask(id,"output",bytes,token);
+                },token);
             }, token);
         }
         finally
         {
             tab.Lifetime.Cancel();
-            try { await Task.Run(() => tab.Connection?.Dispose()); }
+            try
+            {
+                await Task.Run(() => tab.Connection?.Dispose());
+                await tab.Capture.Stop();
+            }
             finally { tabs.TryRemove(id, out _); }
         }
     }

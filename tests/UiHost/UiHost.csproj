@@ -8,5 +8,6 @@
     <ProjectReference Include="../../src/HostDesk.Diagnostics/HostDesk.Diagnostics.csproj" />
     <Compile Include="../../src/HostDesk.App/Controller.cs" />
     <Compile Include="../../src/HostDesk.App/Transfers.cs" />
+    <Compile Include="../../src/HostDesk.App/SessionCapture.cs" />
   </ItemGroup>
 </Project>

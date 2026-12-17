@@ -68,6 +68,18 @@ try {
   await page.keyboard.press('Control+Shift+V');
   await wait('Вставити текст із керуючими символами?');
   await click('Скасувати');
+  await page.keyboard.press('Control+Shift+P');
+  await page.getByPlaceholder('Команда або профіль').fill('Записати вивід сесії');
+  await page.keyboard.press('Enter');
+  await page.locator('dialog .primary').click();
+  await page.locator('.tab').getByText('Іде запис',{ exact:true }).waitFor();
+  await page.locator('.xterm-helper-textarea').first().focus();
+  await page.keyboard.type('capture-check');
+  await page.waitForFunction(() => document.querySelector('.xterm-rows').textContent.includes('capture-check'));
+  await page.locator('.tab').getByRole('button',{name:'Зупинити запис',exact:true}).click();
+  await page.locator('.tab').getByText('Іде запис',{ exact:true }).waitFor({ state:'detached' });
+  assert.ok(readFileSync(join(work,'received.bin'),'utf8').includes('capture-check'));
+  await page.locator('.xterm-helper-textarea').first().focus();
   await page.keyboard.press('Control+Shift+S');
   await click('Відвантажити');
   await page.getByText('payload.bin',{ exact:true }).click();
@@ -150,7 +162,7 @@ try {
   await page.keyboard.press('Escape');
   await page.getByRole('textbox',{name:'Quick connect',exact:true}).waitFor();
   assert.deepEqual(errors,[]);
-  console.log('PASS · profile → SSH → trust → terminal → SFTP → restart, 3 widths × 2 themes, split sessions, bindings, diagnostics, exchange and languages');
+  console.log('PASS · profile → SSH → trust → terminal → SFTP → restart, 3 widths × 2 themes, split sessions, bindings, session recording, diagnostics, exchange and languages');
 } catch (error) {
   if (process.env.GITHUB_ACTIONS) {
     const location = error.stack.split('\n').find(line => line.includes('/tests/ui.mjs:'));

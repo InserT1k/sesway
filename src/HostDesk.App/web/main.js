@@ -2,7 +2,7 @@ import { tools, logViewer } from './tools.js';
 import { keyManager } from './keys.js';
 import { exchange } from './exchange.js';
 import { $, el, t, call, icon, button, input, modal, confirmAction, notify, state, settings, update, post, init, date } from './ui.js';
-import { active, openTab, restoreLayout, setSessionPolicy, renderTabs, split, switchPane, rename, saveBuffer, closeTab, cycle, shortcut } from './sessions.js';
+import { active, openTab, restoreLayout, setSessionPolicy, renderTabs, split, switchPane, rename, saveBuffer, recordSession, closeTab, cycle, shortcut } from './sessions.js';
 import { toggleFiles, hideFiles, showFiles } from './files.js';
 
 const policy = await call('policy');
@@ -384,7 +384,8 @@ function splitter(selector, key, min, max) {
   };
   handle.onlostpointercapture = async () => {
     await settings({ [key]:parseInt(document.body.style.getPropertyValue('--'+key)) });
-    if (active?.filesOpen) showFiles(active);
+    if (active?.status === 'connected') actions[active.recording ? 'stopRecording' : 'recordSession'] = recordSession;
+  if (active?.filesOpen) showFiles(active);
   };
 }
 
@@ -409,6 +410,7 @@ function commands() {
     copyText:() => shortcut('KeyC'),insert:() => shortcut('KeyV'),search:() => shortcut('KeyF'),
     saveBuffer,rename,copy:() => launch(active.profile)
   });
+  if (active?.status === 'connected') actions[active.recording ? 'stopRecording' : 'recordSession'] = recordSession;
   if (active?.files && active.status === 'connected') actions.files = () => toggleFiles(active);
   if (selected && !selected.shared && !policy.disableProfiles) actions.edit = () => edit(selected);
   return actions;

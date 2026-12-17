@@ -54,7 +54,15 @@ public partial class App
                     await web.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png,output);
                 }
             }
-            File.WriteAllText(Path.Combine(Report,"passed.txt"),"WPF, WebView2 and PowerShell are running");
+            step = "Offline updater rejects an unsigned HostDesk process";
+            try
+            {
+                await OfflineInstaller.Prepare(Path.Combine(Local,"untrusted.msi"),Local,
+                    (_,_) => throw new InvalidOperationException("Rejected packages must not request installation."),default);
+                throw new InvalidOperationException("Unsigned image was accepted.");
+            }
+            catch (IOException error) when (error.Message == "updateSigned") { }
+            File.WriteAllText(Path.Combine(Report,"passed.txt"),"WPF, WebView2 and PowerShell ran. Unsigned update was refused.");
             exiting = true;
             await controller.Stop();
             view.Dispose();

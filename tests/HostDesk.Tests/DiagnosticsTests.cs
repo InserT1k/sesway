@@ -61,6 +61,35 @@ public sealed class DiagnosticsTests
     }
 
     [Fact]
+    public void TerminalRecordingRemovesSplitControlSequencesAndPreservesSplitUtf8()
+    {
+        var text = new TerminalText();
+        Assert.Equal("hello",text.Extract("hello\u001b[31"u8));
+        Assert.Equal(" world",text.Extract("m world\u001b]8;;https://example.test"u8));
+        Assert.Empty(text.Extract("\u001b"u8));
+        Assert.Equal("на",text.Extract("\\на"u8));
+        var letter = "ї"u8;
+        Assert.Empty(text.Extract(letter[..1]));
+        Assert.Equal("ї\n",text.Extract([letter[1],13,10]));
+    }
+
+    [Fact]
+    public async Task CheckComparesUtf8FilesAndCanIgnoreWhitespace()
+    {
+        var folder = Directory.CreateTempSubdirectory();
+        try
+        {
+            var left = Path.Combine(folder.FullName,"left.txt");
+            var right = Path.Combine(folder.FullName,"right.txt");
+            await File.WriteAllTextAsync(left,"first\r\n a b");
+            await File.WriteAllTextAsync(right,"first\nab");
+            var result = await Checks.Run("compareFiles","",0,"","",left,default,new CheckOptions(IgnoreSpaces:true,OtherFile:right));
+            Assert.Equal("equal",result.Status);
+        }
+        finally { folder.Delete(true); }
+    }
+
+    [Fact]
     public void EventsAreOrderedAndStructured()
     {
         var root = Directory.CreateTempSubdirectory();

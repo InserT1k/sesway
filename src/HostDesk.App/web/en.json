@@ -277,5 +277,11 @@
   "updateOpenSessions": "Close active connections and let transfers finish before installing.",
   "updateReview": "Install the verified update?",
   "updateVersion": "Select a newer HostDesk package.",
-  "updateFailed": "Windows Installer failed. The event was saved to the log."
+  "updateFailed": "Windows Installer failed. The event was saved to the log.",
+  "recordSession": "Record session output",
+  "stopRecording": "Stop recording",
+  "recording": "Recording",
+  "recordingWarning": "The recording may include secrets displayed by the server or shell. Save the file in a protected folder.",
+  "rawOutput": "Raw output with control sequences",
+  "recordFailed": "Recording stopped. Check disk space and file permissions."
 }

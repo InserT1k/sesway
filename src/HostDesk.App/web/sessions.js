@@ -90,6 +90,23 @@ export async function rename() {
   }
 }
 
+export async function recordSession() {
+  const tab = active;
+  if (!tab || tab.status !== 'connected') return;
+  if (tab.recording) {
+    await call('recordStop',{ id:tab.id });
+    tab.recording = false;
+  } else {
+    const raw = input('rawOutput','','checkbox');
+    const choice = await modal('recordSession',[el('p','warning',t('recordingWarning')),
+      el('label','row',raw,t('rawOutput'))],[['cancel',''],['save','yes','primary']]);
+    if (!choice || tab !== active || tab.status !== 'connected') return;
+    await call('recordStart',{ id:tab.id,raw:raw.checked });
+    tab.recording = tab.status === 'connected';
+  }
+  renderTabs();
+}
+
 export async function saveBuffer() {
   const buffer = active.term.buffer.active;
   const lines = [];
@@ -151,8 +168,14 @@ export function renderTabs() {
     const select = button(tab.label || tab.profile.name, () => activate(tab), 'Terminal', '');
     select.replaceChildren(icon('Terminal'), el('span','cut',tab.label || tab.profile.name),
       el('small', '', t(tab.status)));
+    if (tab.recording) select.append(el('small','error',t('recording')));
     const group = el('div', current ? 'tab active' : 'tab', select,
       button('close', () => closeTab(tab), 'X', 'icon','Ctrl+W'));
+    if (tab.recording) group.append(button('stopRecording', async () => {
+      await call('recordStop',{ id:tab.id });
+      tab.recording = false;
+      renderTabs();
+    },'Square','icon'));
     group.draggable = true;
     group.ondragstart = event => {
       grabbed = tab;
@@ -265,6 +288,11 @@ window.addEventListener('session', event => {
     case 'output':
       tab.term.write(Uint8Array.from(atob(data), c => c.charCodeAt(0)), reply);
       break;
+    case 'recordFailed':
+      tab.recording = false;
+      notify(kind);
+      renderTabs();
+      break;
     case 'progress':
       tab.queue?.progress(data);
       break;
@@ -312,6 +340,7 @@ async function start(tab,auto) {
   } catch (error) { tab.error = error; }
   if (!tabs.has(tab.id)) return;
   tab.status = 'disconnected';
+  tab.recording = false;
   window.dispatchEvent(new Event('activeTab'));
   tab.filesOpen = false;
   if (active === tab) hideFiles();
