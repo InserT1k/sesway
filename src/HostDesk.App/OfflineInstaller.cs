@@ -12,7 +12,6 @@ internal static class OfflineInstaller
     // Keep the verified file open without write/delete sharing through the installer exit.
     private const string Script = """
         $ErrorActionPreference = 'Stop'
-        [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
         $reader = $null
         $staged = $env:HOSTDESK_UPDATE_STAGE
         $started = $false
@@ -61,7 +60,8 @@ internal static class OfflineInstaller
           }
           $parent = Get-Process -Id ([int]$env:HOSTDESK_UPDATE_PID)
           $null = $parent.Handle
-          Announce @{ version=$version; publisher=$actual.SignerCertificate.Subject }
+          $publisher = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($actual.SignerCertificate.Subject))
+          Announce @{ version=$version; publisher=$publisher }
           if ([Console]::ReadLine() -ne 'install') { exit 0 }
           if (!$parent.WaitForExit(30000)) { exit 1 }
           $started = $true
@@ -114,7 +114,8 @@ internal static class OfflineInstaller
             if (report.RootElement.TryGetProperty("error",out var error))
                 throw new IOException(error.GetString());
             var packageVersion = report.RootElement.GetProperty("version").GetString()!;
-            var publisher = report.RootElement.GetProperty("publisher").GetString()!;
+            var encodedPublisher = report.RootElement.GetProperty("publisher").GetString()!;
+            var publisher = Encoding.UTF8.GetString(Convert.FromBase64String(encodedPublisher));
             if (!await confirm(packageVersion,publisher)) return false;
             token.ThrowIfCancellationRequested();
             await process.StandardInput.WriteLineAsync("install");
@@ -123,7 +124,8 @@ internal static class OfflineInstaller
         }
         finally
         {
-            process.StandardInput.Close();
+            try { process.StandardInput.Close(); }
+            catch (IOException) when (!committed) { /* The verifier can close the pipe on refusal. */ }
             if (!committed)
             {
                 process.WaitForExit(2000);

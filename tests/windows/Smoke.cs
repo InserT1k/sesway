@@ -71,7 +71,7 @@ public partial class App
         catch (Exception error)
         {
             var state = await web.ExecuteScriptAsync("({title:document.title, ready:document.readyState, notice:document.querySelector('#notice')?.textContent, tab:document.querySelector('.pane .row')?.textContent})");
-            File.WriteAllText(Path.Combine(Report,"error.txt"),step + " " + error.GetType().Name + " " + state);
+            File.WriteAllText(Path.Combine(Report,"error.txt"),step + " " + error.GetType().Name + " " + error.Message + " " + state);
             exiting = true;
             Shutdown(1);
         }
