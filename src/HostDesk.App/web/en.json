@@ -283,5 +283,6 @@
   "recording": "Recording",
   "recordingWarning": "The recording may include secrets displayed by the server or shell. Save the file in a protected folder.",
   "rawOutput": "Raw output with control sequences",
-  "recordFailed": "Recording stopped. Check disk space and file permissions."
+  "recordFailed": "Recording stopped. Check disk space and file permissions.",
+  "keyInstallFailed": "The server did not confirm the public key write. Check permissions and the POSIX shell."
 }

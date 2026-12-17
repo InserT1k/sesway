@@ -9,6 +9,45 @@ public partial class App
 {
     private static string Report => Path.GetFullPath("artifacts/smoke");
 
+    private async Task TestSignedUpdate(string signedPackage)
+    {
+        Directory.CreateDirectory(Report);
+        Directory.CreateDirectory(Local);
+        int exit = 1;
+        try
+        {
+            var prompted = false;
+            var result = await OfflineInstaller.Prepare(signedPackage,Local,(version,publisher) =>
+            {
+                if (version != "0.1.1" || publisher != "CN=HostDesk CI Fixture")
+                    throw new InvalidDataException("Unexpected signed update metadata.");
+                prompted = true;
+                return Task.FromResult(false);
+            },default);
+            if (result || !prompted) throw new InvalidOperationException("Expected a validated and cancelled update.");
+            var unsigned = Environment.GetEnvironmentVariable("HOSTDESK_SMOKE_UNSIGNED")!;
+            try
+            {
+                await OfflineInstaller.Prepare(unsigned,Local,
+                    (_,_) => throw new InvalidOperationException("Unsigned packages must not request installation."),default);
+                throw new InvalidOperationException("Unsigned MSI was accepted.");
+            }
+            catch (IOException error) when (error.Message == "updateSigned") { }
+            File.WriteAllText(Path.Combine(Report,"update-passed.txt"),
+                "Validated signed MSI metadata, cancelled installation and refused unsigned MSI.");
+            exit = 0;
+        }
+        catch (Exception error)
+        {
+            File.WriteAllText(Path.Combine(Report,"update-error.txt"),error.Message + " " + error.Data["verification"] + "\n" + error);
+        }
+        finally
+        {
+            Directory.Delete(Local,true);
+            Shutdown(exit);
+        }
+    }
+
     private async Task Smoke(CoreWebView2 web)
     {
         Directory.CreateDirectory(Report);

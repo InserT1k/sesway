@@ -1,3 +1,4 @@
+import { active } from './sessions.js';
 import { el, button, input, t, state, date, post, call, modal, confirmAction } from './ui.js';
 
 window.addEventListener('session', async ({ detail }) => {
@@ -78,7 +79,9 @@ export async function keyManager() {
           await run(() => call('removeKey',{ keyId }));
       },'Trash2','icon');
       remove.disabled = !!profiles.length;
-      list.append(el('div','row',el('strong','grow cut',key.name),rename,change,
+      const install = button('installKey',() => run(() => call('installKey',{ id:active.id,keyId })),'Upload','icon');
+      install.disabled = !active || active.status !== 'connected' || !!active.profile.powerShell;
+      list.append(el('div','row',el('strong','grow cut',key.name),rename,change,install,
         button('copyKey',() => run(() => call('copy',{ text:key.public })),'Copy','icon'),
         button('publicKey',() => run(() => call('publicKey',{ keyId })),'Save','icon'),remove),
         el('pre','',key.public.split(' ')[0] + ' · ' + key.bits + ' · ' + date(key.created) + '\n' + key.fingerprint + '\n' + (key.encrypted == null ? '' : t(key.encrypted ? 'keyProtected' : 'unprotected')) + ' ' + key.comment));

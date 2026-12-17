@@ -39,6 +39,7 @@ internal sealed class Controller(Store store, string local, Action<object> send,
         public readonly CancellationTokenSource Lifetime = new();
         public readonly SemaphoreSlim Input = new(1);
         public ITerminal? Connection;
+        public Profile? Profile;
         public CancellationTokenSource? Transfer;
         public readonly Transfers Queue = new();
         public readonly SessionCapture Capture = new();
@@ -104,6 +105,7 @@ internal sealed class Controller(Store store, string local, Action<object> send,
         IOException { Message: "updateSigned" } => "updateSigned",
         IOException { Message: "updateVersion" } => "updateVersion",
         IOException { Message: "updateFailed" } => "updateFailed",
+        IOException { Message: "keyInstallFailed" } => "keyInstallFailed",
         InvalidOperationException { Message: "updateOpenSessions" } => "updateOpenSessions",
         InvalidOperationException { Message: "agent" } => "agentError",
         InvalidOperationException { Message: "duplicate" } => "duplicateName",
@@ -146,7 +148,7 @@ internal sealed class Controller(Store store, string local, Action<object> send,
             return sharedProfiles.GetValueOrDefault(profile.Id,profile);
         }
         bool audit = op is "offlineUpdate" or "connect" or "transfer" or "manage" or "save" or "remove" or "settings" or "import"
-            or "renameKey" or "addAgent" or "changePhrase" or "elevate" or "export" or "importKey" or "generateKey" or "removeKey" or "rdp" or "forget" or "bundle";
+            or "installKey" or "renameKey" or "addAgent" or "changePhrase" or "elevate" or "export" or "importKey" or "generateKey" or "removeKey" or "rdp" or "forget" or "bundle";
         try
         {
             object? data = null;
@@ -255,6 +257,18 @@ internal sealed class Controller(Store store, string local, Action<object> send,
                     var keyId = message.GetProperty("keyId").GetGuid();
                     if (store.Current.Profiles.Any(p => p.KeyId == keyId)) throw new InvalidOperationException();
                     await Task.Run(() => desktop.Vault!.Remove(keyId));
+                    break;
+                case "installKey":
+                    if (current?.Connection is not Session ssh || current.Profile is not { } endpoint)
+                        throw new InvalidOperationException();
+                    var selectedKey = message.GetProperty("keyId").GetGuid();
+                    var info = await Task.Run(() => desktop.Vault!.List().Single(k => k.Id == selectedKey));
+                    var line = AuthorizedKey.InstallCommand(info.Public);
+                    var server = endpoint.User + "@" + endpoint.Endpoint;
+                    var installToken = current.Lifetime.Token;
+                    if (await Ask(id,"keyCommand",new { server,command = line,fingerprint = info.Fingerprint },installToken) != "yes")
+                        throw new OperationCanceledException();
+                    await Task.Run(() => ssh.InstallPublicKey(info.Public,installToken),installToken);
                     break;
                 case "publicKey":
                     var destination = desktop.SaveFile("id.pub");
@@ -435,6 +449,7 @@ internal sealed class Controller(Store store, string local, Action<object> send,
         try
         {
             profile.Validate();
+            tab.Profile = profile;
             string? file = null;
             if (profile.PowerShell == null && profile.Auth == "key")
             {

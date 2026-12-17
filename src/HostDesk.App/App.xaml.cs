@@ -30,6 +30,13 @@ public partial class App : Application
     protected override async void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+#if WINDOWS_SMOKE
+        if (Environment.GetEnvironmentVariable("HOSTDESK_SMOKE_SIGNED") is { } signedPackage)
+        {
+            await TestSignedUpdate(signedPackage);
+            return;
+        }
+#endif
         try
         {
             messages = await Read<Dictionary<string,string>>("uk.json");

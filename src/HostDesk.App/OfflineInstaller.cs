@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.IO;
 using System.Reflection;
+using System.Reflection.PortableExecutable;
 using System.Text;
 using System.Text.Json;
 
@@ -15,6 +16,7 @@ internal static class OfflineInstaller
         $reader = $null
         $staged = $env:HOSTDESK_UPDATE_STAGE
         $started = $false
+        $phase = 'self'
         function Announce($data) {
           [Console]::Out.WriteLine(($data | ConvertTo-Json -Compress))
           [Console]::Out.Flush()
@@ -32,6 +34,7 @@ internal static class OfflineInstaller
         try {
           $expected = Get-AuthenticodeSignature -LiteralPath $env:HOSTDESK_UPDATE_EXE
           if ($expected.Status -ne 'Valid') { Announce @{ error='updateSigned' }; exit 1 }
+          $phase = 'stage'
           $source = Get-Item -LiteralPath $env:HOSTDESK_UPDATE_SOURCE
           if ($source.Extension -ine '.msi' -or $source.Length -gt 536870912 -or $source.PSIsContainer) {
             Announce @{ error='invalid' }; exit 1
@@ -43,10 +46,12 @@ internal static class OfflineInstaller
             try { $inputFile.CopyTo($copy) } finally { $copy.Dispose() }
           } finally { $inputFile.Dispose() }
           $reader = [IO.File]::OpenRead($staged)
+          $phase = 'signature'
           $actual = Get-AuthenticodeSignature -LiteralPath $staged
           if ($actual.Status -ne 'Valid' -or $actual.SignerCertificate.Thumbprint -ne $expected.SignerCertificate.Thumbprint) {
             Announce @{ error='updateSigned' }; exit 1
           }
+          $phase = 'msi'
           $installer = New-Object -ComObject WindowsInstaller.Installer
           $db = $installer.OpenDatabase($staged,0)
           $family = Property $db 'UpgradeCode'
@@ -58,6 +63,7 @@ internal static class OfflineInstaller
               [version]$version -le [version]$env:HOSTDESK_UPDATE_VERSION) {
             Announce @{ error='updateVersion' }; exit 1
           }
+          $phase = 'ready'
           $parent = Get-Process -Id ([int]$env:HOSTDESK_UPDATE_PID)
           $null = $parent.Handle
           $publisher = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($actual.SignerCertificate.Subject))
@@ -71,7 +77,7 @@ internal static class OfflineInstaller
           $line = @{ utc=[DateTimeOffset]::UtcNow.ToString('O'); operation='updateInstall'; status=$result } | ConvertTo-Json -Compress
           Add-Content -LiteralPath $env:HOSTDESK_UPDATE_LOG -Value $line -Encoding UTF8
         } catch {
-          if (!$started) { Announce @{ error='updateFailed' } }
+          if (!$started) { Announce @{ error='updateFailed'; phase=$phase; code=$_.Exception.GetType().Name } }
           exit 1
         } finally {
           if ($reader) { $reader.Dispose() }
@@ -83,6 +89,10 @@ internal static class OfflineInstaller
         Func<string,string,Task<bool>> confirm, CancellationToken token)
     {
         var executable = Environment.ProcessPath ?? throw new InvalidOperationException();
+        // Release builds carry an embedded signature. Presence alone does not establish trust.
+        using (var image = new PEReader(File.OpenRead(executable)))
+            if (image.PEHeaders.PEHeader?.CertificateTableDirectory.Size is not > 0)
+                throw new IOException("updateSigned");
         var version = Assembly.GetExecutingAssembly().GetName().Version ?? throw new InvalidOperationException();
         var powershell = Path.Combine(Environment.SystemDirectory,"WindowsPowerShell","v1.0","powershell.exe");
         var stage = Path.Combine(local,Guid.NewGuid() + ".msi");
@@ -112,7 +122,14 @@ internal static class OfflineInstaller
             }
             using var report = JsonDocument.Parse(answer ?? throw new IOException("updateFailed"));
             if (report.RootElement.TryGetProperty("error",out var error))
-                throw new IOException(error.GetString());
+            {
+                var reason = new IOException(error.GetString());
+#if WINDOWS_SMOKE
+                if (report.RootElement.TryGetProperty("phase",out var phase))
+                    reason.Data["verification"] = phase.GetString() + " " + report.RootElement.GetProperty("code").GetString();
+#endif
+                throw reason;
+            }
             var packageVersion = report.RootElement.GetProperty("version").GetString()!;
             var encodedPublisher = report.RootElement.GetProperty("publisher").GetString()!;
             var publisher = Encoding.UTF8.GetString(Convert.FromBase64String(encodedPublisher));

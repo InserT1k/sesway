@@ -112,6 +112,16 @@ public sealed class Session : ITerminal
         shell.Flush();
     }
 
+    public async Task InstallPublicKey(string publicKey, CancellationToken token)
+    {
+        using var command = ssh.CreateCommand(AuthorizedKey.InstallCommand(publicKey));
+        command.CommandTimeout = TimeSpan.FromSeconds(15);
+        var execution = command.ExecuteAsync(token);
+        await Task.WhenAll(execution,command.OutputStream.CopyToAsync(Stream.Null,token),
+            command.ExtendedOutputStream.CopyToAsync(Stream.Null,token));
+        if (command.ExitStatus != 0) throw new IOException("keyInstallFailed");
+    }
+
     public void Resize(uint columns, uint rows) =>
         shell.ChangeWindowSize(Math.Clamp(columns, 2, 1000), Math.Clamp(rows, 1, 500), 0, 0);
 

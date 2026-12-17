@@ -256,6 +256,8 @@ async function trust({ endpoint, presented, old }) {
 
 async function prompt(tab, kind, data) {
   if (kind === 'trust') return trust(data);
+  if (kind === 'keyCommand') return await confirmAction('installKey',
+    [data.server,data.fingerprint,t(kind),data.command].join('\n\n'),'installKey') ? 'yes' : '';
   if (kind === 'startupReview') return await confirmAction(kind,data,'run') ? 'yes' : '';
   const field = input(kind, '', 'password');
   const label = tab.profile.user + '@' + tab.profile.host + ':' + tab.profile.port;

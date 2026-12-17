@@ -45,6 +45,23 @@ public class ConnectionTests
         }
     }
 
+    private static async Task CheckKeyInstall(string publicKey, string local, CancellationToken token)
+    {
+        var home = Directory.CreateDirectory(Path.Combine(local,"key-install"));
+        var command = AuthorizedKey.InstallCommand(publicKey);
+        for (var i = 0; i < 2; i++)
+        {
+            var start = new ProcessStartInfo("/bin/sh") { ArgumentList = { "-c",command }, UseShellExecute = false };
+            start.Environment["HOME"] = home.FullName;
+            using var shell = Process.Start(start)!;
+            await shell.WaitForExitAsync(token);
+            Assert.Equal(0,shell.ExitCode);
+        }
+        var installed = await File.ReadAllLinesAsync(Path.Combine(home.FullName,".ssh","authorized_keys"),token);
+        Assert.Equal(publicKey,Assert.Single(installed.Where(line => line.Length > 0)));
+        Assert.Throws<InvalidDataException>(() => AuthorizedKey.InstallCommand(publicKey + " unexpected-comment"));
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -78,7 +95,11 @@ public class ConnectionTests
             Assert.Equal(publicInfo.Fingerprint,imported["example.test:2222"].Sha256);
             AuthenticationMethod Auth() => keyLogin ? new PrivateKeyAuthenticationMethod(profile.User, key)
                 : new PasswordAuthenticationMethod(profile.User, server.GetProperty("password").GetString()!);
-            if (keyLogin) await CheckAgent(profile,server.GetProperty("key").GetString()!,local.FullName,token);
+            if (keyLogin)
+            {
+                await CheckAgent(profile,server.GetProperty("key").GetString()!,local.FullName,token);
+                await CheckKeyInstall(KeyVault.Describe(key,"fixture").Public,local.FullName,token);
+            }
             using var reject = Auth();
             await Assert.ThrowsAsync<UntrustedHostException>(() =>
                 Session.Open(profile, reject, _ => false, 80, 24, token));
