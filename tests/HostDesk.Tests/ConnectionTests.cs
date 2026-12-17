@@ -58,7 +58,7 @@ public class ConnectionTests
             Assert.Equal(0,shell.ExitCode);
         }
         var installed = await File.ReadAllLinesAsync(Path.Combine(home.FullName,".ssh","authorized_keys"),token);
-        Assert.Equal(publicKey,Assert.Single(installed.Where(line => line.Length > 0)));
+        Assert.Equal(publicKey,Assert.Single(installed,line => line.Length > 0));
         Assert.Throws<InvalidDataException>(() => AuthorizedKey.InstallCommand(publicKey + " unexpected-comment"));
     }
 
