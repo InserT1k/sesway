@@ -1,3 +1,4 @@
+using HostDesk.Core;
 using System.Security.Cryptography;
 using HostDesk.Ssh;
 using System.Diagnostics;
@@ -8,8 +9,14 @@ using Microsoft.Win32;
 
 namespace HostDesk.App;
 
-internal sealed class Desktop(Window window) : IDesktop
+internal sealed class Desktop(Window window, EmbeddedRdp rdp, PasswordSafe passwords, AppLock appLock) : IDesktop
 {
+    public PasswordSafe Passwords => passwords;
+    public void Lock() => appLock.Lock();
+    public void Position(string id,int x,int y,int width,int height) => rdp.Position(id,x,y,width,height);
+    public Task Embed(string id, HostDesk.Core.Profile profile, string password, Action connected, CancellationToken token, Func<Task> loggedIn)
+        => rdp.Run(id,profile,password,connected,token,loggedIn);
+
     private string Pick(FileDialog dialog) =>
         dialog.ShowDialog(window) == true ? dialog.FileName : throw new OperationCanceledException();
 

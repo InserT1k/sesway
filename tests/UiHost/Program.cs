@@ -11,6 +11,7 @@ await controller.Stop();
 
 internal sealed class TestDesktop(string folder) : IDesktop
 {
+    public PasswordSafe Passwords { get; } = new(folder, bytes => bytes, bytes => bytes);
     public string OpenFile() => Path.Combine(folder, "payload.bin");
     public string SaveFile(string name) => Path.Combine(folder, "received.bin");
     public string ReadClipboard() => "line1\nline2";

@@ -1,4 +1,6 @@
 using System.IO;
+using System.Security.Cryptography;
+using System.Windows.Controls;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Media;
@@ -26,6 +28,8 @@ public partial class App : Application
     private WebView2 view = null!;
     private Controller controller = null!;
     private bool exiting;
+    private EmbeddedRdp rdp = null!;
+    private AppLock appLock = null!;
 
     protected override async void OnStartup(StartupEventArgs e)
     {
@@ -53,10 +57,18 @@ public partial class App : Application
             var background = colors.GetProperty(store.Current.Theme).GetProperty("surface.1").GetString()!;
             var color = Color.FromArgb(Convert.ToInt32(background[1..], 16) | unchecked((int)0xff000000));
             view = new WebView2 { DefaultBackgroundColor = color, AllowExternalDrop = false };
+            var root = new Grid { Children = { view } };
+            rdp = new EmbeddedRdp(root);
+            var passwords = new PasswordSafe(Local,
+                bytes => ProtectedData.Protect(bytes,null,DataProtectionScope.CurrentUser),
+                bytes => ProtectedData.Unprotect(bytes,null,DataProtectionScope.CurrentUser));
+            var uk = await Read<Dictionary<string,string>>("uk.json");
+            var en = await Read<Dictionary<string,string>>("en.json");
+            appLock = new AppLock(root,view,rdp,passwords,store,key => (store.Current.Language == "uk" ? uk : en)[key]);
             MainWindow = new Window
             {
                 Title = "HostDesk", Width = 1280, Height = 800, MinWidth = 390, MinHeight = 480,
-                WindowStartupLocation = WindowStartupLocation.CenterScreen, Content = view,
+                WindowStartupLocation = WindowStartupLocation.CenterScreen, Content = root,
                 Background = new SolidColorBrush(System.Windows.Media.Color.FromRgb(color.R, color.G, color.B))
             };
             WindowChrome.SetWindowChrome(MainWindow, new WindowChrome
@@ -97,7 +109,7 @@ public partial class App : Application
             {
                 var json = JsonSerializer.Serialize(message, Store.Json);
                 Dispatcher.InvokeAsync(() => { if (!exiting) web.PostWebMessageAsJson(json); });
-            }, new Desktop(MainWindow), policy, shared);
+            }, new Desktop(MainWindow,rdp,passwords,appLock), policy, shared);
             web.WebMessageReceived += (_, args) =>
             {
                 if (args.Source != Address || exiting) return;
@@ -117,6 +129,10 @@ public partial class App : Application
                 view.Dispose();
                 Shutdown();
             };
+            appLock.Start();
+            appLock.Lock();
+            while (appLock.IsLocked && !exiting) await Task.Delay(100);
+            if (exiting) return;
             web.Navigate(Address);
 #if WINDOWS_SMOKE
             await Smoke(web);

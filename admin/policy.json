@@ -1,4 +1,5 @@
 {
+  "DisablePasswordSaving": false,
   "DisableProfiles": false,
   "DisableRdp": false,
   "DisablePowerShell": false,

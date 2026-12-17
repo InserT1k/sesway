@@ -1,7 +1,7 @@
 namespace HostDesk.Core;
 
 public sealed record Rdp(string Domain = "", string Gateway = "", string Screen = "full",
-    int Width = 1280, int Height = 800, bool Clipboard = false, bool Drives = false, bool Admin = false)
+    int Width = 1280, int Height = 800, bool Clipboard = false, bool Drives = false, bool Admin = false, bool External = false)
 {
     public void Validate()
     {

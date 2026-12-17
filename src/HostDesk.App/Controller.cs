@@ -26,6 +26,10 @@ internal interface IDesktop
     Task Generate(string path, string algorithm, string comment) => throw new NotSupportedException();
     Task NativeAction(string action, string? file) => throw new NotSupportedException();
     void LaunchRdp(string content);
+    Task Embed(string id, Profile profile, string password, Action connected, CancellationToken token, Func<Task> loggedIn) => throw new NotSupportedException();
+    void Position(string id, int x, int y, int width, int height) { }
+    PasswordSafe Passwords { get; }
+    void Lock() => Passwords.Dispose();
     void Reveal(string path) => throw new NotSupportedException();
     Task<bool> PrepareUpdate(string file, string local, Func<string,string,Task<bool>> confirm, CancellationToken token)
         => throw new NotSupportedException();
@@ -53,6 +57,7 @@ internal sealed class Controller(Store store, string local, Action<object> send,
     private CancellationTokenSource? operation;
     private string? latestBundle;
     private bool updating;
+    private readonly ConcurrentDictionary<Guid,byte> rejected = new();
     public bool Active => !tabs.IsEmpty || operation != null;
 
     private Task Log(string name, string outcome, Guid? profile = null) => Task.Run(() =>
@@ -70,6 +75,7 @@ internal sealed class Controller(Store store, string local, Action<object> send,
         foreach (var tab in tabs.Values) tab.Lifetime.Cancel();
         foreach (var pending in requests.Values) pending.TrySetCanceled();
         await Task.WhenAny(Task.WhenAll(jobs), Task.Delay(5000));
+        desktop.Passwords.Dispose();
     }
 
     private async Task<string> Ask(string id, string kind, object data, CancellationToken token)
@@ -88,6 +94,10 @@ internal sealed class Controller(Store store, string local, Action<object> send,
     private static string Error(Exception e) => e switch
     {
         OperationCanceledException => "cancelled",
+        System.Security.Cryptography.CryptographicException => "wrongMaster",
+        IOException { Message: "rdpFailed" } => "rdpFailed",
+        IOException { Message: "keyFailed" } => "keyFailed",
+        FileNotFoundException { FileName: "sshKey" } => "keyMissing",
         SshAuthenticationException => "authFailed",
         SshPassPhraseNullOrEmptyException => "keyFailed",
         HostDesk.Ssh.UntrustedHostException => "untrusted",
@@ -147,7 +157,7 @@ internal sealed class Controller(Store store, string local, Action<object> send,
             var profile = ProfileValue();
             return sharedProfiles.GetValueOrDefault(profile.Id,profile);
         }
-        bool audit = op is "offlineUpdate" or "connect" or "transfer" or "manage" or "save" or "remove" or "settings" or "import"
+        bool audit = op is "folder" or "master" or "forgetSecret" or "saveSecret" or "lock" or "offlineUpdate" or "connect" or "transfer" or "manage" or "save" or "remove" or "settings" or "import"
             or "installKey" or "renameKey" or "addAgent" or "changePhrase" or "elevate" or "export" or "importKey" or "generateKey" or "removeKey" or "rdp" or "forget" or "bundle";
         try
         {
@@ -155,9 +165,38 @@ internal sealed class Controller(Store store, string local, Action<object> send,
             tabs.TryGetValue(id, out var current);
             if (updating && op is "connect" or "rdp" or "elevate" or "bundle" or "check")
                 throw new InvalidOperationException("updateOpenSessions");
+            if (desktop.Passwords.Locked && op is not ("close" or "cancel" or "rdpBounds" or "stopOperation"))
+                throw new UnauthorizedAccessException();
             policy.Check(op, op == "connect" ? LaunchProfile() : null);
             switch (op)
             {
+                case "security":
+                    data = new { configured = desktop.Passwords.Configured, saved = desktop.Passwords.Saved() };
+                    break;
+                case "master":
+                    await Task.Run(() => desktop.Passwords.Configure(Get("current"),Get("password")));
+                    break;
+                case "lock":
+                    if (!desktop.Passwords.Configured) throw new InvalidOperationException();
+                    desktop.Lock();
+                    break;
+                case "saveSecret":
+                    var targetId = message.GetProperty("profileId").GetGuid();
+                    var owner = store.Current.Profiles.Single(p => p.Id == targetId);
+                    await Task.Run(() => desktop.Passwords.Save(owner,Get("secret")));
+                    rejected.TryRemove(targetId,out _);
+                    break;
+                case "forgetSecret":
+                    await Task.Run(() => desktop.Passwords.Remove(message.GetProperty("profileId").GetGuid()));
+                    break;
+                case "pickKey":
+                    var choice = desktop.OpenFile();
+                    if (choice.StartsWith(@"\\") || new FileInfo(choice).Length > 1048576) throw new InvalidDataException();
+                    data = choice;
+                    break;
+                case "folder":
+                    data = await Task.Run(() => store.Update(w => w.Folder(Get("before"),Get("after"))));
+                    break;
                 case "clipboard":
                     var text = desktop.ReadClipboard();
                     if (text.Length > 200000) throw new InvalidDataException();
@@ -305,9 +344,51 @@ internal sealed class Controller(Store store, string local, Action<object> send,
                     if (reply.Length == 0) throw new OperationCanceledException();
                     await Task.Run(() => desktop.Vault!.Import(keyPath, Get("name"),reply[1..],replace));
                     break;
+                case "rdpBounds":
+                    int Coord(string key) => Math.Clamp(message.GetProperty(key).GetInt32(),0,32768);
+                    desktop.Position(id,Coord("x"),Coord("y"),Coord("width"),Coord("height"));
+                    break;
                 case "rdp":
                     var profile = LaunchProfile();
                     var rdp = profile.Rdp ?? throw new InvalidDataException();
+                    profile.Validate();
+                    if (!rdp.External)
+                    {
+                        var remoteTab = new Tab { Profile = profile };
+                        if (!tabs.TryAdd(id,remoteTab)) throw new InvalidOperationException();
+                        try
+                        {
+                            var token = remoteTab.Lifetime.Token;
+                            var password = Saved(profile);
+                            bool save = false;
+                            if (password == null)
+                            {
+                                var answer = await Ask(id,"password",profile.Endpoint,token);
+                                if (answer.Length == 0) throw new OperationCanceledException();
+                                save = answer[0] == '+';
+                                password = answer[1..];
+                            }
+                            bool online = false;
+                            await desktop.Embed(id,profile,password,() =>
+                            {
+                                online = true;
+                                send(new { kind = "connected", id, data = new { algorithms = "RDP", files = false } });
+                            },token, async () =>
+                            {
+                                if (save) RememberSecret(profile,password);
+                                await Task.Run(() => store.Update(w => w.Remember(profile.Id)));
+                                await Log("rdp","success",profile.Id);
+                            });
+                            if (!online) throw new IOException("rdpFailed");
+                        }
+                        catch
+                        {
+                            rejected[profile.Id] = 0;
+                            throw;
+                        }
+                        finally { tabs.TryRemove(id,out _); remoteTab.Lifetime.Dispose(); }
+                        break;
+                    }
                     await Task.Run(() =>
                     {
                         desktop.LaunchRdp(rdp.Render(profile));
@@ -351,7 +432,11 @@ internal sealed class Controller(Store store, string local, Action<object> send,
                 case "remove":
                     var remove = message.GetProperty("profileId").GetGuid();
                     if (sharedProfiles.ContainsKey(remove)) throw new UnauthorizedAccessException("managed");
-                    data = await Task.Run(() => store.Update(w => w.Remove(remove)));
+                    data = await Task.Run(() =>
+                    {
+                        desktop.Passwords.Remove(remove);
+                        return store.Update(w => w.Remove(remove));
+                    });
                     break;
                 case "knownImport":
                     var knownPath = desktop.OpenFile();
@@ -376,6 +461,7 @@ internal sealed class Controller(Store store, string local, Action<object> send,
                 case "settings":
                     data = await Task.Run(() => store.Update(w => w with
                     {
+                        LockMinutes = message.TryGetProperty("lockMinutes",out var minutes) ? minutes.GetInt32() : w.LockMinutes,
                         Theme = Get("theme"), Language = Get("language"),
                         Bindings = message.GetProperty("bindings").Deserialize<Dictionary<string,string>>(Store.Json)!,
                         DarkTerminal = message.GetProperty("darkTerminal").GetBoolean(),
@@ -385,6 +471,7 @@ internal sealed class Controller(Store store, string local, Action<object> send,
                     }));
                     break;
                 case "connect":
+                    if (LaunchProfile().Rdp != null) throw new InvalidDataException();
                     var tab = new Tab();
                     if (!tabs.TryAdd(id, tab)) throw new InvalidOperationException();
                     await Run(id, tab, LaunchProfile(), message);
@@ -455,7 +542,19 @@ internal sealed class Controller(Store store, string local, Action<object> send,
             string? file = null;
             if (profile.PowerShell == null && profile.Auth == "key")
             {
-                file = desktop.OpenFile();
+                file = profile.KeyPath == "" ? desktop.OpenFile() : profile.KeyPath;
+                if (!File.Exists(file)) throw new FileNotFoundException(null,"sshKey");
+                if (profile.KeyPath == "" && profile.Id != Guid.Empty && !sharedProfiles.ContainsKey(profile.Id) && !policy.DisableProfiles)
+                {
+                    var save = await Ask(id,"rememberPath",file,token);
+                    if (save == "yes")
+                    {
+                        var original = profile;
+                        profile = profile with { KeyPath = file };
+                        await Task.Run(() => store.Update(w => w.Profiles.Contains(original) ? w.Upsert(profile) : w));
+                        send(new { id, kind = "keyPath", data = file });
+                    }
+                }
             }
             await Task.Run(async () =>
             {
@@ -501,17 +600,46 @@ internal sealed class Controller(Store store, string local, Action<object> send,
         }
     }
 
+    private string? Saved(Profile profile)
+        => policy.DisablePasswordSaving || rejected.ContainsKey(profile.Id) || sharedProfiles.ContainsKey(profile.Id)
+            ? null : desktop.Passwords.Read(profile);
+
+    private void RememberSecret(Profile profile,string secret)
+    {
+        if (policy.DisablePasswordSaving || secret.Length == 0 || !store.Current.Profiles.Any(p => p.Id == profile.Id)
+            || sharedProfiles.ContainsKey(profile.Id)) return;
+        try
+        {
+            desktop.Passwords.Save(profile,secret);
+            rejected.TryRemove(profile.Id,out _);
+        }
+        catch { send(new { kind = "secretFailed" }); }
+    }
+
     private async Task<Session> Connect(string id, Profile profile, string? file, JsonElement message, CancellationToken token)
     {
+        string? pendingSecret = null;
         async Task<string> Secret(string kind, string? prompt = null)
         {
+            if (kind != "challenge" && Saved(profile) is { } saved) return saved;
             var result = await Ask(id, kind, prompt ?? profile.Endpoint, token);
+            if (kind != "challenge" && result.StartsWith('+')) pendingSecret = result[1..];
             return result.Length == 0 ? throw new OperationCanceledException() : result[1..];
         }
         if (file != null && new FileInfo(file).Length > 1024 * 1024) throw new InvalidDataException();
-        using var key = profile.Auth == "managed"
-            ? desktop.Vault!.Unlock(profile.KeyId!.Value,await Secret("passphrase"))
-            : file == null ? null : new PrivateKeyFile(file, await Secret("passphrase"));
+        async Task<PrivateKeyFile?> OpenKey()
+        {
+            if (profile.Auth != "managed" && file == null) return null;
+            PrivateKeyFile Read(string phrase) => file == null
+                ? desktop.Vault!.Unlock(profile.KeyId!.Value,phrase) : new PrivateKeyFile(file,phrase);
+            try { return Read(""); }
+            catch (SshPassPhraseNullOrEmptyException) { }
+            catch (Exception e) when (e is SshException or ArgumentException or System.Security.Cryptography.CryptographicException) { }
+            var phrase = await Secret("passphrase");
+            try { return Read(phrase); }
+            catch { rejected[profile.Id] = 0; throw new IOException("keyFailed"); }
+        }
+        using var key = await OpenKey();
         using var agent = profile.Auth == "agent" ? await AgentKeys.Open(token) : null;
         using AuthenticationMethod auth = profile.Auth switch
         {
@@ -537,8 +665,14 @@ internal sealed class Controller(Store store, string local, Action<object> send,
             };
         }, () => File.AppendAllText(Path.Combine(local, "security.log"), $"{DateTimeOffset.UtcNow:O} host-key-changed {profile.Endpoint}\n"));
 
-        return await Session.Open(profile, auth, Verify, message.GetProperty("cols").GetUInt32(),
-            message.GetProperty("rows").GetUInt32(), token);
+        try
+        {
+            var session = await Session.Open(profile, auth, Verify, message.GetProperty("cols").GetUInt32(),
+                message.GetProperty("rows").GetUInt32(), token);
+            if (pendingSecret != null) RememberSecret(profile,pendingSecret);
+            return session;
+        }
+        catch (SshAuthenticationException) { rejected[profile.Id] = 0; throw; }
     }
 
     private async Task<object?> Transfer(string id, Tab tab, string op, JsonElement message)

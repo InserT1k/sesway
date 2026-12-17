@@ -7,7 +7,7 @@ public sealed record Profile(string Name, string Host, string User, int Port = 2
     string Auth = "password", string Group = "", string Tags = "", string Environment = "",
     string Note = "", string Directory = ".", int KeepAlive = 30, int Timeout = 20,
     int Scrollback = 10000, bool Favorite = false, Guid Id = default, Rdp? Rdp = null, PowerShellOptions? PowerShell = null, Guid? KeyId = null, string StartupCommand = "",
-    bool RetryAuto = false, bool Legacy = false, string TerminalType = "xterm-256color")
+    bool RetryAuto = false, bool Legacy = false, string TerminalType = "xterm-256color", string KeyPath = "")
 {
     [JsonIgnore]
     public string Endpoint => $"{Host.ToLowerInvariant()}:{Port}";
@@ -23,6 +23,8 @@ public sealed record Profile(string Name, string Host, string User, int Port = 2
             || Port is < 1 or > 65535 || Timeout is < 1 or > 300 || KeepAlive is < 0 or > 3600
             || Scrollback is < 100 or > 100000 || Auth is not ("password" or "key" or "interactive" or "managed" or "agent")
             || Auth == "managed" && (KeyId == null || KeyId == Guid.Empty)
+            || KeyPath == null || KeyPath.Length > 1024 || KeyPath.Any(char.IsControl)
+            || KeyPath != "" && (Auth != "key" || !Path.IsPathFullyQualified(KeyPath) || KeyPath.StartsWith(@"\") || KeyPath.StartsWith("//"))
             || TerminalType is not ("xterm-256color" or "xterm" or "vt100")
             || new[] { Name, Host, User, Group, Tags, Environment, Directory, Note, StartupCommand }
                 .Any(s => s is null || s.Length > 1024 || s.Any(char.IsControl)))
@@ -57,7 +59,25 @@ public sealed record Workspace
     public Dictionary<string,string> Bindings { get; init; } = [];
     public bool DarkTerminal { get; init; }
     public bool PasteProtection { get; init; } = true;
-    public int Sidebar { get; init; } = 264;
+    public int Sidebar { get; init; } = 304;
+    public string[] Folders { get; init; } = [];
+    public int LockMinutes { get; init; } = 15;
+
+    public Workspace Folder(string before, string after)
+    {
+        if (before == after || after.Length > 120 || after != after.Trim() || after.Any(char.IsControl))
+            throw new InvalidDataException();
+        var folders = Folders.Concat(Profiles.Select(p => p.Group)).Where(s => s != "").ToHashSet();
+        if (before != "" && !folders.Remove(before)) throw new InvalidDataException();
+        if (after != "" && folders.Contains(after,StringComparer.OrdinalIgnoreCase))
+            throw new InvalidOperationException("duplicate");
+        if (after != "") folders.Add(after);
+        return this with
+        {
+            Folders = [.. folders],
+            Profiles = before == "" ? Profiles : Profiles.Select(p => p.Group == before ? p with { Group = after } : p).ToArray()
+        };
+    }
     public int Files { get; init; } = 344;
     public Layout? Layout { get; init; }
 
@@ -68,7 +88,8 @@ public sealed record Workspace
         var others = Profiles.Where(p => p.Id != profile.Id);
         if (others.Any(p => p.Name.Equals(profile.Name, StringComparison.OrdinalIgnoreCase)))
             throw new InvalidOperationException("duplicate");
-        return this with { Profiles = [.. others, profile] };
+        return this with { Profiles = [.. others, profile],
+            Folders = profile.Group != "" && !Folders.Contains(profile.Group) ? [.. Folders, profile.Group] : Folders };
     }
 
     public Workspace Remove(Guid id) => this with
@@ -87,6 +108,8 @@ public sealed record Workspace
         if (Bindings == null || Bindings.Count > 64 || Bindings.Any(pair => pair.Key.Length > 50 || pair.Value == null ||
             !System.Text.RegularExpressions.Regex.IsMatch(pair.Value, @"^Ctrl\+(Shift\+)?([A-Z]|Tab|,)$")))
             throw new InvalidDataException();
+        if (Folders == null || Folders.Length > 10000 || Folders.Any(s => string.IsNullOrEmpty(s) || s.Length > 1024 || s.Any(char.IsControl))
+            || LockMinutes is < 0 or > 1440) throw new InvalidDataException();
         if (Profiles is null || Profiles.Length > 10000 || Hosts is null || Recent is null
             || Hosts.Any(h => h.Value is null || string.IsNullOrEmpty(h.Value.Sha256))
             || Language is not ("uk" or "en") || Theme is not ("dark" or "light")
@@ -116,7 +139,8 @@ public sealed class Store(string directory)
         if (stream.Length > Limit) throw new InvalidDataException();
         var value = JsonSerializer.Deserialize<Workspace>(stream, Json) ?? throw new InvalidDataException();
         value.Validate();
-        return value;
+        return value with { Folders = value.Folders.Concat(value.Profiles.Select(p => p.Group))
+            .Where(s => s != "").Distinct().ToArray() };
     }
 
     public void Load(Func<bool> recover)

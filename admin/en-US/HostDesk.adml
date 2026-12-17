@@ -4,6 +4,7 @@
   <description>HostDesk</description>
   <resources>
     <stringTable>
+      <string id="DisablePasswordSaving">Disable storing and using saved passwords</string>
       <string id="HostDesk">HostDesk</string>
       <string id="DisableProfiles">Disable profile edits</string>
       <string id="DisableRdp">Disable RDP</string>

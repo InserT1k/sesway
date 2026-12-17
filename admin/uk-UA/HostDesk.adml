@@ -4,6 +4,7 @@
   <description>HostDesk</description>
   <resources>
     <stringTable>
+      <string id="DisablePasswordSaving">Заборонити збереження й використання збережених паролів</string>
       <string id="HostDesk">HostDesk</string>
       <string id="DisableProfiles">Заборонити зміни профілів</string>
       <string id="DisableRdp">Вимкнути RDP</string>

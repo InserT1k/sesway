@@ -4,12 +4,15 @@
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <OutputType>WinExe</OutputType>
     <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <PlatformTarget>x64</PlatformTarget>
     <SelfContained>true</SelfContained>
-    <Version>0.1.1</Version>
+    <Version>0.2.0</Version>
   </PropertyGroup>
   <ItemGroup>
+    <Using Remove="System.Windows.Forms" />
+    <Using Remove="System.Drawing" />
     <ProjectReference Include="../HostDesk.Ssh/HostDesk.Ssh.csproj" />
     <ProjectReference Include="../HostDesk.Tools/HostDesk.Tools.csproj" />
     <ProjectReference Include="../HostDesk.Diagnostics/HostDesk.Diagnostics.csproj" />

@@ -75,6 +75,10 @@ public partial class App
                     throw new InvalidOperationException(".NET did not start from the bundled folder.");
             }
             await WaitFor("document.querySelector('#empty h1') && !document.body.hidden");
+            step = "Embedded RDP control, settings and event bindings";
+            rdp.Position("test",300,110,640,480);
+            await rdp.Run("test",new HostDesk.Core.Profile("test","localhost","fixture",3389,
+                Rdp:new HostDesk.Core.Rdp(Gateway:"gateway.example.test")),"fixture",() => {},default,() => Task.CompletedTask,true);
             step = "New profile";
             await web.ExecuteScriptAsync("document.querySelector('#empty .primary').click()");
             await WaitFor("document.querySelector('dialog select')");
@@ -121,7 +125,7 @@ public partial class App
         catch (Exception error)
         {
             var state = await web.ExecuteScriptAsync("({title:document.title, ready:document.readyState, notice:document.querySelector('#notice')?.textContent, tab:document.querySelector('.pane .row')?.textContent})");
-            File.WriteAllText(Path.Combine(Report,"error.txt"),step + " " + error.GetType().Name + " " + error.Message + " " + state);
+            File.WriteAllText(Path.Combine(Report,"error.txt"),step + " " + error.GetType().Name + " " + error.Message + " " + error.StackTrace?.Split((char)10).FirstOrDefault(line => line.Contains("EmbeddedRdp")) + " " + state);
             exiting = true;
             Shutdown(1);
         }

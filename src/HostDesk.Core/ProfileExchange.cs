@@ -11,7 +11,7 @@ public sealed record ProfileExchange(int Version, Profile[] Profiles)
 
     private static Profile Portable(Profile p) => p with
     {
-        KeyId = null, StartupCommand = "", Auth = p.Auth == "managed" ? "key" : p.Auth
+        KeyId = null, KeyPath = "", StartupCommand = "", Auth = p.Auth == "managed" ? "key" : p.Auth
     };
 
     public static ProfileExchange Parse(string json)
@@ -42,7 +42,7 @@ public sealed record ProfileExchange(int Version, Profile[] Profiles)
                 "replace" when match != null => match.Id,
                 _ => throw new InvalidOperationException("duplicate")
             };
-            current = current.Upsert(profile with { Id = id });
+            current = current.Upsert(Portable(profile) with { Id = id });
         }
         return current;
     }
