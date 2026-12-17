@@ -92,7 +92,7 @@ mark { color:var(--accent); background:transparent; text-decoration:underline; }
 #empty > .row { margin-bottom:12px; }
 #empty .item { border-bottom:1px solid var(--border-subtle); }
 #empty .item small { color:var(--text-secondary); }
-#panes:empty { display:none; }
+#panes:not(:has(.pane)) { display:none; }
 .pane { padding:8px 0 4px 8px; overflow:hidden; }
 .terminal { min-height:0; flex:1; overflow:hidden; }
 .xterm { height:100%; }
@@ -149,8 +149,9 @@ textarea {
 }
 textarea::placeholder { color:var(--hint); }
 #panes.vertical { flex-direction:row; }
-#panes.vertical .pane + .pane { border-left:2px solid var(--border-strong); }
-#panes.horizontal .pane + .pane { border-top:2px solid var(--border-strong); }
+#panes.vertical .pane.current, #panes.horizontal .pane.current { flex:0 0 var(--pane-ratio,50%); }
+#panes.horizontal .sessionDivider { height:6px; width:auto; cursor:row-resize; }
+.sessionDivider { width:6px; touch-action:none; }
 #panes.vertical .current, #panes.horizontal .current { outline:1px solid var(--accent); outline-offset:-1px; }
 #tree .item { content-visibility:auto; contain-intrinsic-size:auto 28px; }
 #tree > p { padding:8px; }

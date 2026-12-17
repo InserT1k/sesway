@@ -9,7 +9,15 @@
       <string id="DisableRdp">Disable RDP</string>
       <string id="DisablePowerShell">Disable PowerShell</string>
       <string id="DisableTools">Disable tools</string>
+      <string id="DisableLegacy">Disable legacy SSH algorithms</string>
+      <string id="ForcePasteConfirmation">Require paste confirmation</string>
+      <string id="DisableUpdates">Disable in-app updates</string>
+      <string id="SharedProfiles">Shared profiles</string>
     </stringTable>
-    <presentationTable/>
+    <presentationTable>
+      <presentation id="SharedProfiles">
+        <textBox refId="SharedProfilesPath"><label>Path to the shared JSON file or folder</label></textBox>
+      </presentation>
+    </presentationTable>
   </resources>
 </policyDefinitionResources>

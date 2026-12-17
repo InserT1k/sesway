@@ -2,5 +2,8 @@
   "DisableProfiles": false,
   "DisableRdp": false,
   "DisablePowerShell": false,
-  "DisableTools": false
+  "DisableTools": false,
+  "DisableLegacy": false,
+  "ForcePasteConfirmation": false,
+  "DisableUpdates": false
 }

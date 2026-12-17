@@ -31,5 +31,31 @@
       <enabledValue><decimal value="1"/></enabledValue>
       <disabledValue><decimal value="0"/></disabledValue>
     </policy>
+    <policy name="DisableLegacy" class="Machine" displayName="$(string.DisableLegacy)" key="Software\Policies\HostDesk" valueName="DisableLegacy">
+      <parentCategory ref="HostDesk"/>
+      <supportedOn ref="windows:SUPPORTED_Windows_10_0"/>
+      <enabledValue><decimal value="1"/></enabledValue>
+      <disabledValue><decimal value="0"/></disabledValue>
+    </policy>
+    <policy name="ForcePasteConfirmation" class="Machine" displayName="$(string.ForcePasteConfirmation)" key="Software\Policies\HostDesk" valueName="ForcePasteConfirmation">
+      <parentCategory ref="HostDesk"/>
+      <supportedOn ref="windows:SUPPORTED_Windows_10_0"/>
+      <enabledValue><decimal value="1"/></enabledValue>
+      <disabledValue><decimal value="0"/></disabledValue>
+    </policy>
+    <policy name="DisableUpdates" class="Machine" displayName="$(string.DisableUpdates)" key="Software\Policies\HostDesk" valueName="DisableUpdates">
+      <parentCategory ref="HostDesk"/>
+      <supportedOn ref="windows:SUPPORTED_Windows_10_0"/>
+      <enabledValue><decimal value="1"/></enabledValue>
+      <disabledValue><decimal value="0"/></disabledValue>
+    </policy>
+    <policy name="SharedProfiles" class="Machine" displayName="$(string.SharedProfiles)"
+            key="Software\Policies\HostDesk" presentation="$(presentation.SharedProfiles)">
+      <parentCategory ref="HostDesk"/>
+      <supportedOn ref="windows:SUPPORTED_Windows_10_0"/>
+      <elements>
+        <text id="SharedProfilesPath" valueName="SharedProfiles" required="true"/>
+      </elements>
+    </policy>
   </policies>
 </policyDefinitions>

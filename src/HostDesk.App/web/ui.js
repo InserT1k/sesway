@@ -3,6 +3,7 @@ const pending = new Map();
 let sequence = 0;
 let language;
 let translations;
+let shared = [];
 export let state;
 export let colors;
 export const $ = selector => document.querySelector(selector);
@@ -37,11 +38,14 @@ export async function init() {
   const [uk, en, palette] = await Promise.all(['uk', 'en', 'tokens'].map(read));
   colors = palette;
   translations = { uk, en };
+  shared = (await call('sharedProfiles')).map(profile => ({ ...profile,shared:true }));
   await update('load');
 }
 
 export async function update(op, payload) {
   state = await call(op, payload);
+  const managedIds = new Set(shared.map(p => p.id));
+  state.profiles = [...state.profiles.filter(p => !managedIds.has(p.id)),...shared];
   language = state.language;
   document.documentElement.lang = language;
   document.body.className = state.theme;
@@ -52,8 +56,8 @@ export async function update(op, payload) {
 }
 
 export function settings(changes) {
-  const { theme, language, darkTerminal, sidebar, files } = state;
-  return update('settings', { theme, language, darkTerminal, sidebar, files, bindings:state.bindings, ...changes });
+  const { theme, language, darkTerminal, pasteProtection, sidebar, files } = state;
+  return update('settings', { theme, language, darkTerminal, pasteProtection, sidebar, files, bindings:state.bindings, ...changes });
 }
 
 export function el(tag, className = '', ...children) {

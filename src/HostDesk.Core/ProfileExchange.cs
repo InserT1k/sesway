@@ -11,7 +11,7 @@ public sealed record ProfileExchange(int Version, Profile[] Profiles)
 
     private static Profile Portable(Profile p) => p with
     {
-        KeyId = null, Auth = p.Auth == "managed" ? "key" : p.Auth
+        KeyId = null, StartupCommand = "", Auth = p.Auth == "managed" ? "key" : p.Auth
     };
 
     public static ProfileExchange Parse(string json)

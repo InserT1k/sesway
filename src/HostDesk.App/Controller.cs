@@ -26,10 +26,13 @@ internal interface IDesktop
     Task Generate(string path, string algorithm, string comment) => throw new NotSupportedException();
     Task NativeAction(string action, string? file) => throw new NotSupportedException();
     void LaunchRdp(string content);
+    void Reveal(string path) => throw new NotSupportedException();
+    Task<bool> PrepareUpdate(string file, string local, Func<string,string,Task<bool>> confirm, CancellationToken token)
+        => throw new NotSupportedException();
     ITerminal StartShell(Profile profile, uint cols, uint rows);
 }
 
-internal sealed class Controller(Store store, string local, Action<object> send, IDesktop desktop, Policy policy)
+internal sealed class Controller(Store store, string local, Action<object> send, IDesktop desktop, Policy policy, Profile[]? shared = null)
 {
     private sealed class Tab
     {
@@ -44,7 +47,10 @@ internal sealed class Controller(Store store, string local, Action<object> send,
     private readonly ConcurrentDictionary<Guid, TaskCompletionSource<string>> requests = new();
     private readonly List<Task> jobs = [];
     private readonly Journal journal = new(local);
+    private readonly Dictionary<Guid,Profile> sharedProfiles = (shared ?? []).ToDictionary(p => p.Id);
     private CancellationTokenSource? operation;
+    private string? latestBundle;
+    private bool updating;
     public bool Active => !tabs.IsEmpty || operation != null;
 
     private Task Log(string name, string outcome, Guid? profile = null) => Task.Run(() =>
@@ -94,6 +100,10 @@ internal sealed class Controller(Store store, string local, Action<object> send,
         JsonException or InvalidDataException => "invalid",
         IOException { Message: "tooLarge" } => "tooLarge",
         IOException { Message: "exists" } => "exists",
+        IOException { Message: "updateSigned" } => "updateSigned",
+        IOException { Message: "updateVersion" } => "updateVersion",
+        IOException { Message: "updateFailed" } => "updateFailed",
+        InvalidOperationException { Message: "updateOpenSessions" } => "updateOpenSessions",
         InvalidOperationException { Message: "agent" } => "agentError",
         InvalidOperationException { Message: "duplicate" } => "duplicateName",
         SshConnectionException { DisconnectReason: DisconnectReason.KeyExchangeFailed } => "algorithms",
@@ -120,13 +130,29 @@ internal sealed class Controller(Store store, string local, Action<object> send,
         var seq = message.GetProperty("seq").GetInt64();
         string Get(string name) => message.GetProperty(name).GetString()!;
         Profile ProfileValue() => message.GetProperty("profile").Deserialize<Profile>(Store.Json)!;
-        bool audit = op is "connect" or "transfer" or "manage" or "save" or "remove" or "settings" or "import"
+        Guid? AuditProfile()
+        {
+            if (message.TryGetProperty("profile", out var profile) && profile.ValueKind == JsonValueKind.Object &&
+                profile.TryGetProperty("id", out var uid) && uid.ValueKind == JsonValueKind.String && uid.TryGetGuid(out var id))
+                return id;
+            if (message.TryGetProperty("profileId", out var value) && value.ValueKind == JsonValueKind.String &&
+                value.TryGetGuid(out var found)) return found;
+            return null;
+        }
+        Profile LaunchProfile()
+        {
+            var profile = ProfileValue();
+            return sharedProfiles.GetValueOrDefault(profile.Id,profile);
+        }
+        bool audit = op is "offlineUpdate" or "connect" or "transfer" or "manage" or "save" or "remove" or "settings" or "import"
             or "renameKey" or "addAgent" or "changePhrase" or "elevate" or "export" or "importKey" or "generateKey" or "removeKey" or "rdp" or "forget" or "bundle";
         try
         {
             object? data = null;
             tabs.TryGetValue(id, out var current);
-            policy.Check(op, op == "connect" ? ProfileValue() : null);
+            if (updating && op is "connect" or "rdp" or "elevate" or "bundle" or "check")
+                throw new InvalidOperationException("updateOpenSessions");
+            policy.Check(op, op == "connect" ? LaunchProfile() : null);
             switch (op)
             {
                 case "clipboard":
@@ -136,7 +162,30 @@ internal sealed class Controller(Store store, string local, Action<object> send,
                     break;
                 case "copy": desktop.Copy(Get("text")); break;
                 case "policy": data = policy; break;
+                case "sharedProfiles": data = sharedProfiles.Values.ToArray(); break;
                 case "load": data = store.Current; break;
+                case "offlineUpdate":
+                    if (Active || updating) throw new InvalidOperationException("updateOpenSessions");
+                    updating = true;
+                    var installed = false;
+                    try
+                    {
+                        operation = new CancellationTokenSource();
+                        var selected = desktop.OpenFile();
+                        var updateToken = operation.Token;
+                        installed = await Task.Run(() => desktop.PrepareUpdate(selected,local,
+                            async (version,publisher) => await Ask(id,"updateReview",new { version,publisher },updateToken) == "yes",
+                            updateToken),updateToken);
+                        if (!installed) throw new OperationCanceledException();
+                        data = true;
+                    }
+                    finally
+                    {
+                        operation?.Dispose();
+                        operation = null;
+                        updating = installed;
+                    }
+                    break;
                 case "stopOperation": operation?.Cancel(); break;
                 case "check":
                 case "bundle":
@@ -148,20 +197,29 @@ internal sealed class Controller(Store store, string local, Action<object> send,
                         if (op == "check")
                         {
                             var method = Get("method");
-                            var path = method == "shaFile" ? desktop.OpenFile() : null;
+                            var path = method == "shaFile" || method == "compareFiles" ? desktop.OpenFile() : null;
+                            var second = method == "compareFiles" ? desktop.OpenFile() : null;
+                            var options = new CheckOptions(
+                                message.TryGetProperty("sni",out var sni) ? sni.GetString() : null,
+                                message.TryGetProperty("ignoreSpaces",out var spaces) && spaces.GetBoolean(), second);
                             var result = await Task.Run(() => Checks.Run(method,Get("host"),message.GetProperty("port").GetInt32(),
-                                Get("text"),Get("expected"),path,token),token);
+                                Get("text"),Get("expected"),path,token,options),token);
                             data = result;
                             await Log(method,result.Status);
                         }
                         else
                         {
+                            latestBundle = null;
                             var zip = desktop.SaveFile("HostDesk.zip");
                             var files = message.GetProperty("files").Deserialize<Dictionary<string,string>>(Store.Json)!;
                             await Task.Run(() => Bundle.Save(zip,files,token),token);
+                            latestBundle = zip;
                         }
                     }
                     finally { operation.Dispose(); operation = null; }
+                    break;
+                case "revealBundle":
+                    if (latestBundle != null) desktop.Reveal(latestBundle);
                     break;
                 case "events":
                     data = await Task.Run(journal.Recent);
@@ -177,7 +235,9 @@ internal sealed class Controller(Store store, string local, Action<object> send,
                     data = await Task.Run(() => Bundle.Clean(Get("text"), message.GetProperty("hide").GetBoolean()));
                     break;
                 case "saveText":
-                    var target = desktop.SaveFile("HostDesk.txt");
+                    var extension = message.TryGetProperty("format",out var format) ? format.GetString() : "txt";
+                    if (extension is not ("txt" or "csv" or "json" or "pem")) throw new InvalidDataException();
+                    var target = desktop.SaveFile("HostDesk." + extension);
                     await File.WriteAllTextAsync(target,Get("text"));
                     break;
                 case "keys":
@@ -229,7 +289,7 @@ internal sealed class Controller(Store store, string local, Action<object> send,
                     await Task.Run(() => desktop.Vault!.Import(keyPath, Get("name"),reply[1..],replace));
                     break;
                 case "rdp":
-                    var profile = ProfileValue();
+                    var profile = LaunchProfile();
                     var rdp = profile.Rdp ?? throw new InvalidDataException();
                     await Task.Run(() =>
                     {
@@ -267,10 +327,14 @@ internal sealed class Controller(Store store, string local, Action<object> send,
                     });
                     break;
                 case "save":
-                    data = await Task.Run(() => store.Update(w => w.Upsert(ProfileValue())));
+                    var edited = ProfileValue();
+                    if (sharedProfiles.ContainsKey(edited.Id)) throw new UnauthorizedAccessException("managed");
+                    data = await Task.Run(() => store.Update(w => w.Upsert(edited)));
                     break;
                 case "remove":
-                    data = await Task.Run(() => store.Update(w => w.Remove(message.GetProperty("profileId").GetGuid())));
+                    var remove = message.GetProperty("profileId").GetGuid();
+                    if (sharedProfiles.ContainsKey(remove)) throw new UnauthorizedAccessException("managed");
+                    data = await Task.Run(() => store.Update(w => w.Remove(remove)));
                     break;
                 case "knownImport":
                     var knownPath = desktop.OpenFile();
@@ -288,19 +352,25 @@ internal sealed class Controller(Store store, string local, Action<object> send,
                         return w with { Hosts = hosts };
                     }));
                     break;
+                case "layout":
+                    var layout = message.GetProperty("layout").Deserialize<Layout>(Store.Json)!;
+                    await Task.Run(() => store.Update(w => w with { Layout = layout }));
+                    break;
                 case "settings":
                     data = await Task.Run(() => store.Update(w => w with
                     {
                         Theme = Get("theme"), Language = Get("language"),
                         Bindings = message.GetProperty("bindings").Deserialize<Dictionary<string,string>>(Store.Json)!,
                         DarkTerminal = message.GetProperty("darkTerminal").GetBoolean(),
+                        PasteProtection = policy.ForcePasteConfirmation ||
+                            !message.TryGetProperty("pasteProtection",out var protect) || protect.GetBoolean(),
                         Sidebar = message.GetProperty("sidebar").GetInt32(), Files = message.GetProperty("files").GetInt32()
                     }));
                     break;
                 case "connect":
                     var tab = new Tab();
                     if (!tabs.TryAdd(id, tab)) throw new InvalidOperationException();
-                    await Run(id, tab, ProfileValue(), message);
+                    await Run(id, tab, LaunchProfile(), message);
                     break;
                 case "close": current?.Lifetime.Cancel(); break;
                 case "cancel": current?.Transfer?.Cancel(); break;
@@ -339,12 +409,12 @@ internal sealed class Controller(Store store, string local, Action<object> send,
                     break;
                 default: throw new InvalidDataException();
             }
-            if (audit) await Log(op == "connect" ? "disconnect" : op,"success");
+            if (audit) await Log(op == "connect" ? "disconnect" : op,"success",AuditProfile());
             send(new { seq, data });
         }
         catch (Exception e)
         {
-            if (audit) await Log(op,Error(e));
+            if (audit) await Log(op,Error(e),AuditProfile());
             send(new { seq, error = Error(e) });
         }
     }
@@ -368,6 +438,17 @@ internal sealed class Controller(Store store, string local, Action<object> send,
                 if (profile.Id != Guid.Empty) store.Update(w => w.Remember(profile.Id));
                 await Log("connect","success",profile.Id);
                 send(new { id, kind = "connected", data = new { tab.Connection.Algorithms, files = tab.Connection.Files != null } });
+                if (profile.PowerShell == null && profile.StartupCommand.Length > 0
+                    && await Ask(id,"startupReview",profile.StartupCommand,token) == "yes")
+                {
+                    await tab.Input.WaitAsync(token);
+                    try
+                    {
+                        token.ThrowIfCancellationRequested();
+                        tab.Connection.Write(profile.StartupCommand + "\r");
+                    }
+                    finally { tab.Input.Release(); }
+                }
                 await tab.Connection.Read(bytes => Ask(id, "output", bytes, token), token);
             }, token);
         }

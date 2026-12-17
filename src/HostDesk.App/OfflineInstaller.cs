@@ -1,0 +1,139 @@
+using System.Diagnostics;
+using System.IO;
+using System.Reflection;
+using System.Text;
+using System.Text.Json;
+
+namespace HostDesk.App;
+
+internal static class OfflineInstaller
+{
+    // Run in a separate unelevated process. Windows Installer handles its own elevation.
+    // Keep the verified file open without write/delete sharing through the installer exit.
+    private const string Script = """
+        $ErrorActionPreference = 'Stop'
+        [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+        $reader = $null
+        $staged = $env:HOSTDESK_UPDATE_STAGE
+        $started = $false
+        function Announce($data) {
+          [Console]::Out.WriteLine(($data | ConvertTo-Json -Compress))
+          [Console]::Out.Flush()
+        }
+        function Property($db,$name) {
+          $query = 'SELECT {0}Value{0} FROM {0}Property{0} WHERE {0}Property{0} = ''{1}''' -f ([char]96),$name
+          $view = $db.OpenView($query)
+          try {
+            $view.Execute()
+            $record = $view.Fetch()
+            if ($null -eq $record) { throw 'Missing Windows Installer property.' }
+            return $record.GetType().InvokeMember('StringData',[Reflection.BindingFlags]::GetProperty,$null,$record,@(1))
+          } finally { $view.Close() }
+        }
+        try {
+          $expected = Get-AuthenticodeSignature -LiteralPath $env:HOSTDESK_UPDATE_EXE
+          if ($expected.Status -ne 'Valid') { Announce @{ error='updateSigned' }; exit 1 }
+          $source = Get-Item -LiteralPath $env:HOSTDESK_UPDATE_SOURCE
+          if ($source.Extension -ine '.msi' -or $source.Length -gt 536870912 -or $source.PSIsContainer) {
+            Announce @{ error='invalid' }; exit 1
+          }
+          $inputFile = [IO.File]::OpenRead($source.FullName)
+          try {
+            if ($inputFile.Length -gt 536870912) { throw 'Package too large.' }
+            $copy = [IO.File]::Open($staged,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)
+            try { $inputFile.CopyTo($copy) } finally { $copy.Dispose() }
+          } finally { $inputFile.Dispose() }
+          $reader = [IO.File]::OpenRead($staged)
+          $actual = Get-AuthenticodeSignature -LiteralPath $staged
+          if ($actual.Status -ne 'Valid' -or $actual.SignerCertificate.Thumbprint -ne $expected.SignerCertificate.Thumbprint) {
+            Announce @{ error='updateSigned' }; exit 1
+          }
+          $installer = New-Object -ComObject WindowsInstaller.Installer
+          $db = $installer.OpenDatabase($staged,0)
+          $family = Property $db 'UpgradeCode'
+          $version = Property $db 'ProductVersion'
+          [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($db)
+          [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($installer)
+          if ($family -ine '{D972777D-D1C1-41BC-A542-F4CC06682622}' -or
+              $version -notmatch '^\d+\.\d+\.\d+$' -or
+              [version]$version -le [version]$env:HOSTDESK_UPDATE_VERSION) {
+            Announce @{ error='updateVersion' }; exit 1
+          }
+          $parent = Get-Process -Id ([int]$env:HOSTDESK_UPDATE_PID)
+          $null = $parent.Handle
+          Announce @{ version=$version; publisher=$actual.SignerCertificate.Subject }
+          if ([Console]::ReadLine() -ne 'install') { exit 0 }
+          if (!$parent.WaitForExit(30000)) { exit 1 }
+          $started = $true
+          $args = '/i "' + $staged + '" /norestart'
+          $process = Start-Process -FilePath (Join-Path $env:SystemRoot 'System32\msiexec.exe') -ArgumentList $args -PassThru -Wait
+          $result = if ($process.ExitCode -in @(0,3010)) { 'success' } else { 'updateFailed' }
+          $line = @{ utc=[DateTimeOffset]::UtcNow.ToString('O'); operation='updateInstall'; status=$result } | ConvertTo-Json -Compress
+          Add-Content -LiteralPath $env:HOSTDESK_UPDATE_LOG -Value $line -Encoding UTF8
+        } catch {
+          if (!$started) { Announce @{ error='updateFailed' } }
+          exit 1
+        } finally {
+          if ($reader) { $reader.Dispose() }
+          if ([IO.File]::Exists($staged)) { [IO.File]::Delete($staged) }
+        }
+        """;
+
+    public static async Task<bool> Prepare(string source, string local,
+        Func<string,string,Task<bool>> confirm, CancellationToken token)
+    {
+        var executable = Environment.ProcessPath ?? throw new InvalidOperationException();
+        var version = Assembly.GetExecutingAssembly().GetName().Version ?? throw new InvalidOperationException();
+        var powershell = Path.Combine(Environment.SystemDirectory,"WindowsPowerShell","v1.0","powershell.exe");
+        var stage = Path.Combine(local,Guid.NewGuid() + ".msi");
+        var processInfo = new ProcessStartInfo(powershell)
+        {
+            UseShellExecute = false, CreateNoWindow = true,
+            RedirectStandardOutput = true, RedirectStandardInput = true,
+            StandardOutputEncoding = Encoding.UTF8,
+            ArgumentList = { "-NoLogo", "-NoProfile", "-NonInteractive", "-EncodedCommand",
+                Convert.ToBase64String(Encoding.Unicode.GetBytes(Script)) }
+        };
+        processInfo.Environment["HOSTDESK_UPDATE_STAGE"] = stage;
+        processInfo.Environment["HOSTDESK_UPDATE_SOURCE"] = source;
+        processInfo.Environment["HOSTDESK_UPDATE_EXE"] = executable;
+        processInfo.Environment["HOSTDESK_UPDATE_VERSION"] = version.ToString(3);
+        processInfo.Environment["HOSTDESK_UPDATE_PID"] = Environment.ProcessId.ToString();
+        processInfo.Environment["HOSTDESK_UPDATE_LOG"] = Path.Combine(local,"events.jsonl");
+        using var process = Process.Start(processInfo) ?? throw new IOException("updateFailed");
+        bool committed = false;
+        try
+        {
+            string? answer;
+            using (var timeout = CancellationTokenSource.CreateLinkedTokenSource(token))
+            {
+                timeout.CancelAfter(TimeSpan.FromSeconds(90));
+                answer = await process.StandardOutput.ReadLineAsync(timeout.Token);
+            }
+            using var report = JsonDocument.Parse(answer ?? throw new IOException("updateFailed"));
+            if (report.RootElement.TryGetProperty("error",out var error))
+                throw new IOException(error.GetString());
+            var packageVersion = report.RootElement.GetProperty("version").GetString()!;
+            var publisher = report.RootElement.GetProperty("publisher").GetString()!;
+            if (!await confirm(packageVersion,publisher)) return false;
+            token.ThrowIfCancellationRequested();
+            await process.StandardInput.WriteLineAsync("install");
+            committed = true;
+            return true;
+        }
+        finally
+        {
+            process.StandardInput.Close();
+            if (!committed)
+            {
+                process.WaitForExit(2000);
+                if (!process.HasExited)
+                {
+                    process.Kill(entireProcessTree:true);
+                    process.WaitForExit(2000);
+                }
+                File.Delete(stage);
+            }
+        }
+    }
+}

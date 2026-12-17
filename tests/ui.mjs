@@ -42,7 +42,7 @@ async function launch() {
     return route.fulfill({ path:resolve('src/HostDesk.App/web',url.pathname.includes('/vendor/') ? 'vendor' : '', file) });
   });
   await page.goto('https://hostdesk.invalid/index.html');
-  await page.locator('#empty h1').waitFor();
+  await page.locator('body:not([hidden])').waitFor();
   return page;
 }
 try {
@@ -116,7 +116,10 @@ try {
   await page.waitForSelector('body.light');
   await page.keyboard.press('Control+Shift+Y');
   await page.waitForSelector('body.dark');
-  assert.equal(await page.locator('.tab').count(),0);
+  await page.locator('.tab').nth(1).waitFor();
+  assert.equal(await page.locator('.tab').getByText('Готова до підключення',{ exact:true }).count(),2);
+  assert.equal(await page.locator('input[type=password]').count(),0);
+  assert.equal(await page.locator('#panes.horizontal .pane:visible').count(),2);
   assert.ok(!readFileSync(join(work,'workspace.json'),'utf8').includes(password));
   await click('Утиліти');
   await page.locator('dialog select').selectOption('shaText');
@@ -145,7 +148,7 @@ try {
   await page.getByRole('combobox',{ name:'Мова' }).selectOption('en');
   await page.locator('dialog[open]').getByText('Settings',{ exact:true }).waitFor();
   await page.keyboard.press('Escape');
-  await wait('Quick connect');
+  await page.getByRole('textbox',{name:'Quick connect',exact:true}).waitFor();
   assert.deepEqual(errors,[]);
   console.log('PASS · profile → SSH → trust → terminal → SFTP → restart, 3 widths × 2 themes, split sessions, bindings, diagnostics, exchange and languages');
 } catch (error) {

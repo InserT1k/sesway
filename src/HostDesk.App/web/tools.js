@@ -21,29 +21,63 @@ function outputActions(text) {
 export async function logViewer() {
   const filter = input('logFilter');
   const list = el('pre');
-  const events = await call('events');
+  const parse = line => { try { return JSON.parse(line); } catch { return null; } };
+  const events = (await call('events')).map(parse).filter(e => e?.operation && e?.utc);
+  const kind = el('select');
+  kind.setAttribute('aria-label',t('logType'));
+  kind.add(new Option(t('logType'),''));
+  for (const operation of [...new Set(events.map(e => e.operation))].sort())
+    kind.add(new Option(t(operation),operation));
+  const profile = input('logProfile');
+  const from = input('logFrom','','date');
+  const until = input('logUntil','','date');
+  let visible = [];
+  const json = button('logJson',() => call('saveText',{ format:'json',text:JSON.stringify(visible,null,2) }),'Save');
+  const csv = button('logCsv',() => {
+    const fields = ['utc','operation','status','profile'];
+    const quote = value => '"' + String(value ?? '').replaceAll('"','""') + '"';
+    const text = [fields.join(','),...visible.map(event => fields.map(field => quote(event[field])).join(','))].join('\r\n');
+    return call('saveText',{ format:'csv',text });
+  },'Save');
   function draw() {
-    list.textContent = events.filter(line => line.toLowerCase().includes(filter.value.toLowerCase())).join('\n') || t('emptyLog');
+    const query = filter.value.toLowerCase();
+    const id = profile.value.toLowerCase().trim();
+    visible = events.filter(event => {
+      const day = event.utc.slice(0,10);
+      return (!kind.value || event.operation === kind.value) && (!id || event.profile?.toLowerCase().startsWith(id))
+        && (!from.value || day >= from.value) && (!until.value || day <= until.value)
+        && (JSON.stringify(event).toLowerCase().includes(query) || t(event.operation).toLowerCase().includes(query));
+    });
+    json.disabled = csv.disabled = !visible.length;
+    list.textContent = visible.map(event => [date(event.utc),t(event.operation),t(event.status),event.profile]
+      .filter(Boolean).join(' · ')).join('\n') || t('emptyLog');
   }
-  filter.oninput = draw;
+  for (const field of [kind,profile,filter,from,until]) field.oninput = draw;
   draw();
-  await modal('log',[filter,list,outputActions(() => list.textContent)],[['close','']],filter);
+  await modal('log',[el('div','fields',filter,kind,profile,el('label','',t('logFrom'),from),
+    el('label','',t('logUntil'),until)),list,el('div','row',json,csv)],[['close','']],filter);
 }
 
 export async function tools() {
   const method = el('select');
   method.setAttribute('aria-label',t('tools'));
-  for (const key of ['dns','tcp','tls','ping','shaText','shaFile','compare'])
+  for (const key of ['dns','tcp','tls','ping','trace','shaText','shaFile','compare','compareFiles'])
     method.add(new Option(t(key),key));
   const host = input('host');
   host.className = 'grow';
   const port = input('port',443,'number');
   port.style.width = '92px';
   const target = el('div','row',host,port);
+  const sni = input('sni');
+  const spaces = input('ignoreSpaces','','checkbox');
+  const spacesField = el('label','row',spaces,t('ignoreSpaces'));
   const text = textArea('text');
   const expected = textArea('expected');
   const result = el('pre');
   const actions = outputActions(() => result.textContent);
+  let certificate;
+  const saveCert = button('pem',() => call('saveText',{ format:'pem',text:certificate }),'Save');
+  actions.append(saveCert);
   const run = button('run',execute,'Play','primary');
   const cancel = button('cancel', () => call('stopOperation'),'X');
   result.hidden = actions.hidden = cancel.hidden = true;
@@ -54,6 +88,9 @@ export async function tools() {
     target.hidden = hash || compare;
     port.hidden = !['tcp','tls'].includes(method.value);
     expected.hidden = !hash && !compare;
+    sni.hidden = method.value !== 'tls';
+    spacesField.hidden = !compare && method.value !== 'compareFiles';
+    target.hidden ||= method.value === 'compareFiles';
     expected.value = '';
     expected.placeholder = t(compare ? 'other' : 'expected');
     actions.hidden = result.hidden = true;
@@ -64,22 +101,26 @@ export async function tools() {
     actions.hidden = true;
     result.hidden = cancel.hidden = false;
     result.textContent = t('busy');
+    saveCert.hidden = true;
     try {
       const response = await call('check',{ method:method.value,host:host.value.trim(),port:Number(port.value),
-        text:text.hidden ? '' : text.value,expected:expected.hidden ? '' : expected.value });
+        text:text.hidden ? '' : text.value,expected:expected.hidden ? '' : expected.value,
+        sni:sni.hidden ? '' : sni.value.trim(),ignoreSpaces:!spacesField.hidden && spaces.checked });
       result.className = response.status === 'expires' ? 'warning' :
         ['open','success','equal'].includes(response.status) ? '' : 'error';
       last = [t(response.operation),response.target,date(response.started),
         response.milliseconds+' '+t('ms'),t(response.status)].filter(Boolean).join(' · ') + '\n' + response.text;
       result.textContent = last;
       actions.hidden = false;
+      certificate = response.pem;
+      saveCert.hidden = !certificate;
     } catch (error) { result.textContent = t(error); }
     finally {
       cancel.hidden = true;
       run.disabled = method.disabled = false;
     }
   }
-  await modal('tools',[method,target,text,expected,el('div','row',run,cancel),result,actions,
+  await modal('tools',[method,target,sni,text,expected,spacesField,el('div','row',run,cancel),result,actions,
     button('diagnostics',diagnostics,'Archive')],[['close','']],method);
   if (run.disabled) await call('stopOperation');
 }
@@ -127,6 +168,7 @@ async function diagnostics() {
     [['cancel',''],['saveZip','ok','primary']])) return;
   try {
     await call('bundle',{ files });
-    await modal('diagnostics',[el('p','accent',t('saved'))],[['finish','']]);
+    await modal('diagnostics',[el('p','accent',t('saved')),
+      button('showFolder',() => call('revealBundle'),'FolderOpen')],[['finish','']]);
   } catch (error) { await modal('diagnostics',[el('p','error',t(error))],[['close','']]); }
 }

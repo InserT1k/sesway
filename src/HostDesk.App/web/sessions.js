@@ -3,15 +3,72 @@ import { $, el, t, button, input, icon, call, post, modal, confirmAction, notify
 import { showFiles, hideFiles, toggleFiles, refreshFiles } from './files.js';
 
 const tabs = new Map();
+export let sessionPolicy = {};
+export function setSessionPolicy(policy) { sessionPolicy = policy; }
 export let active;
 let prompts = Promise.resolve();
 let companion;
 let orientation = '';
+let ratio = 50;
+let writing = Promise.resolve();
+let grabbed;
+const separator = el('div','splitter sessionDivider');
+separator.tabIndex = 0;
+separator.setAttribute('role','separator');
+$('#panes').append(separator);
+separator.hidden = true;
+
+function persist() {
+  const stored = [...tabs.values()].filter(tab => tab.profile.id && state.profiles.some(p => p.id === tab.profile.id)).slice(0,20);
+  const layout = {
+    tabs:stored.map(tab => ({ profile:tab.profile.id,label:tab.label ?? '' })),
+    active:stored.indexOf(active), companion:stored.indexOf(companion), direction:orientation,split:ratio
+  };
+  writing = writing.then(() => call('layout',{ layout })).catch(notify);
+}
+
+export function restoreLayout() {
+  const layout = state.layout;
+  if (!layout?.tabs.length) return;
+  const restored = layout.tabs.map(saved => {
+    const profile = state.profiles.find(p => p.id === saved.profile);
+    return profile && !profile.rdp ? openTab(profile,saved.label,false) : null;
+  });
+  orientation = layout.direction;
+  ratio = layout.split;
+  companion = restored[layout.companion];
+  active = restored[layout.active] || restored.find(Boolean);
+  if (active === companion) companion = null;
+  renderTabs();
+}
+
+function resizeSplit(value, save = false) {
+  ratio = Math.min(80,Math.max(20,Math.round(value)));
+  $('#panes').style.setProperty('--pane-ratio',ratio+'%');
+  separator.setAttribute('aria-valuenow',ratio);
+  if (save) persist();
+}
+
+separator.onkeydown = event => {
+  const delta = { ArrowLeft:-5,ArrowUp:-5,ArrowRight:5,ArrowDown:5 }[event.key];
+  if (delta == null) return;
+  event.preventDefault();
+  resizeSplit(ratio+delta,true);
+};
+separator.onpointerdown = event => separator.setPointerCapture(event.pointerId);
+separator.onpointermove = event => {
+  if (!separator.hasPointerCapture(event.pointerId)) return;
+  const rect = $('#panes').getBoundingClientRect();
+  const value = orientation === 'vertical' ? (event.clientX-rect.left)/rect.width : (event.clientY-rect.top)/rect.height;
+  resizeSplit(value*100);
+};
+separator.onlostpointercapture = persist;
 export function split(direction) {
   if (direction && tabs.size < 2) return notify('splitHint');
   orientation = direction;
   companion = direction ? [...tabs.values()].reverse().find(t => t !== active) : null;
   renderTabs();
+  persist();
 }
 
 export function switchPane() {
@@ -22,10 +79,14 @@ export function switchPane() {
 
 export async function rename() {
   if (!active) return;
-  const field = input('name',active.label || active.profile.name);
+  const tab = active;
+  const field = input('name',tab.label || tab.profile.name);
+  field.maxLength = 120;
   if (await modal('rename',[field],[['cancel',''],['save','ok','primary']],field,() => !!field.value.trim())) {
-    active.label = field.value.trim();
+    if (!tabs.has(tab.id)) return;
+    tab.label = field.value.trim();
     renderTabs();
+    persist();
   }
 }
 
@@ -72,6 +133,17 @@ export function renderTabs() {
   $('#tabs').replaceChildren();
   const divided = companion && innerWidth > 768;
   $('#panes').className = divided ? orientation : '';
+  separator.hidden = !divided;
+  separator.setAttribute('aria-label',t('paneSize'));
+  separator.setAttribute('aria-orientation',orientation === 'vertical' ? 'vertical' : 'horizontal');
+  separator.setAttribute('aria-valuemin','20');
+  separator.setAttribute('aria-valuemax','80');
+  resizeSplit(ratio);
+  if (divided && active) {
+    active.pane.style.order = 0;
+    separator.style.order = 1;
+    companion.pane.style.order = 2;
+  }
   $('#tabs').hidden = tabs.size === 0;
   $('#empty').hidden = tabs.size > 0;
   for (const tab of tabs.values()) {
@@ -81,15 +153,27 @@ export function renderTabs() {
       el('small', '', t(tab.status)));
     const group = el('div', current ? 'tab active' : 'tab', select,
       button('close', () => closeTab(tab), 'X', 'icon','Ctrl+W'));
+    group.draggable = true;
+    group.ondragstart = event => {
+      grabbed = tab;
+      event.dataTransfer.setData('text/plain','HostDesk tab');
+      event.dataTransfer.effectAllowed = 'move';
+    };
+    group.ondragend = () => { grabbed = null; };
     $('#tabs').append(group);
     if (current) group.scrollIntoView({ block:'nearest', inline:'nearest' });
     tab.pane.hidden = !current && !(divided && tab === companion);
     tab.pane.classList.toggle('current',current);
     tab.term.options.theme = theme();
     tab.banner.replaceChildren();
-    if (tab.status === 'disconnected') {
-      tab.banner.append(el('span','cut grow', t(tab.error)),
-        button('reconnect', () => connect(tab), 'RotateCw'));
+    if (tab.status === 'disconnected' || tab.status === 'restored') {
+      tab.banner.append(el('span','cut grow',t(tab.retryTimer ? 'autoReconnect' : tab.error ?? 'restored')),
+        button(tab.status === 'restored' ? 'resumeTab' : 'reconnect', () => connect(tab), 'RotateCw'));
+      if (tab.retryTimer) tab.banner.append(button('stopRetry', () => {
+        clearTimeout(tab.retryTimer);
+        tab.retryTimer = null;
+        renderTabs();
+      },'X'));
     } else if (tab.status === 'connecting') {
       tab.banner.append(el('span','grow',t('connecting')),button('cancel', () => closeTab(tab), 'X'));
     }
@@ -98,7 +182,7 @@ export function renderTabs() {
   status();
 }
 
-function activate(tab) {
+function activate(tab, save = true) {
   if (tab === companion) companion = active;
   active = tab;
   hideFiles();
@@ -109,6 +193,7 @@ function activate(tab) {
     if (tab.filesOpen) showFiles(tab);
   }
   window.dispatchEvent(new Event('activeTab'));
+  if (save) persist();
 }
 
 export async function closeTab(tab) {
@@ -116,11 +201,12 @@ export async function closeTab(tab) {
   if (tab.status === 'connected' && !await confirmAction('closeOne', tab.profile.name, 'close')) return;
   if (companion === tab || active === tab) companion = null;
   tabs.delete(tab.id);
+  clearTimeout(tab.retryTimer);
   tab.observer.disconnect();
   tab.term.dispose();
   tab.pane.remove();
   if (active === tab) activate([...tabs.values()].at(-1));
-  else renderTabs();
+  else { renderTabs(); persist(); }
   await call('close', { id:tab.id });
 }
 
@@ -147,6 +233,7 @@ async function trust({ endpoint, presented, old }) {
 
 async function prompt(tab, kind, data) {
   if (kind === 'trust') return trust(data);
+  if (kind === 'startupReview') return await confirmAction(kind,data,'run') ? 'yes' : '';
   const field = input(kind, '', 'password');
   const label = tab.profile.user + '@' + tab.profile.host + ':' + tab.profile.port;
   const body = [el('strong','mono',label)];
@@ -167,6 +254,7 @@ window.addEventListener('session', event => {
     case 'connected':
       tab.algorithms = data.algorithms;
       tab.started = Date.now();
+      tab.everConnected = true;
       tab.status = kind;
       tab.files = data.files;
       renderTabs();
@@ -189,7 +277,21 @@ window.addEventListener('session', event => {
   }
 });
 
-async function connect(tab) {
+async function connect(tab, auto = false) {
+  clearTimeout(tab.retryTimer);
+  tab.retryTimer = null;
+  if (!auto) tab.retries = 0;
+  if (tab.pendingConnect || ['connecting','connected'].includes(tab.status)) return;
+  tab.pendingConnect = true;
+  try {
+    if (tab.profile.legacy && sessionPolicy.disableLegacy) return notify('managedPolicy');
+    if (tab.profile.legacy && !await confirmAction('legacySession',tab.profile.name,'connect')) return;
+    if (!tabs.has(tab.id)) return;
+    await start(tab,auto);
+  } finally { tab.pendingConnect = false; renderTabs(); }
+}
+
+async function start(tab,auto) {
   tab.queue?.panel.remove();
   tab.queue = transfers(tab, () => refreshFiles(tab));
   tab.pane.append(tab.queue.panel);
@@ -201,7 +303,8 @@ async function connect(tab) {
   tab.entries = null;
   if (tab.error) tab.term.writeln('');
   else tab.term.reset();
-  activate(tab);
+  if (auto && active !== tab) renderTabs();
+  else activate(tab);
   const { cols, rows } = tab.term;
   try {
     await call('connect', { id:tab.id, profile:tab.profile, cols, rows });
@@ -212,6 +315,11 @@ async function connect(tab) {
   window.dispatchEvent(new Event('activeTab'));
   tab.filesOpen = false;
   if (active === tab) hideFiles();
+  if (tab.profile.retryAuto && !tab.profile.powerShell && tab.everConnected && tab.retries < 3 &&
+      ['disconnected','connectionError','timeoutError','refused','unreachable'].includes(tab.error)) {
+    tab.retries++;
+    tab.retryTimer = setTimeout(() => connect(tab,true), 2000 * 2 ** (tab.retries-1));
+  }
   renderTabs();
 }
 
@@ -222,7 +330,7 @@ function resize({ id, status, term }) {
 export async function paste(tab, text) {
   if (tab.status !== 'connected' || !text) return;
   if (text.length > 200000) return notify('invalid');
-  if (/[\x00-\x1f\x7f-\x9f]/.test(text)) {
+  if ((state.pasteProtection || sessionPolicy.forcePasteConfirmation) && /[\x00-\x1f\x7f-\x9f]/.test(text)) {
     const preview = text.replace(/[\x00-\x1f\x7f-\x9f]/g, c => '⟨' + c.charCodeAt(0).toString(16) + '⟩' + (c === '\n' ? '\n' : ''));
     if (!await confirmAction('paste',preview,'insert')) return;
   }
@@ -231,18 +339,27 @@ export async function paste(tab, text) {
 
 export async function search(tab) {
   const query = input('search');
+  query.maxLength = 160;
   const match = input('case','','checkbox');
+  const regex = input('regex','','checkbox');
   const result = el('p');
-  await modal('search',[query,el('label','row',match,t('case')),result],
-    [['close',''],['next','next','primary']],query,() => {
-      const found = tab.search.findNext(query.value,{ caseSensitive:match.checked });
+  function find(backward = false) {
+    const options = { caseSensitive:match.checked,regex:regex.checked };
+    try {
+      if (options.regex) new RegExp(query.value);
+      const found = query.value && (backward ? tab.search.findPrevious(query.value,options) :
+        tab.search.findNext(query.value,options));
       result.textContent = found ? '' : t('nothing');
-      return false;
-    });
+    } catch { result.textContent = t('invalid'); }
+    return false;
+  }
+  await modal('search',[query,el('label','row',match,t('case')),el('label','row',regex,t('regex')),result,
+    button('previousMatch',() => find(true),'ArrowLeft')],
+    [['close',''],['next','next','primary']],query,() => find());
   tab.term.focus();
 }
 
-export function openTab(profile) {
+export function openTab(profile, label = "", now = true) {
   const term = new Terminal({
     theme:theme(), fontFamily:'"Cascadia Mono", Consolas, monospace', fontSize:13,
     scrollback:profile.scrollback ?? 10000, allowProposedApi:false,
@@ -259,7 +376,17 @@ export function openTab(profile) {
   $('#empty').hidden = true;
   term.open(screen);
   const id = crypto.randomUUID();
-  const tab = { id, term, fit, search:finder, profile, pane, banner, started:Date.now() };
+  const tab = { id, term, fit, search:finder, profile, pane, banner, label,started:Date.now(),status:'restored' };
+  pane.ondragover = event => { if (grabbed && orientation) event.preventDefault(); };
+  pane.ondrop = event => {
+    event.preventDefault();
+    if (!grabbed || !orientation || grabbed === tab) return;
+    active = tab;
+    companion = grabbed;
+    grabbed = null;
+    renderTabs();
+    persist();
+  };
   tabs.set(id,tab);
   screen.addEventListener('focusin', () => {
     if (active !== tab && companion === tab) activate(tab);
@@ -297,7 +424,11 @@ export function openTab(profile) {
     }
     return !(event.ctrlKey && event.shiftKey);
   });
-  connect(tab);
+  if (now) {
+    activate(tab);
+    connect(tab);
+  }
+  return tab;
 }
 
 export function shortcut(code) {

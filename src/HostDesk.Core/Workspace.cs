@@ -6,7 +6,8 @@ namespace HostDesk.Core;
 public sealed record Profile(string Name, string Host, string User, int Port = 22,
     string Auth = "password", string Group = "", string Tags = "", string Environment = "",
     string Note = "", string Directory = ".", int KeepAlive = 30, int Timeout = 20,
-    int Scrollback = 10000, bool Favorite = false, Guid Id = default, Rdp? Rdp = null, PowerShellOptions? PowerShell = null, Guid? KeyId = null)
+    int Scrollback = 10000, bool Favorite = false, Guid Id = default, Rdp? Rdp = null, PowerShellOptions? PowerShell = null, Guid? KeyId = null, string StartupCommand = "",
+    bool RetryAuto = false, bool Legacy = false, string TerminalType = "xterm-256color")
 {
     [JsonIgnore]
     public string Endpoint => $"{Host.ToLowerInvariant()}:{Port}";
@@ -22,7 +23,8 @@ public sealed record Profile(string Name, string Host, string User, int Port = 2
             || Port is < 1 or > 65535 || Timeout is < 1 or > 300 || KeepAlive is < 0 or > 3600
             || Scrollback is < 100 or > 100000 || Auth is not ("password" or "key" or "interactive" or "managed" or "agent")
             || Auth == "managed" && (KeyId == null || KeyId == Guid.Empty)
-            || new[] { Name, Host, User, Group, Tags, Environment, Directory, Note }
+            || TerminalType is not ("xterm-256color" or "xterm" or "vt100")
+            || new[] { Name, Host, User, Group, Tags, Environment, Directory, Note, StartupCommand }
                 .Any(s => s is null || s.Length > 1024 || s.Any(char.IsControl)))
             throw new InvalidDataException();
     }
@@ -30,6 +32,20 @@ public sealed record Profile(string Name, string Host, string User, int Port = 2
 
 public sealed record HostKey(string Algorithm, string Sha256, string Md5, DateTimeOffset Saved);
 public enum Trust { Cancel, Once, Save, Replace }
+public sealed record SavedTab(Guid Profile, string Label);
+public sealed record Layout(SavedTab[] Tabs, int Active, int Companion, string Direction, int Split)
+{
+    public void Validate()
+    {
+        if (Tabs == null || Tabs.Length > 20 || Direction is not ("" or "horizontal" or "vertical") ||
+            Split is < 20 or > 80 || Active < -1 || Companion < -1 ||
+            Active >= Tabs.Length || Companion >= Tabs.Length ||
+            Companion >= 0 && Companion == Active ||
+            Tabs.Any(tab => tab == null || tab.Profile == Guid.Empty || tab.Label == null ||
+                tab.Label.Length > 120 || tab.Label.Any(char.IsControl)))
+            throw new InvalidDataException();
+    }
+}
 public sealed record Workspace
 {
     public int Version { get; init; } = 1;
@@ -40,8 +56,10 @@ public sealed record Workspace
     public string Language { get; init; } = "uk";
     public Dictionary<string,string> Bindings { get; init; } = [];
     public bool DarkTerminal { get; init; }
+    public bool PasteProtection { get; init; } = true;
     public int Sidebar { get; init; } = 264;
     public int Files { get; init; } = 344;
+    public Layout? Layout { get; init; }
 
     public Workspace Upsert(Profile profile)
     {
@@ -64,6 +82,7 @@ public sealed record Workspace
 
     public void Validate()
     {
+        Layout?.Validate();
         if (Version != 1) throw new NotSupportedException();
         if (Bindings == null || Bindings.Count > 64 || Bindings.Any(pair => pair.Key.Length > 50 || pair.Value == null ||
             !System.Text.RegularExpressions.Regex.IsMatch(pair.Value, @"^Ctrl\+(Shift\+)?([A-Z]|Tab|,)$")))

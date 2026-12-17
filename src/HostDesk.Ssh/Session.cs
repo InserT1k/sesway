@@ -22,6 +22,7 @@ public sealed class Session : ITerminal
         {
             Timeout = TimeSpan.FromSeconds(profile.Timeout)
         };
+        if (profile.Legacy) return info;
         static void Filter<T>(IDictionary<string, T> items)
         {
             foreach (var name in items.Keys.ToArray())
@@ -73,7 +74,7 @@ public sealed class Session : ITerminal
         {
             await session.ssh.ConnectAsync(token);
             token.ThrowIfCancellationRequested();
-            session.shell = session.ssh.CreateShellStream("xterm-256color", columns, rows, 0, 0, 32768);
+            session.shell = session.ssh.CreateShellStream(profile.TerminalType, columns, rows, 0, 0, 32768);
             try
             {
                 await session.sftp.ConnectAsync(token);

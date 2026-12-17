@@ -26,7 +26,11 @@ public sealed class Journal(string directory)
         {
             if (!File.Exists(path)) return [];
             if (new FileInfo(path).Length > 3_000_000) throw new InvalidDataException();
-            return File.ReadLines(path).TakeLast(1000).Reverse().ToArray();
+            var previous = path + ".1";
+            var archive = File.Exists(previous) && new FileInfo(previous).Length <= 3_000_000
+                ? File.ReadLines(previous) : [];
+            return archive.Concat(File.ReadLines(path)).Where(line => line.Length <= 4096)
+                .TakeLast(1000).Reverse().ToArray();
         }
     }
 }

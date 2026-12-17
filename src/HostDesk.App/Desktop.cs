@@ -106,5 +106,18 @@ internal sealed class Desktop(Window window) : IDesktop
         }
     }
 
+    public Task<bool> PrepareUpdate(string file, string local, Func<string,string,Task<bool>> confirm, CancellationToken token)
+        => OfflineInstaller.Prepare(file,local,confirm,token);
+
+    public void Reveal(string path)
+    {
+        if (!File.Exists(path)) throw new FileNotFoundException();
+        var explorer = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows),"explorer.exe");
+        using var process = Process.Start(new ProcessStartInfo(explorer)
+        {
+            UseShellExecute = false, Arguments = $"/select,\"{path}\""
+        });
+    }
+
     public void Copy(string text) => Clipboard.SetText(text);
 }

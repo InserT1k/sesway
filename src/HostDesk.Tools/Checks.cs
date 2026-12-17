@@ -10,12 +10,14 @@ using System.Text;
 namespace HostDesk.Tools;
 
 public sealed record Result(string Operation, string Target, DateTimeOffset Started, long Milliseconds,
-    string Status, string Text);
+    string Status, string Text, string? Pem = null);
+
+public sealed record CheckOptions(string? ServerName = null, bool IgnoreSpaces = false, string? OtherFile = null);
 
 public static class Checks
 {
     public static async Task<Result> Run(string operation, string host, int port, string text,
-        string expected, string? path, CancellationToken token)
+        string expected, string? path, CancellationToken token, CheckOptions? options = null)
     {
         var started = DateTimeOffset.UtcNow;
         var timer = Stopwatch.StartNew();
@@ -25,7 +27,11 @@ public static class Checks
         string target = host;
         string status = "success";
         string output = "";
-        if (operation is "dns" or "tcp" or "tls" or "ping")
+        string? pem = null;
+        var serverName = string.IsNullOrWhiteSpace(options?.ServerName) ? host : options.ServerName;
+        if (operation == "tls" && (Uri.CheckHostName(serverName) == UriHostNameType.Unknown || serverName.Length > 255))
+            throw new InvalidDataException();
+        if (operation is "dns" or "tcp" or "tls" or "ping" or "trace")
         {
             if (Uri.CheckHostName(host) == UriHostNameType.Unknown || host.Length > 255 || port is < 1 or > 65535)
                 throw new InvalidDataException();
@@ -46,6 +52,27 @@ public static class Checks
                         output = $"{reply.Status} · {reply.RoundtripTime} ms";
                     }
                     break;
+                case "trace":
+                    var address = (await Dns.GetHostAddressesAsync(host,ct)).FirstOrDefault()
+                        ?? throw new SocketException((int)SocketError.HostNotFound);
+                    var hops = new StringBuilder();
+                    status = "unreachable";
+                    using (var probe = new Ping())
+                    {
+                        for (var ttl = 1; ttl <= 20; ttl++)
+                        {
+                            var reply = await probe.SendPingAsync(address,TimeSpan.FromMilliseconds(600),new byte[32],
+                                new PingOptions(ttl,false),ct);
+                            var location = reply.Address is { } router && !router.Equals(IPAddress.Any) &&
+                                !router.Equals(IPAddress.IPv6Any) ? router.ToString() : "*";
+                            hops.AppendLine($"{ttl,2}  {location}  {reply.Status}  {reply.RoundtripTime} ms");
+                            output = hops.ToString();
+                            if (reply.Status != IPStatus.Success) continue;
+                            status = "success";
+                            break;
+                        }
+                    }
+                    break;
                 case "tcp":
                 case "tls":
                     using (var socket = new TcpClient())
@@ -58,17 +85,20 @@ public static class Checks
                             var days = (int)Math.Floor((cert.NotAfter.ToUniversalTime() - DateTime.UtcNow).TotalDays);
                             if (errors != SslPolicyErrors.None) status = "notTrusted";
                             else if (days < 30) status = "expires";
+                            pem = cert.ExportCertificatePem();
+                            using var publicKey = cert.GetRSAPublicKey() as AsymmetricAlgorithm ?? cert.GetECDsaPublicKey();
+                            var bits = publicKey == null ? "" : $" · {publicKey.KeySize} bit";
                             var san = cert.Extensions["2.5.29.17"]?.Format(false);
                             var issuers = chain?.ChainElements.Select(e => e.Certificate.Subject) ?? [];
                             output = $"{errors}\n{cert.Subject}\n{cert.Issuer}\n{san}\n{cert.NotBefore:u} – {cert.NotAfter:u} ({days} d)\n" +
-                                $"{cert.SignatureAlgorithm.FriendlyName}\n{string.Join("\n",issuers)}\n{cert.ExportCertificatePem()}";
+                                $"{cert.SignatureAlgorithm.FriendlyName}{bits}\n{string.Join("\n",issuers)}\n{pem}";
                             return errors == SslPolicyErrors.None;
                         });
                         try
                         {
                             await ssl.AuthenticateAsClientAsync(new SslClientAuthenticationOptions
                                 {
-                                TargetHost = host,
+                                TargetHost = serverName,
                                 AllowTlsResume = false,
                                 CertificateChainPolicy = new X509ChainPolicy
                                 {
@@ -92,19 +122,36 @@ public static class Checks
                         output = Convert.ToHexString(await SHA256.HashDataAsync(stream,ct));
                     }
                     if (!string.IsNullOrWhiteSpace(expected))
-                        status = output.Equals(expected.Trim(),StringComparison.OrdinalIgnoreCase) ? "equal" : "different";
+                    {
+                        var digest = expected.Trim();
+                        if (digest.Length != 64 || digest.Any(c => !Uri.IsHexDigit(c))) throw new InvalidDataException();
+                        status = output.Equals(digest,StringComparison.OrdinalIgnoreCase) ? "equal" : "different";
+                    }
                     break;
+                case "compareFiles":
                 case "compare":
                     target = "";
+                    if (operation == "compareFiles")
+                    {
+                        var first = path ?? throw new InvalidDataException();
+                        var second = options?.OtherFile ?? throw new InvalidDataException();
+                        text = await ReadText(first,ct);
+                        expected = await ReadText(second,ct);
+                        target = $"{Path.GetFileName(first)} ↔ {Path.GetFileName(second)}";
+                    }
                     var left = text.ReplaceLineEndings("\n").Split('\n');
                     var right = expected.ReplaceLineEndings("\n").Split('\n');
                     var diff = new StringBuilder();
                     for (var i = 0; i < Math.Max(left.Length,right.Length); i++)
                     {
                         ct.ThrowIfCancellationRequested();
-                        if (left.ElementAtOrDefault(i) == right.ElementAtOrDefault(i)) continue;
-                        diff.AppendLine($"{i+1} − {left.ElementAtOrDefault(i)}");
-                        diff.AppendLine($"{i+1} + {right.ElementAtOrDefault(i)}");
+                        var a = left.ElementAtOrDefault(i);
+                        var b = right.ElementAtOrDefault(i);
+                        string? Normalize(string? line) => options?.IgnoreSpaces == true && line != null
+                            ? string.Concat(line.Where(c => !char.IsWhiteSpace(c))) : line;
+                        if (Normalize(a) == Normalize(b)) continue;
+                        if (a != null) diff.AppendLine($"{i+1} − {a}");
+                        if (b != null) diff.AppendLine($"{i+1} + {b}");
                         if (diff.Length > 200000) throw new InvalidDataException();
                     }
                     output = diff.ToString();
@@ -117,6 +164,17 @@ public static class Checks
         catch (SocketException e) { status = e.SocketErrorCode == SocketError.ConnectionRefused ? "refused" : "unreachable"; }
         catch (PingException) { status = "unreachable"; }
         if (output.Length > 256000) throw new InvalidDataException();
-        return new(operation,target,started,timer.ElapsedMilliseconds,status,output);
+        return new(operation,target,started,timer.ElapsedMilliseconds,status,output,pem);
+    }
+
+    private static async Task<string> ReadText(string path, CancellationToken token)
+    {
+        await using var stream = File.OpenRead(path);
+        if (stream.Length > 256000) throw new IOException("tooLarge");
+        var bytes = new byte[stream.Length];
+        await stream.ReadExactlyAsync(bytes,token);
+        var content = new UTF8Encoding(false,true).GetString(bytes).TrimStart('\uFEFF');
+        if (content.Contains('\0')) throw new InvalidDataException();
+        return content;
     }
 }

@@ -2,10 +2,11 @@ import { tools, logViewer } from './tools.js';
 import { keyManager } from './keys.js';
 import { exchange } from './exchange.js';
 import { $, el, t, call, icon, button, input, modal, confirmAction, notify, state, settings, update, post, init, date } from './ui.js';
-import { active, openTab, renderTabs, split, switchPane, rename, saveBuffer, closeTab, cycle, shortcut } from './sessions.js';
+import { active, openTab, restoreLayout, setSessionPolicy, renderTabs, split, switchPane, rename, saveBuffer, closeTab, cycle, shortcut } from './sessions.js';
 import { toggleFiles, hideFiles, showFiles } from './files.js';
 
 const policy = await call('policy');
+setSessionPolicy(policy);
 const build = await fetch('build.json').then(response => response.json());
 const side = $('#side');
 const filter = $('#filter');
@@ -51,7 +52,7 @@ function select(options, value) {
 }
 
 async function edit(profile = {}) {
-  if (policy.disableProfiles) return notify('managedPolicy');
+  if (policy.disableProfiles || profile.shared) return notify('managedPolicy');
   const fields = el('div','fields');
   const advanced = el('div','fields');
   const details = el('details','',el('summary','',t('advanced')),advanced);
@@ -85,6 +86,19 @@ async function edit(profile = {}) {
   add(advanced,'keepAlive',30,[0,3600]);
   add(advanced,'timeout',20,[1,300]);
   add(advanced,'scrollback',10000,[100,100000],true);
+  add(advanced,'startupCommand','',null,true);
+  const terminal = select({ 'xterm-256color':'xterm-256color',xterm:'xterm',vt100:'vt100' },
+    profile.terminalType || 'xterm-256color');
+  const terminalField = el('label','wide',t('terminalType'),terminal);
+  const retry = input('retryAuto','','checkbox');
+  retry.checked = !!profile.retryAuto;
+  const legacy = input('legacy','','checkbox');
+  legacy.checked = !!profile.legacy && !policy.disableLegacy;
+  legacy.disabled = policy.disableLegacy;
+  const sshOptions = el('div','fields wide',terminalField,
+    el('label','row wide',retry,t('retryAuto')),el('label','row wide',legacy,t('legacy') + (legacy.disabled ? ' · ' + t('managedPolicy') : '')),
+    el('p','hint wide',t('legacyWarning')));
+  advanced.append(sshOptions);
   const ps = profile.powerShell;
   const protocol = profile.rdp ? 'rdp' : ps ? (ps.remote ? 'remotePS' : 'localPS') : 'ssh';
   const kind = select({ ssh:'SSH', rdp:'RDP', localPS:t('localPS'), remotePS:t('remotePS') },protocol);
@@ -122,7 +136,8 @@ async function edit(profile = {}) {
     controls.user.parentElement.hidden = !shellForm.hidden;
     controls.host.parentElement.hidden = controls.port.parentElement.hidden = kind.value === 'localPS';
     controls.scrollback.parentElement.hidden = !remote.hidden;
-    for (const key of ['auth','directory','keepAlive','timeout'])
+    sshOptions.hidden = kind.value !== 'ssh';
+    for (const key of ['auth','directory','keepAlive','timeout','startupCommand'])
       controls[key].parentElement.hidden = kind.value !== 'ssh';
   }
   kind.onchange = () => { toggleProtocol(); controls.port.value = kind.value === 'remotePS' ? (ssl.checked ? 5986 : 5985) : remote.hidden ? 22 : 3389; };
@@ -131,6 +146,9 @@ async function edit(profile = {}) {
   const result = await modal(profile.id ? 'edit' : 'new',[el('label','',t('type'),kind),fields,remote,shellForm,details,generalError],
     [['cancel',''],['save','save','primary']],controls.name,async () => {
       const next = { ...profile,rdp:null,powerShell:null,keyId:null };
+      next.retryAuto = !sshOptions.hidden && retry.checked;
+      next.legacy = !sshOptions.hidden && legacy.checked;
+      next.terminalType = terminal.value;
       if (!keyField.hidden) {
         if (!managed.value) { errors.auth.textContent = t('keyAbsent'); return false; }
         next.keyId = managed.value;
@@ -204,9 +222,9 @@ function renderTree() {
       const start = profile.name.toLowerCase().indexOf(query);
       if (query && start >= 0) label.replaceChildren(profile.name.slice(0,start),
         el('mark','',profile.name.slice(start,start+query.length)),profile.name.slice(start+query.length));
-      const row = el('button','item',icon(profile.favorite ? 'Star' : profile.rdp ? 'Monitor' : profile.powerShell ? 'Terminal' : 'Server'),label,
+      const row = el('button','item',icon(profile.shared ? 'LockKeyhole' : profile.favorite ? 'Star' : profile.rdp ? 'Monitor' : profile.powerShell ? 'Terminal' : 'Server'),label,
         el('small','',profile.environment));
-      row.title = profile.user + '@' + profile.host + ':' + profile.port;
+      row.title = profile.user + '@' + profile.host + ':' + profile.port + (profile.shared ? ' · '+t('managedPolicy') : '');
       row.classList.toggle('active', (selected?.id ?? active?.profile.id) === profile.id);
       row.onclick = () => {
         selected = profile;
@@ -238,13 +256,34 @@ function actions() {
     button('remove',async () => {
       if (await confirmAction('remove',profile.name,'remove')) await update('remove',{ profileId:profile.id });
     },'Trash2','icon'));
-  if (policy.disableProfiles) bar.replaceChildren(bar.firstChild);
+  if (profile.shared || policy.disableProfiles) bar.replaceChildren(bar.firstChild);
+  if (profile.shared) bar.append(el('small','hint',t('managedPolicy')));
+}
+
+window.addEventListener('session',async ({ detail }) => {
+  if (detail.kind !== 'updateReview') return;
+  const { version,publisher } = detail.data;
+  const ok = await confirmAction('updateReview',version + '\n' + publisher,'continue');
+  post({ op:'reply',key:detail.key,value:ok ? 'yes' : '' });
+});
+
+async function offlineUpdate() {
+  if (build.signature !== 'signed') return notify('updateSigned');
+  if (await call('offlineUpdate')) post({ op:'quit' });
 }
 
 async function preferences() {
   const language = select({ uk:'Українська',en:'English' },state.language);
   const dark = input('darkTerminal','','checkbox');
   dark.checked = state.darkTerminal;
+  const pasteGuard = input('pasteProtection','','checkbox');
+  pasteGuard.checked = policy.forcePasteConfirmation || state.pasteProtection;
+  pasteGuard.disabled = policy.forcePasteConfirmation;
+  pasteGuard.onchange = () => settings({ pasteProtection:pasteGuard.checked });
+  const updateButton = button('offlineUpdate',offlineUpdate,'Package');
+  updateButton.disabled = policy.disableUpdates;
+  const updateActions = el('div','row',updateButton);
+  if (updateButton.disabled) updateActions.append(el('small','hint',t('managedPolicy')));
   const hosts = el('div');
   function known() {
     hosts.replaceChildren();
@@ -267,13 +306,14 @@ async function preferences() {
   dark.onchange = () => settings({ darkTerminal:dark.checked });
   await modal('settings',[el('label','',t('language'),language),
     button('theme',toggleTheme,'SunMoon'),button('bindings',editBindings,'Keyboard'),el('label','row',dark,t('darkTerminal')),
+    el('label','row',pasteGuard,t('pasteProtection') + (pasteGuard.disabled ? ' · ' + t('managedPolicy') : '')),
     el('h3','',t('known')),button('knownImport',async () => {
       if (!await confirmAction('knownImport',t('importWarning'),'import')) return;
       const before = Object.keys(state.hosts).length;
       await update('knownImport');
       known();
       hosts.prepend(el('p','accent',t('imported')+' · '+(Object.keys(state.hosts).length-before)));
-    },'Import'),hosts,el('h3','',t('about')),el('p','','HostDesk ' + build.version + ' · ' + t(build.signature))],[['close','']],language);
+    },'Import'),hosts,el('h3','',t('about')),el('p','','HostDesk ' + build.version + ' · ' + t(build.signature)),updateActions],[['close','']],language);
 
 }
 
@@ -370,7 +410,7 @@ function commands() {
     saveBuffer,rename,copy:() => launch(active.profile)
   });
   if (active?.files && active.status === 'connected') actions.files = () => toggleFiles(active);
-  if (selected && !policy.disableProfiles) actions.edit = () => edit(selected);
+  if (selected && !selected.shared && !policy.disableProfiles) actions.edit = () => edit(selected);
   return actions;
 }
 
@@ -463,4 +503,5 @@ window.addEventListener('activeTab',() => {
   render();
 });
 await init();
+restoreLayout();
 document.body.hidden = false;

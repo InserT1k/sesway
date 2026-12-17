@@ -27,23 +27,68 @@ internal static class MachinePolicy
         return true;
     }
 
-    public static Policy Load(string local)
+    public static (Policy Policy, Profile[] Shared) Load(string local)
     {
         var folder = Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData);
         var path = new FileInfo(Path.Combine(folder,"HostDesk","policy.json"));
         Dictionary<string,bool> file = [];
         Dictionary<string,bool> registry = [];
+        string? shared = null;
         if (path.Exists)
         {
-            if (Protected(path.Directory!) && Protected(path))
-                file = JsonSerializer.Deserialize<Dictionary<string,bool>>(ProfileExchange.Read(path.FullName),Store.Json)
-                    ?? throw new InvalidDataException();
-            else new Journal(local).Write("policy","unsafeAcl");
+            try
+            {
+                if (Protected(path.Directory!) && Protected(path))
+                {
+                    using var doc = JsonDocument.Parse(ProfileExchange.Read(path.FullName));
+                    foreach (var entry in doc.RootElement.EnumerateObject())
+                    {
+                        if (entry.Value.ValueKind is JsonValueKind.True or JsonValueKind.False)
+                            file[entry.Name] = entry.Value.GetBoolean();
+                        else if (entry.Name == "SharedProfiles" && entry.Value.ValueKind == JsonValueKind.String)
+                            shared = entry.Value.GetString();
+                    }
+                }
+                else new Journal(local).Write("policy","unsafeAcl");
+            }
+            catch (Exception error) when (error is IOException or JsonException or UnauthorizedAccessException or InvalidOperationException)
+            {
+                new Journal(local).Write("policy","invalid");
+            }
         }
         using var key = Registry.LocalMachine.OpenSubKey(@"Software\Policies\HostDesk");
         if (key != null)
             foreach (var name in key.GetValueNames())
                 if (key.GetValue(name) is int flag) registry[name] = flag != 0;
-        return Policy.Resolve(file,registry);
+        if (key?.GetValue("SharedProfiles") is string overridePath) shared = overridePath;
+        var policy = Policy.Resolve(file,registry);
+        if (string.IsNullOrWhiteSpace(shared)) return (policy,[]);
+        try
+        {
+            if (!Path.IsPathFullyQualified(shared) || shared.StartsWith(@"\\?\") || shared.StartsWith(@"\\.\"))
+                throw new InvalidDataException();
+            var sharedFile = Directory.Exists(shared) ? Path.Combine(shared,"profiles.json") : shared;
+            var profileFile = new FileInfo(sharedFile);
+            if (!Protected(profileFile) || !Protected(profileFile.Directory!))
+            {
+                new Journal(local).Write("sharedProfiles","unsafeAcl");
+                return (policy,[]);
+            }
+            var profiles = ProfileExchange.Parse(ProfileExchange.Read(sharedFile)).Profiles;
+            var byName = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var sharedProfiles = profiles.Where(p => byName.Add(p.Name)).Select(p =>
+            {
+                var identity = "HostDesk shared profile:" + p.Name.ToUpperInvariant();
+                var digest = System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(identity));
+                return p with { Id = new Guid(digest.AsSpan(0,16)) };
+            }).ToArray();
+            new Journal(local).Write("sharedProfiles","success");
+            return (policy,sharedProfiles);
+        }
+        catch (Exception error) when (error is IOException or JsonException or UnauthorizedAccessException or ArgumentException)
+        {
+            new Journal(local).Write("sharedProfiles","invalid");
+            return (policy,[]);
+        }
     }
 }
