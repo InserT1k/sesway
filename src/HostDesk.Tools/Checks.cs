@@ -12,7 +12,8 @@ namespace HostDesk.Tools;
 public sealed record Result(string Operation, string Target, DateTimeOffset Started, long Milliseconds,
     string Status, string Text, string? Pem = null);
 
-public sealed record CheckOptions(string? ServerName = null, bool IgnoreSpaces = false, string? OtherFile = null);
+public sealed record CheckOptions(string? ServerName = null, bool IgnoreSpaces = false, string? OtherFile = null,
+    string? DnsType = null, string? Resolver = null);
 
 public static class Checks
 {
@@ -42,7 +43,7 @@ public static class Checks
             switch (operation)
             {
                 case "dns":
-                    output = string.Join("\n", (await Dns.GetHostAddressesAsync(host,ct)).Select(ip => ip.ToString()));
+                    (status,output) = await DnsChecks.Query(host,options,ct);
                     break;
                 case "ping":
                     using (var ping = new Ping())
@@ -162,6 +163,8 @@ public static class Checks
         }
         catch (OperationCanceledException) { status = token.IsCancellationRequested ? "cancelled" : "timeoutError"; }
         catch (SocketException e) { status = e.SocketErrorCode == SocketError.ConnectionRefused ? "refused" : "unreachable"; }
+        catch (TimeoutException) { status = "timeoutError"; }
+        catch (DnsClient.DnsResponseException) { status = "dnsError"; }
         catch (PingException) { status = "unreachable"; }
         if (output.Length > 256000) throw new InvalidDataException();
         return new(operation,target,started,timer.ElapsedMilliseconds,status,output,pem);

@@ -29,6 +29,31 @@ public sealed class NetworkTests
     }
 
     [Fact]
+    public async Task DnsRecordIncludesTtlAndExplicitResolver()
+    {
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(12));
+        using var resolver = new UdpClient(new IPEndPoint(IPAddress.Loopback,0));
+        var address = resolver.Client.LocalEndPoint!.ToString();
+        var check = Checks.Run("dns","fixture.example.test",53,"","",null,limit.Token,
+            new CheckOptions(DnsType:"A",Resolver:address));
+        var request = await resolver.ReceiveAsync(limit.Token);
+        var query = request.Buffer;
+        int end = 12;
+        while (query[end] != 0) end += query[end] + 1;
+        end += 5;
+        // Echo the question and return one compressed A answer with a 120-second TTL.
+        byte[] header = [query[0],query[1],0x81,0x80,0,1,0,1,0,0,0,0];
+        byte[] answer = [0xc0,0x0c,0,1,0,1,0,0,0,120,0,4,192,0,2,11];
+        byte[] response = [.. header, .. query[12..end], .. answer];
+        await resolver.SendAsync(response,request.RemoteEndPoint,limit.Token);
+        var result = await check;
+        Assert.Equal("success",result.Status);
+        Assert.Contains("127.0.0.1",result.Text);
+        Assert.Contains("192.0.2.11",result.Text);
+        Assert.Contains("120",result.Text);
+    }
+
+    [Fact]
     public async Task ReportsUntrustedLocalCertificateWithoutAcceptingIt()
     {
         using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(60));

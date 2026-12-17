@@ -134,7 +134,7 @@ try {
   assert.equal(await page.locator('#panes.horizontal .pane:visible').count(),2);
   assert.ok(!readFileSync(join(work,'workspace.json'),'utf8').includes(password));
   await click('Утиліти');
-  await page.locator('dialog select').selectOption('shaText');
+  await page.getByRole('combobox',{ name:'Утиліти',exact:true }).selectOption('shaText');
   await page.getByPlaceholder('Текст',{ exact:true }).fill('abc');
   await click('Перевірити');
   await page.getByText(/BA7816BF8F01CFEA/).waitFor();

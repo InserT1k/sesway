@@ -68,6 +68,14 @@ export async function tools() {
   const port = input('port',443,'number');
   port.style.width = '92px';
   const target = el('div','row',host,port);
+  const dnsType = el('select');
+  dnsType.setAttribute('aria-label',t('dnsType'));
+  dnsType.add(new Option(t('systemLookup'),''));
+  for (const type of ['A','AAAA','CNAME','MX','TXT','NS','SRV','PTR']) dnsType.add(new Option(type,type));
+  const resolver = input('resolver');
+  resolver.hidden = true;
+  dnsType.onchange = () => { resolver.hidden = !dnsType.value; };
+  const dnsFields = el('div','row',dnsType,resolver);
   const sni = input('sni');
   const spaces = input('ignoreSpaces','','checkbox');
   const spacesField = el('label','row',spaces,t('ignoreSpaces'));
@@ -89,6 +97,7 @@ export async function tools() {
     port.hidden = !['tcp','tls'].includes(method.value);
     expected.hidden = !hash && !compare;
     sni.hidden = method.value !== 'tls';
+    dnsFields.hidden = method.value !== 'dns';
     spacesField.hidden = !compare && method.value !== 'compareFiles';
     target.hidden ||= method.value === 'compareFiles';
     expected.value = '';
@@ -105,7 +114,8 @@ export async function tools() {
     try {
       const response = await call('check',{ method:method.value,host:host.value.trim(),port:Number(port.value),
         text:text.hidden ? '' : text.value,expected:expected.hidden ? '' : expected.value,
-        sni:sni.hidden ? '' : sni.value.trim(),ignoreSpaces:!spacesField.hidden && spaces.checked });
+        sni:sni.hidden ? '' : sni.value.trim(),ignoreSpaces:!spacesField.hidden && spaces.checked,
+        dnsType:dnsFields.hidden ? '' : dnsType.value,resolver:dnsFields.hidden || resolver.hidden ? '' : resolver.value.trim() });
       result.className = response.status === 'expires' ? 'warning' :
         ['open','success','equal'].includes(response.status) ? '' : 'error';
       last = [t(response.operation),response.target,date(response.started),
@@ -120,7 +130,7 @@ export async function tools() {
       run.disabled = method.disabled = false;
     }
   }
-  await modal('tools',[method,target,sni,text,expected,spacesField,el('div','row',run,cancel),result,actions,
+  await modal('tools',[method,target,dnsFields,sni,text,expected,spacesField,el('div','row',run,cancel),result,actions,
     button('diagnostics',diagnostics,'Archive')],[['close','']],method);
   if (run.disabled) await call('stopOperation');
 }

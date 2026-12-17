@@ -99,11 +99,12 @@ internal static class OfflineInstaller
         var processInfo = new ProcessStartInfo(powershell)
         {
             UseShellExecute = false, CreateNoWindow = true,
-            RedirectStandardOutput = true, RedirectStandardInput = true,
+            RedirectStandardOutput = true, RedirectStandardInput = true, RedirectStandardError = true,
             StandardOutputEncoding = Encoding.UTF8,
             ArgumentList = { "-NoLogo", "-NoProfile", "-NonInteractive", "-EncodedCommand",
                 Convert.ToBase64String(Encoding.Unicode.GetBytes(Script)) }
         };
+        processInfo.Environment["PSModulePath"] = Path.Combine(Path.GetDirectoryName(powershell)!,"Modules");
         processInfo.Environment["HOSTDESK_UPDATE_STAGE"] = stage;
         processInfo.Environment["HOSTDESK_UPDATE_SOURCE"] = source;
         processInfo.Environment["HOSTDESK_UPDATE_EXE"] = executable;
@@ -111,6 +112,7 @@ internal static class OfflineInstaller
         processInfo.Environment["HOSTDESK_UPDATE_PID"] = Environment.ProcessId.ToString();
         processInfo.Environment["HOSTDESK_UPDATE_LOG"] = Path.Combine(local,"events.jsonl");
         using var process = Process.Start(processInfo) ?? throw new IOException("updateFailed");
+        var stderr = process.StandardError.ReadToEndAsync();
         bool committed = false;
         try
         {
@@ -120,7 +122,17 @@ internal static class OfflineInstaller
                 timeout.CancelAfter(TimeSpan.FromSeconds(90));
                 answer = await process.StandardOutput.ReadLineAsync(timeout.Token);
             }
-            using var report = JsonDocument.Parse(answer ?? throw new IOException("updateFailed"));
+            if (answer == null)
+            {
+                var failure = new IOException("updateFailed");
+#if WINDOWS_SMOKE
+                var diagnostic = await stderr;
+                var summary = string.Join(" ",diagnostic.Split((char[]?)null,StringSplitOptions.RemoveEmptyEntries));
+                failure.Data["verification"] = summary[..Math.Min(300,summary.Length)];
+#endif
+                throw failure;
+            }
+            using var report = JsonDocument.Parse(answer);
             if (report.RootElement.TryGetProperty("error",out var error))
             {
                 var reason = new IOException(error.GetString());

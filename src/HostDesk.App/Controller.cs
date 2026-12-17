@@ -204,7 +204,9 @@ internal sealed class Controller(Store store, string local, Action<object> send,
                             var second = method == "compareFiles" ? desktop.OpenFile() : null;
                             var options = new CheckOptions(
                                 message.TryGetProperty("sni",out var sni) ? sni.GetString() : null,
-                                message.TryGetProperty("ignoreSpaces",out var spaces) && spaces.GetBoolean(), second);
+                                message.TryGetProperty("ignoreSpaces",out var spaces) && spaces.GetBoolean(), second,
+                                message.TryGetProperty("dnsType",out var queryType) ? queryType.GetString() : null,
+                                message.TryGetProperty("resolver",out var resolver) ? resolver.GetString() : null);
                             var result = await Task.Run(() => Checks.Run(method,Get("host"),message.GetProperty("port").GetInt32(),
                                 Get("text"),Get("expected"),path,token,options),token);
                             data = result;

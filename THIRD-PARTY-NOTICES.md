@@ -2,7 +2,8 @@
 
 Код застосунку використовує SSH.NET 2026.0.1, BouncyCastle.Cryptography 2.7.0,
 Microsoft.Extensions.Logging.Abstractions 8.0.3 і DependencyInjection.Abstractions 8.0.2
-за MIT, Microsoft.Web.WebView2 SDK 1.0.4402.50 за BSD-3-Clause.
+за MIT, Microsoft.Web.WebView2 SDK 1.0.4402.50 за BSD-3-Clause,
+DnsClient.NET 1.8.0 за Apache-2.0 (Copyright 2017–2024 MichaCo).
 
 Локальні ресурси у web/vendor постачаються з відповідними файлами LICENSE.
 Використано xterm.js 6.0.0, addon-fit 0.11.0 та addon-search 0.16.0 (MIT),
