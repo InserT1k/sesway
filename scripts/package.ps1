@@ -37,6 +37,8 @@ try {
     if ($cert) { Invoke-HostDeskSign "$name.msi" }
     Compress-Archive -Path "$publish/*" -DestinationPath "$name.zip"
     "mode=$mode" >> $env:GITHUB_OUTPUT
+    "zip=$name.zip" >> $env:GITHUB_OUTPUT
+    "msi=$name.msi" >> $env:GITHUB_OUTPUT
 }
 finally {
     if ($store) {
