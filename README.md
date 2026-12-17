@@ -15,16 +15,16 @@ MSI встановлює застосунок для всієї машини. Д
 ## Збірка з коду
 
 1. Встановіть [.NET SDK 10.0.405 x64](https://dotnet.microsoft.com/en-us/download/dotnet/10.0), [Node.js 24 LTS x64 з npm](https://nodejs.org/en/download) і WebView2 Evergreen Runtime x64. SDK містить Desktop Runtime для збірки й запуску на цій машині. Для генерації ключів потрібен **OpenSSH Client** у додаткових компонентах Windows.
-2. Завантажте й розпакуйте [ZIP вихідного коду](https://github.com/InserT1k/hostdesk/archive/refs/heads/hostdesk-preview.zip) або клонуйте гілку \`hostdesk-preview\` за допомогою Git.
-3. Відкрийте PowerShell у теці з \`HostDesk.slnx\`. Виконайте команду нижче. Скрипт відновить залежності за lock-файлами, створить локальні ресурси, запустить тести, опублікує збірку та відкриє застосунок.
+2. Завантажте й розпакуйте [ZIP вихідного коду](https://github.com/InserT1k/hostdesk/archive/refs/heads/hostdesk-preview.zip) або клонуйте гілку `hostdesk-preview` за допомогою Git.
+3. Відкрийте PowerShell у теці з `HostDesk.slnx`. Виконайте команду нижче. Скрипт відновить залежності за lock-файлами, створить локальні ресурси, запустить тести, опублікує збірку та відкриє застосунок.
 
-\`\`\`powershell
+```powershell
 .\scripts\build.ps1 -Run
-\`\`\`
+```
 
 Якщо політика машин забороняє запуск локальних скриптів, ті самі кроки можна виконати в PowerShell вручну.
 
-\`\`\`powershell
+```powershell
 npm.cmd ci --ignore-scripts
 npm.cmd run assets
 npm.cmd test
@@ -33,11 +33,11 @@ dotnet build -c Release --no-restore
 dotnet test tests/HostDesk.Tests -c Release --no-build --filter "FullyQualifiedName!~ConnectionTests"
 dotnet publish src/HostDesk.App -c Release --no-build --no-restore -o artifacts/app
 .\artifacts\app\HostDesk.App.exe
-\`\`\`
+```
 
 ## Що перевірити на своєму Windows
 
-- Створіть локальний профіль PowerShell і відкрийте його клавішею Enter. Виконайте \`Get-Date\`, перевірте прокручування, виділення та зміну розміру вікна.
+- Створіть локальний профіль PowerShell і відкрийте його клавішею Enter. Виконайте `Get-Date`, перевірте прокручування, виділення та зміну розміру вікна.
 - Якщо маєте дозволений тестовий SSH-сервер, створіть профіль, відкрийте його й звірте відбиток SHA-256 ключа через незалежний канал. Відкрийте SFTP через Ctrl+Shift+S та передайте пробний файл у двох напрямках.
 - Ctrl+Shift+P відкриває палітру команд. З двома вкладками Ctrl+Shift+D або Ctrl+Shift+E показує дві панелі. Ctrl+Shift+L перемикає тему.
 - Для візуальної перевірки зробіть знімки широкого й вузького вікна в обох темах. Найкорисніші кадри — профілі, PowerShell, SSH з панеллю SFTP та несподівані діалоги. Використовуйте тестові імена. Приховайте реальні адреси, імена користувачів та секрети.
