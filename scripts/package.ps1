@@ -2,6 +2,9 @@ param([Parameter(Mandatory)][string]$Version)
 $ErrorActionPreference = 'Stop'
 if ($Version -notmatch '^\d+\.\d+\.\d+$') { throw 'Expected numeric SemVer' }
 $publish = (Resolve-Path artifacts/app).Path
+foreach ($file in 'HostDesk.App.exe','coreclr.dll','hostfxr.dll','WebView2Runtime\msedgewebview2.exe','webview2-runtime.json') {
+    if (!(Test-Path (Join-Path $publish $file) -PathType Leaf)) { throw "Package payload is missing $file." }
+}
 $mode = 'unsigned'
 $store = $null
 $cert = $null
@@ -35,7 +38,14 @@ try {
     }
     if ($LASTEXITCODE) { throw 'WiX failed' }
     if ($cert) { Invoke-HostDeskSign "$name.msi" }
-    Compress-Archive -Path "$publish/*" -DestinationPath "$name.zip"
+    Compress-Archive -Path "$publish/*" -DestinationPath "$name.zip" -CompressionLevel Fastest
+$archive = [IO.Compression.ZipFile]::OpenRead("$name.zip")
+try {
+    foreach ($entry in 'HostDesk.App.exe','coreclr.dll','hostfxr.dll','WebView2Runtime/msedgewebview2.exe') {
+        if (!$archive.GetEntry($entry)) { throw "Portable ZIP is missing $entry." }
+    }
+}
+finally { $archive.Dispose() }
     "mode=$mode" >> $env:GITHUB_OUTPUT
     "zip=$name.zip" >> $env:GITHUB_OUTPUT
     "msi=$name.msi" >> $env:GITHUB_OUTPUT

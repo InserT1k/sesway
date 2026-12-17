@@ -36,12 +36,12 @@ internal static class OfflineInstaller
           if ($expected.Status -ne 'Valid') { Announce @{ error='updateSigned' }; exit 1 }
           $phase = 'stage'
           $source = Get-Item -LiteralPath $env:HOSTDESK_UPDATE_SOURCE
-          if ($source.Extension -ine '.msi' -or $source.Length -gt 536870912 -or $source.PSIsContainer) {
+          if ($source.Extension -ine '.msi' -or $source.Length -gt 1073741824 -or $source.PSIsContainer) {
             Announce @{ error='invalid' }; exit 1
           }
           $inputFile = [IO.File]::OpenRead($source.FullName)
           try {
-            if ($inputFile.Length -gt 536870912) { throw 'Package too large.' }
+            if ($inputFile.Length -gt 1073741824) { throw 'Package too large.' }
             $copy = [IO.File]::Open($staged,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)
             try { $inputFile.CopyTo($copy) } finally { $copy.Dispose() }
           } finally { $inputFile.Dispose() }
@@ -125,7 +125,7 @@ internal static class OfflineInstaller
             string? answer;
             using (var timeout = CancellationTokenSource.CreateLinkedTokenSource(token))
             {
-                timeout.CancelAfter(TimeSpan.FromSeconds(90));
+                timeout.CancelAfter(TimeSpan.FromMinutes(3));
                 answer = await process.StandardOutput.ReadLineAsync(timeout.Token);
             }
             if (answer == null)

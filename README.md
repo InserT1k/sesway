@@ -4,7 +4,7 @@ Windows-консоль адміністратора з профілями, вк�
 
 ## Запуск готової збірки на Windows
 
-Потрібна підтримувана версія Windows x64, [Microsoft .NET Desktop Runtime 10 x64](https://dotnet.microsoft.com/en-us/download/dotnet/10.0) і [Microsoft Edge WebView2 Evergreen Runtime x64](https://developer.microsoft.com/microsoft-edge/webview2/). Якщо WebView2 уже встановлено, використовуйте наявний Runtime.
+Потрібен Windows x64. ZIP і MSI вже містять .NET та WebView2. Після завантаження ZIP застосунок запускається локально без встановлення цих компонентів. Через вбудовані компоненти пакет займає більше місця.
 
 1. Увійдіть у GitHub під обліковим записом із доступом до репозиторію. Відкрийте [GitHub Actions](https://github.com/InserT1k/hostdesk/actions/workflows/build.yml?query=branch%3Amain) і виберіть останній успішний запуск **Build HostDesk for Windows**. Збірка стартує автоматично після оновлення гілки. Для повторної збірки натисніть **Run workflow**, виберіть **main** і запустіть її.
 2. На вкладці **Summary** натисніть **Download portable ZIP** або завантажте файл із розділу **Artifacts**. Переносний ZIP розпакуйте один раз. Окремий файл MSI доступний за посиланням **Download MSI installer**.
@@ -14,7 +14,7 @@ MSI встановлює застосунок для всієї машини. Д
 
 ## Збірка з коду
 
-1. Встановіть [.NET SDK 10.0.405 x64](https://dotnet.microsoft.com/en-us/download/dotnet/10.0), [Node.js 24 LTS x64 з npm](https://nodejs.org/en/download) і WebView2 Evergreen Runtime x64. SDK містить Desktop Runtime для збірки й запуску на цій машині. Для генерації ключів потрібен **OpenSSH Client** у додаткових компонентах Windows.
+1. Встановіть [.NET SDK 10.0.405 x64](https://dotnet.microsoft.com/en-us/download/dotnet/10.0), [Node.js 24 LTS x64 з npm](https://nodejs.org/en/download). Скрипт завантажить зафіксований WebView2 від Microsoft і покладе його поруч з автономною збіркою .NET. Для генерації ключів потрібен **OpenSSH Client** у додаткових компонентах Windows.
 2. Завантажте й розпакуйте [ZIP вихідного коду](https://github.com/InserT1k/hostdesk/archive/refs/heads/main.zip) або клонуйте гілку `main` за допомогою Git.
 3. Відкрийте PowerShell у теці з `HostDesk.slnx`. Виконайте команду нижче. Скрипт відновить залежності за lock-файлами, створить локальні ресурси, запустить тести, опублікує збірку та відкриє застосунок.
 
@@ -32,6 +32,7 @@ dotnet restore --locked-mode
 dotnet build -c Release --no-restore
 dotnet test tests/HostDesk.Tests -c Release --no-build --filter "FullyQualifiedName!~ConnectionTests"
 dotnet publish src/HostDesk.App -c Release --no-build --no-restore -o artifacts/app
+.\scripts\bundle-webview2.ps1 -PublishDirectory artifacts/app
 .\artifacts\app\HostDesk.App.exe
 ```
 

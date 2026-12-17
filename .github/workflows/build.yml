@@ -59,7 +59,8 @@ jobs:
       - run: dotnet restore --locked-mode
       - name: Resolve release version
         run: |
-          $version = '0.1.0'
+          $version = (dotnet msbuild src/HostDesk.App -nologo -getProperty:Version).Trim()
+          if (!$version -or $LASTEXITCODE) { throw 'Could not read the application version.' }
           if ($env:GITHUB_REF_TYPE -eq 'tag') {
             if ($env:GITHUB_REF_NAME -notmatch '^v(\d+\.\d+\.\d+)$') { throw 'Expected vMAJOR.MINOR.PATCH' }
             $version = $Matches[1]
@@ -82,8 +83,9 @@ jobs:
       - run: dotnet publish src/HostDesk.App -c Release --no-restore --no-build -o artifacts/app
       - run: npm sbom --sbom-format=cyclonedx --omit=dev > artifacts/app/npm.cdx.json
       - run: dotnet list src/HostDesk.App package --format json --include-transitive --no-restore > artifacts/app/nuget.json
-      - name: Smoke test WPF, local assets and PowerShell
-        if: always()
+      - name: Bundle Microsoft WebView2 Fixed Version
+        run: ./scripts/bundle-webview2.ps1 -PublishDirectory artifacts/app
+      - name: Smoke test WPF, bundled runtimes and PowerShell
         run: ./tests/windows/run.ps1
       - run: dotnet tool install --global wix --version 5.0.2 --allow-roll-forward
       - id: package
@@ -121,7 +123,7 @@ jobs:
             '## HostDesk for Windows x64'
             "- [Download portable ZIP]($env:PORTABLE_URL) and run HostDesk.App.exe from the extracted folder."
             "- [Download MSI installer]($env:INSTALLER_URL) for a system-wide installation."
-            '- Install .NET Desktop Runtime 10 x64 and Microsoft Edge WebView2 Runtime if they are missing.'
+            '- The packages include .NET and WebView2. No separate runtime installation is needed.'
           ) >> $env:GITHUB_STEP_SUMMARY
       - name: Upload packages for the tagged release
         if: github.ref_type == 'tag'
@@ -133,7 +135,7 @@ jobs:
             ${{ steps.package.outputs.msi }}
           if-no-files-found: error
       - name: Verify signed offline MSI and reject unsigned MSI
-        timeout-minutes: 3
+        timeout-minutes: 6
         if: github.ref_type == 'branch'
         run: ./tests/windows/updater.ps1
       - uses: actions/upload-artifact@v7

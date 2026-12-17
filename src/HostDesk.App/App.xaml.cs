@@ -47,7 +47,8 @@ public partial class App : Application
                 MessageBox.Show(messages["recover"], "HostDesk", MessageBoxButton.YesNo,
                     MessageBoxImage.Warning, MessageBoxResult.No) == MessageBoxResult.Yes)));
             messages = await Read<Dictionary<string,string>>(store.Current.Language + ".json");
-            CoreWebView2Environment.GetAvailableBrowserVersionString();
+            var runtime = await Task.Run(() => BundledBrowser.Prepare(AppContext.BaseDirectory));
+            CoreWebView2Environment.GetAvailableBrowserVersionString(runtime);
             var colors = await Read<JsonElement>("tokens.json");
             var background = colors.GetProperty(store.Current.Theme).GetProperty("surface.1").GetString()!;
             var color = Color.FromArgb(Convert.ToInt32(background[1..], 16) | unchecked((int)0xff000000));
@@ -65,7 +66,7 @@ public partial class App : Application
             });
             MainWindow.Closed += (_, _) => { if (!exiting) Shutdown(); };
             MainWindow.Show();
-            var environment = await CoreWebView2Environment.CreateAsync(null, Path.Combine(Local, "WebView2"));
+            var environment = await CoreWebView2Environment.CreateAsync(runtime, Path.Combine(Local, "WebView2"));
             await view.EnsureCoreWebView2Async(environment);
             var web = view.CoreWebView2;
             var settings = web.Settings;

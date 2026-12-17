@@ -10,10 +10,24 @@ function Invoke-Installer([string]$Operation,[string]$Path,[string]$Name,[string
     $process = Start-Process -FilePath "$env:SystemRoot\System32\msiexec.exe" -Wait -PassThru -ArgumentList $arguments
     if ($process.ExitCode -ne 0) { throw "Windows Installer step $Name failed ($($process.ExitCode))." }
 }
+function Assert-BundledRuntimes {
+    foreach ($file in 'HostDesk.App.exe','coreclr.dll','hostfxr.dll','WebView2Runtime\msedgewebview2.exe') {
+        if (!(Test-Path (Join-Path $installed $file) -PathType Leaf)) { throw "Installed payload is missing $file." }
+    }
+    $permissions = (Get-Acl "$installed\WebView2Runtime").GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier])
+    foreach ($sid in 'S-1-15-2-1','S-1-15-2-2') {
+        $grant = $permissions | Where-Object {
+            $_.IdentityReference.Value -eq $sid -and $_.AccessControlType -eq 'Allow' -and
+            ($_.FileSystemRights -band [Security.AccessControl.FileSystemRights]::ReadAndExecute) -eq
+            [Security.AccessControl.FileSystemRights]::ReadAndExecute
+        }
+        if (!$grant) { throw "The installed renderer directory is missing read and execute access for $sid." }
+    }
+}
 $remove = $package
 try {
     Invoke-Installer '/i' $package 'install'
-    if (!(Test-Path "$installed\HostDesk.App.exe")) { throw 'The installed executable is missing.' }
+    Assert-BundledRuntimes
     $shortcut = Join-Path $env:ProgramData 'Microsoft\Windows\Start Menu\Programs\HostDesk.lnk'
     if (!(Test-Path $shortcut)) { throw 'The default Start Menu shortcut is missing.' }
     $v = [Version]$Version
@@ -25,7 +39,7 @@ try {
         if ($LASTEXITCODE) { throw 'Could not build upgrade package.' }
         Invoke-Installer '/i' $upgrade 'upgrade' 'NOSHORTCUT=1'
         $remove = $upgrade
-        if (!(Test-Path "$installed\HostDesk.App.exe")) { throw 'The upgraded executable is missing.' }
+        Assert-BundledRuntimes
         if (Test-Path $shortcut) { throw 'The NOSHORTCUT property was ignored.' }
     }
 }

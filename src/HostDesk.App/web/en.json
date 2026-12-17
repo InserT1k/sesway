@@ -1,7 +1,7 @@
 {
   "running": "HostDesk is already running.",
   "recover": "Data is damaged. Set the file aside and restore the backup? Without a backup the workspace will be empty.",
-  "runtime": "Install Microsoft Edge WebView2 Runtime x64 and restart HostDesk.",
+  "runtime": "WebView2 could not start. Extract the full HostDesk package again to a local folder.",
   "startup": "Cannot start HostDesk. Check the app version, file permissions and WebView2.",
   "closeAll": "Close active sessions and cancel transfers?",
   "closeOne": "Close this session and cancel transfers?",

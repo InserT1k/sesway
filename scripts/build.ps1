@@ -21,6 +21,7 @@ Invoke-HostDeskStep dotnet @('restore','--locked-mode')
 Invoke-HostDeskStep dotnet @('build','-c','Release','--no-restore')
 Invoke-HostDeskStep dotnet @('test','tests/HostDesk.Tests','-c','Release','--no-build','--filter','FullyQualifiedName!~ConnectionTests')
 Invoke-HostDeskStep dotnet @('publish','src/HostDesk.App','-c','Release','--no-build','--no-restore','-o','artifacts/app')
+& (Join-Path $PSScriptRoot "bundle-webview2.ps1") -PublishDirectory artifacts/app
 $exe = (Resolve-Path 'artifacts/app/HostDesk.App.exe').Path
 Write-Host "HostDesk: $exe"
 if ($Run) { Start-Process -FilePath $exe }

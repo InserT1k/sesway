@@ -8,7 +8,9 @@ DnsClient.NET 1.8.0 за Apache-2.0 (Copyright 2017–2024 MichaCo).
 Локальні ресурси у web/vendor постачаються з відповідними файлами LICENSE.
 Використано xterm.js 6.0.0, addon-fit 0.11.0 та addon-search 0.16.0 (MIT),
 Lucide 1.93.0 (ISC та MIT) і Cascadia Mono 5.3.1 (OFL-1.1, пакет Fontsource).
-Окремо встановлюються .NET Desktop Runtime та Microsoft Edge WebView2 Runtime.
+Windows-пакети містять .NET Desktop Runtime і Microsoft Edge WebView2 Fixed Version Runtime.
+Файли ліцензій і повідомлень Microsoft зберігаються в складі оригінальних компонентів.
+Умови розповсюдження WebView2 наведено в [документації Microsoft](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/distribution).
 
 Інструменти перевірки включають xUnit (Apache-2.0), Microsoft.NET.Test.Sdk (MIT),
 Playwright (Apache-2.0), ssh2 (MIT) та системний OpenSSH. Точні версії

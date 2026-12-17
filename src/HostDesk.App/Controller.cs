@@ -234,7 +234,7 @@ internal sealed class Controller(Store store, string local, Action<object> send,
                     data = await Task.Run(() => ProfileExchange.Read(attachment));
                     break;
                 case "system":
-                    data = $"{Environment.OSVersion} · .NET {Environment.Version} · HostDesk 0.1.0 · {store.Current.Language}";
+                    data = $"{Environment.OSVersion} · .NET {Environment.Version} · HostDesk {typeof(Controller).Assembly.GetName().Version?.ToString(3)} · {store.Current.Language}";
                     break;
                 case "clean":
                     data = await Task.Run(() => Bundle.Clean(Get("text"), message.GetProperty("hide").GetBoolean()));

@@ -19,7 +19,8 @@ public partial class App
             var prompted = false;
             var result = await OfflineInstaller.Prepare(signedPackage,Local,(version,publisher) =>
             {
-                if (version != "0.1.1" || publisher != "CN=HostDesk CI Fixture")
+                var current = typeof(App).Assembly.GetName().Version!;
+                if (version != $"{current.Major}.{current.Minor}.{current.Build+1}" || publisher != "CN=HostDesk CI Fixture")
                     throw new InvalidDataException("Unexpected signed update metadata.");
                 prompted = true;
                 return Task.FromResult(false);
@@ -63,6 +64,16 @@ public partial class App
         }
         try
         {
+            using (var browser = System.Diagnostics.Process.GetProcessById((int)web.BrowserProcessId))
+            {
+                var expected = Path.Combine(AppContext.BaseDirectory,"WebView2Runtime","msedgewebview2.exe");
+                if (!string.Equals(browser.MainModule?.FileName,expected,StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidOperationException("WebView2 did not start from the bundled folder.");
+                var coreclr = System.Diagnostics.Process.GetCurrentProcess().Modules
+                    .Cast<System.Diagnostics.ProcessModule>().FirstOrDefault(module => module.ModuleName == "coreclr.dll");
+                if (!string.Equals(coreclr?.FileName,Path.Combine(AppContext.BaseDirectory,"coreclr.dll"),StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidOperationException(".NET did not start from the bundled folder.");
+            }
             await WaitFor("document.querySelector('#empty h1') && !document.body.hidden");
             step = "New profile";
             await web.ExecuteScriptAsync("document.querySelector('#empty .primary').click()");

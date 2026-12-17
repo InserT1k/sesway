@@ -4,7 +4,15 @@
     <MajorUpgrade DowngradeErrorMessage="A newer version of HostDesk is installed." />
     <MediaTemplate EmbedCab="yes" />
     <StandardDirectory Id="ProgramFiles64Folder">
-      <Directory Id="INSTALLDIR" Name="HostDesk" />
+      <Directory Id="INSTALLDIR" Name="HostDesk">
+        <Directory Id="BundledWebView2Directory" Name="WebView2Runtime">
+          <Component Id="WebView2RendererPermissions" Guid="647A35D7-ECDE-43D9-A27C-6F13F2500542">
+            <CreateFolder>
+              <PermissionEx Sddl="D:AI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;GRGX;;;BU)(A;OICI;GRGX;;;AC)(A;OICI;GRGX;;;S-1-15-2-2)" />
+            </CreateFolder>
+          </Component>
+        </Directory>
+      </Directory>
     </StandardDirectory>
     <StandardDirectory Id="ProgramMenuFolder">
       <Component Id="MenuShortcut" Guid="5BB2671B-D97A-4589-BBCA-C9FE9CC767C0" Condition="NOT NOSHORTCUT">
@@ -13,7 +21,11 @@
       </Component>
     </StandardDirectory>
     <Feature Id="HostDesk" Title="HostDesk" Level="1">
-      <Files Directory="INSTALLDIR" Include="$(var.Publish)\**" />
+      <Files Directory="INSTALLDIR" Include="$(var.Publish)\**">
+        <Exclude Files="$(var.Publish)\WebView2Runtime\**" />
+      </Files>
+      <Files Directory="BundledWebView2Directory" Include="$(var.Publish)\WebView2Runtime\**" />
+      <ComponentRef Id="WebView2RendererPermissions" />
       <ComponentRef Id="MenuShortcut" />
     </Feature>
   </Package>

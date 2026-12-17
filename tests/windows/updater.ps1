@@ -21,7 +21,7 @@ try {
     $env:HOSTDESK_SMOKE_UNSIGNED = $unsigned
     Write-Host "Starting the offline verifier smoke test"
     $process = Start-Process -FilePath $exe -PassThru
-    if (!$process.WaitForExit(90000)) {
+    if (!$process.WaitForExit(210000)) {
         $process.Kill()
         throw 'Signed update validation timed out'
     }
