@@ -1,5 +1,5 @@
 import { chromium } from 'playwright';
-import { spawn } from 'node:child_process';
+import { spawn, execFileSync } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { join, resolve, basename } from 'node:path';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
@@ -147,12 +147,20 @@ try {
   await page.locator('.fleetTable').getByText('Critical').first().waitFor();
   await page.locator('.fleetCard').getByText(/Load 1 2 3/).first().waitFor();
   await capture('dashboard');
+  await page.locator('.workTools select').filter({has:page.locator('option[value=ram]')}).selectOption('ram');
+  await page.locator('.fleetCard .trend i[title*="RAM"]').first().waitFor();
   await page.locator('.fleetCard input:visible').first().check();
   await page.locator('.workBottom select').selectOption('linuxProcesses');
   await click('Перевірити вибрані');
   await page.locator('.resourceBody pre').getByText(/nginx/).waitFor();
   await dismiss();
   await dismiss();
+  const bound = await page.evaluate(async () => {
+    const {bindArguments} = await import('/automation.js');
+    return bindArguments('printf "%s" {{label}}',[['label',"a b'c"]]);
+  });
+  assert.ok(bound.includes('printf "%s" "$hd_arg_0"'));
+  assert.equal(execFileSync('/bin/sh',['-c',bound],{encoding:'utf8'}),"a b'c");
   await openTool('Мої сценарії');
   await click('Новий сценарій');
   await nameField().fill('Disk QA');

@@ -56,7 +56,7 @@ async function refresh(source,signal) {
     if (options.alerts && hot && !source.critical) call('alert',{text:target(source === local ? null : source)+' · Critical ≥ '+options.critical+'%'}).catch(() => {});
     source.critical = hot;
     source.samples ??= [];
-    source.samples.push({at:Date.now(),cpu:sample.cpu});
+    source.samples.push({at:Date.now(),cpu:sample.cpu,ram:sample.memory?.usage,disk:sample.disks[0]?.usage});
     if (source.samples.length > 17280) source.samples.shift();
     source.metricsError = '';
     source.trend = [...(source.trend || []),sample.cpu].slice(-60);
@@ -191,6 +191,7 @@ export function dashboard(getSessions) {
   const ui = sheet(null,'dashboard','ChartNoAxesCombined');
   const interval = choice('refreshRate',[[0,t('manualRefresh')],[10,'10 s'],[30,'30 s'],[60,'60 s']],30);
   const span = choice('history',[[300,'5 min'],[3600,'1 h'],[86400,'24 h']],3600);
+  const graph = choice('loadStats',[['cpu','CPU'],['ram','RAM'],['disk',t('volumes')]],'cpu');
   const sources = [local,...getSessions().filter(s => s.status === 'connected' && s.term && !s.profile.powerShell)];
   const cards = new Map();
   const selected = new Set();
@@ -203,7 +204,7 @@ export function dashboard(getSessions) {
   run.disabled = true;
   const alert = el('span','warning');
   const reload = button('refresh',poll,'RefreshCw','icon');
-  ui.toolbar.append(el('label','row',t('refreshRate'),interval),span,el('span','grow'),alert,reload);
+  ui.toolbar.append(el('label','row',t('refreshRate'),interval),span,graph,el('span','grow'),alert,reload);
   const matrix = el('table','fleetTable');
   const services = el('div','serviceList');
   const checks = preference('endpoints',[]);
@@ -237,11 +238,11 @@ export function dashboard(getSessions) {
     const connected = new Set(sources.map(s => s.profile?.id));
     for (const profile of state.profiles) if (!connected.has(profile.id)) inventory.push({profile});
     for (const s of inventory) {
-      const m = s.metrics;
+      const m = s === local || s.status === 'connected' ? s.metrics : null;
       const values = [m?.cpu,m?.memory?.usage,m?.disks[0]?.usage];
       const probe = checks.find(p => p.host === s.profile?.host && p.method === 'ping');
       const port = checks.find(p => p.host === s.profile?.host && p.method === 'tcp' && p.port === s.profile?.port);
-      const online = s === local || s.status === 'connected' || port?.ok || probe?.ok;
+      const online = s === local && !!m || s.status === 'connected' || port?.ok || probe?.ok;
       const status = values.some(v => v >= options.critical) ? 'Critical' : online ? 'Online' :
         port?.ok === false || probe?.ok === false ? 'Offline' : t('unknownHost');
       rows.push(el('tr','',el('td','',s === local ? t('thisPC') : s.profile.name),
@@ -261,14 +262,23 @@ export function dashboard(getSessions) {
       const step = Math.ceil(samples.length/100);
       for (let i = 0; i < samples.length; i += step) {
         const bucket = samples.slice(i,i+step);
-        const peak = Math.max(...bucket.map(o => o.cpu ?? -1));
+        const peak = Math.max(...bucket.map(o => o[graph.value] ?? -1));
         const bar = el('i',peak < 0 ? 'hint' : tone(peak));
-        bar.title = new Date(bucket[0].at).toLocaleTimeString()+' · CPU '+percent(peak < 0 ? null : peak);
+        bar.title = new Date(bucket[0].at).toLocaleTimeString()+' · '+graph.selectedOptions[0].text+' '+percent(peak < 0 ? null : peak);
         bar.style.height = Math.max(2,peak)+'%';
         trend.append(bar);
       }
-      card.append(extraMetrics(m),gauge('CPU',m.cpu,m.uptime || ''),trend,gauge('RAM',m.memory?.usage,capacity(m.memory)),
-        gauge(d?.name || t('volumes'),d?.usage,capacity(d)),el('small','hint',t('sessions')+' '+m.users.length+' · '+m.at.toLocaleTimeString()));
+      card.append(extraMetrics(m));
+      const gauges = [
+        ['cpu',gauge('CPU',m.cpu,m.uptime || '')],
+        ['ram',gauge('RAM',m.memory?.usage,capacity(m.memory))],
+        ['disk',gauge(d?.name || t('volumes'),d?.usage,capacity(d))]
+      ];
+      for (const [metric,node] of gauges) {
+        card.append(node);
+        if (graph.value === metric) card.append(trend);
+      }
+      card.append(el('small','hint',t('sessions')+' '+m.users.length+' · '+m.at.toLocaleTimeString()));
     }
     alert.textContent = count ? '≥ '+options.warn+'% · '+count : '';
   }
@@ -355,7 +365,7 @@ export function dashboard(getSessions) {
   }
   ui.signal.addEventListener('abort',() => clearTimeout(timer));
   interval.onchange = poll;
-  span.onchange = show;
+  graph.onchange = span.onchange = show;
   show();
   poll();
 }

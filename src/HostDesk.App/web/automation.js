@@ -74,6 +74,21 @@ export function tunnels(tab) {
   load();
 }
 
+// Bind each value once outside the user's script. Template quotes cannot turn
+// a substituted value into shell source, even inside a command substitution.
+export function bindArguments(body,values) {
+  const variables = new Map();
+  const bindings = [];
+  for (const [name,value] of values) {
+    const id = 'hd_arg_'+variables.size;
+    variables.set(name,id);
+    bindings.push(id+"='"+value.replaceAll("'","'\"'\"'")+"'");
+  }
+  if (!variables.size) return body;
+  return '(\n'+bindings.join('\n')+'\n'+
+    body.replace(/\{\{([A-Za-z_][A-Za-z0-9_]*)\}\}/g,(_,key) => '"$'+variables.get(key)+'"')+'\n)';
+}
+
 export function snippets(tab) {
   const ui = sheet(tab,'snippets','BookOpen');
   const query = input('search');
@@ -107,8 +122,13 @@ export function snippets(tab) {
     let body = c.script;
     const fields = new Map([...body.matchAll(/\{\{([A-Za-z_][A-Za-z0-9_]*)\}\}/g)].map(m => [m[1],input(m[1])]));
     if (fields.size && !await modal('snippets',[...fields].map(([k,v]) => label(k,v)),[['cancel',''],['continue','go','primary']])) return;
-    body = body.replace(/\{\{([A-Za-z_][A-Za-z0-9_]*)\}\}/g,(_,k) => "'"+fields.get(k).value.replaceAll("'","'\"'\"'")+"'");
-    if (!multi) return compose(tab,body);
+    body = bindArguments(body,[...fields].map(([k,v]) => [k,v.value]));
+    if (!multi) return compose(tab,body,async () => {
+      try {
+        await remember('history',[{scope,id:c.id,at:Date.now()},...preference('history')].slice(0,500));
+        draw();
+      } catch(e) { notify(e); }
+    });
     const picks = sessions().filter(s => s.term && !s.profile.powerShell && s.status === 'connected').map(s => {
       const box = input('runMany','','checkbox'); box.checked = s === tab;
       return {s,box};

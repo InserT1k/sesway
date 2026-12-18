@@ -319,7 +319,7 @@ export function tailFile(tab,name) {
   logs(tab,name,{ read:signal => readFile(args,true,signal) });
 }
 
-export function compose(tab,initial) {
+export function compose(tab,initial,onSent) {
   const title = target(tab);
   documentEditor(tab,{ name:tab.profile.powerShell ? 'command.ps1' : 'command.sh',title,composer:true,
     load:() => ({ text:initial ?? tab.term.getSelection() }),
@@ -327,6 +327,7 @@ export function compose(tab,initial) {
       if (tab.status !== 'connected') throw 'disconnected';
       if (/[\x00-\x09\x0b\x0c\x0e-\x1f\x7f-\x9f]/.test(text)) throw 'invalid';
       await call('input',{ id:tab.id,text:text.replace(/\r?\n/g,'\r').replace(/\r+$/,'')+'\r' });
+      await onSent?.();
     }
   });
 }
