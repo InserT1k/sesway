@@ -247,7 +247,7 @@ internal sealed class EmbeddedRdp(Grid root)
             rdp.ColorDepth = 32;
             dynamic advanced = rdp.AdvancedSettings8;
             advanced.RDPPort = p.Port;
-            advanced.EnableCredSspSupport = true;
+            advanced.EnableCredSspSupport = credential.CredSsp;
             advanced.AuthenticationLevel = credential.AuthenticationLevel;
             advanced.SmartSizing = true;
             advanced.RedirectClipboard = settings.Clipboard;
@@ -264,7 +264,7 @@ internal sealed class EmbeddedRdp(Grid root)
                 transport.GatewayProfileUsageMethod = (uint)1;
             }
             // Fail closed before supplying a credential, including when the control rejected a setting.
-            if ((uint)advanced.AuthenticationLevel != credential.AuthenticationLevel || !(bool)advanced.EnableCredSspSupport)
+            if ((uint)advanced.AuthenticationLevel != credential.AuthenticationLevel || (bool)advanced.EnableCredSspSupport != credential.CredSsp)
                 throw new InvalidOperationException();
             if (credential.Guarded) ComEventsHelper.Combine(instance,Events,18,onWarning);
             if (credential.Password.Length != 0) advanced.ClearTextPassword = credential.Password;

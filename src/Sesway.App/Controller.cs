@@ -675,6 +675,7 @@ internal sealed class Controller(Store store, string local, Action<object> send,
                         var remoteTab = new Tab(desktop) { Profile = profile };
                         bool strict = false;
                         RdpCheck? check = null;
+                        RdpCredential? credential = null;
                         // Only a credential that reached Windows and did not sign in counts as rejected.
                         bool attempted = false, online = false;
                         if (!tabs.TryAdd(id,remoteTab)) throw new InvalidOperationException();
@@ -687,15 +688,26 @@ internal sealed class Controller(Store store, string local, Action<object> send,
                             if (desktop.IsLocked || desktop.Passwords.Locked) throw new OperationCanceledException();
                             once |= !check.AllowVault;
                             var savedRdp = once ? null : Saved(profile);
-                            RdpCredential credential;
                             if (savedRdp != null) credential = RdpCredential.Stored(savedRdp,check.Handed);
+                            else if (rdp.ServerSignIn) credential = RdpCredential.OnServer(check.Verified,check.Handed);
                             else
                             {
                                 var canSave = !once && !policy.DisablePasswordSaving && !sharedProfiles.ContainsKey(profile.Id)
                                     && store.Current.Profiles.Any(p => p.Id == profile.Id);
                                 var answer = await Ask(id,"password",new { canSave,check.Pinned,check.Unavailable },token);
                                 if (answer.Length == 0) throw new OperationCanceledException();
-                                credential = RdpCredential.Entered(answer[1..],answer[0] == '+',!canSave,check.Verified,check.Handed);
+                                if (answer == "@")
+                                {
+                                    // "Don't ask again": the password is typed on the server's sign-in screen from now on.
+                                    if (!sharedProfiles.ContainsKey(profile.Id) && store.Current.Profiles.Any(p => p.Id == profile.Id))
+                                    {
+                                        await Task.Run(() => store.Update(w => w.Profiles.FirstOrDefault(p => p.Id == profile.Id) is { Rdp: { } own } stored
+                                            ? w.Upsert(stored with { Rdp = own with { ServerSignIn = true } }) : w));
+                                        send(new {kind="profilesChanged",id});
+                                    }
+                                    credential = RdpCredential.OnServer(check.Verified,check.Handed);
+                                }
+                                else credential = RdpCredential.Entered(answer[1..],answer[0] == '+',!canSave,check.Verified,check.Handed);
                             }
                             if (rdp.Gateway == "" && store.Current.RdpCertificates.GetValueOrDefault(profile.Endpoint) != check.Pin)
                                 throw new ServerError("rdpPinChanged");
@@ -716,7 +728,7 @@ internal sealed class Controller(Store store, string local, Action<object> send,
                         catch (RdpFailure failure)
                         {
                             if (!online) rejected[profile.Id] = 0;
-                            send(new {kind="rdpFailure",id,data=new {failure.Reason,failure.Extended,failure.Detail,failure.Timeout,failure.Certificate,strict}});
+                            send(new {kind="rdpFailure",id,data=new {failure.Reason,failure.Extended,failure.Detail,failure.Timeout,failure.Certificate,strict,serverSignIn=credential is { CredSsp: false }}});
                             throw;
                         }
                         catch

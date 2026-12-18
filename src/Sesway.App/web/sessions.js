@@ -337,7 +337,8 @@ function connectionPanel(tab) {
     if (details && !connecting) {
       const code = details.reason < 0 ? '0x'+(details.reason >>> 0).toString(16).toUpperCase() : details.reason;
       const reason = details.certificate ? t('rdpCertificateRefused') : details.timeout ? t('rdpTimeout') :
-        ['RDP '+code+' · '+details.extended,details.detail || t('rdpFailed')].join('\n');
+        ['RDP '+code+' · '+details.extended,details.detail || t('rdpFailed'),details.serverSignIn && t('rdpServerSignInFailed')]
+          .filter(Boolean).join('\n');
       content.append(el('div','connectionDetail rdpDetail',reason));
     } else if (!connecting && !restored && tab.error && tab.error !== 'disconnected') {
       content.append(el('div','connectionDetail',t(tab.error)));
@@ -513,6 +514,16 @@ async function prompt(tab, kind, data) {
     if (data.unavailable) body.push(el('p','warning',t('rdpUnavailable')));
     body.push(el('p','hint',t(canSave ? 'rdpSaveHint' : 'rdpOnceHint')));
   }
+  // RDP only: skip this dialog from now on and type the password on the server's own sign-in screen.
+  const onServer = input('rdpServerSignInAsk','','checkbox');
+  if (tab.profile.rdp && tab.profile.id && !tab.profile.shared) {
+    body.push(el('label','row',onServer,t('rdpServerSignInAsk')));
+    onServer.onchange = () => {
+      field.disabled = onServer.checked;
+      save.disabled = onServer.checked;
+      if (onServer.checked) save.checked = false;
+    };
+  }
   if (canSave) {
     body.push(el('label','row',save,t('rememberSecret')));
     save.onchange = async () => {
@@ -520,7 +531,7 @@ async function prompt(tab, kind, data) {
     };
   }
   const result = await modal(kind,body,[['cancel',''],['connect','submit','primary']],field,() => true);
-  const value = result ? (save.checked ? '+' : ':') + field.value : '';
+  const value = !result ? '' : onServer.checked ? '@' : (save.checked ? '+' : ':') + field.value;
   field.value = '';
   return value;
 }
@@ -531,7 +542,7 @@ window.addEventListener('session', event => {
   const reply = (value = '') => post({ op:'reply',key,value });
   if (kind === 'dock') return dock();
   if (kind === 'secretFailed') return notify(kind);
-  if (kind === 'rdpTrusted') return update('load').catch(notify);
+  if (kind === 'rdpTrusted' || kind === 'profilesChanged') return update('load').catch(notify);
   if (!tab) return;
   switch (kind) {
     case 'rdpStage':

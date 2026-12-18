@@ -662,7 +662,10 @@ try {
   await desktopPanel.getByRole('button',{name:'Sign in without saving'}).click();
   assert.ok(vault().equals(beforeRdp));
   await page.getByText(/The password will not be saved/).waitFor();
-  assert.equal(await page.locator('dialog input[type=checkbox]').count(),0);
+  // Only the server sign-in choice remains; nothing can be saved here.
+  assert.equal(await page.locator('dialog input[type=checkbox]').count(),1);
+  await page.locator('dialog').getByText("Don't ask again: type the password on the server sign-in screen",{exact:true}).waitFor();
+  assert.equal(await page.locator('dialog').getByText('Save to vault after sign-in').count(),0);
   assert.equal(await signIn.inputValue(),'');
   await signIn.fill(randomBytes(12).toString('hex'));
   await page.locator('dialog button.primary').click();

@@ -170,7 +170,7 @@ async function edit(profile = {},preset = '') {
   ssl.onchange = () => { controls.port.value = ssl.checked ? 5986 : 5985; };
   const remote = el('div','fields');
   const options = {};
-  const model = { domain:'',external:false,gateway:'',screen:'full',width:1280,height:800,clipboard:false,drives:false,admin:false,...profile.rdp };
+  const model = { domain:'',external:false,gateway:'',screen:'full',width:1280,height:800,clipboard:false,drives:false,admin:false,serverSignIn:false,...profile.rdp };
   for (const [name,value] of Object.entries(model)) {
     const checkbox = typeof value === 'boolean';
     const field = name === 'screen' ? select({ full:t('full'),window:t('window'),multi:t('multi') },value)
@@ -185,6 +185,7 @@ async function edit(profile = {},preset = '') {
     controls.auth.onchange();
     remote.hidden = options.domain.parentElement.hidden = kind.value !== 'rdp';
     options.screen.parentElement.hidden = !options.external.checked;
+    options.serverSignIn.parentElement.hidden = options.external.checked;
 
     help.textContent = t(kind.value+'Help');
     for (const b of protocols.children) {

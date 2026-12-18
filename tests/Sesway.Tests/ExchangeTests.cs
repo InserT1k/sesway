@@ -34,6 +34,15 @@ public class ExchangeTests
             Assert.Equal(2u,guarded.AuthenticationLevel);
             Assert.True(guarded.Guarded);
         }
+        foreach (var stored in new[] { saved, pending, verified }) Assert.True(stored.CredSsp);
+        // Sign-in on the server screen: nothing is passed or remembered, and NLA is off.
+        var onServer = RdpCredential.OnServer();
+        Assert.False(onServer.CredSsp);
+        Assert.Equal("",onServer.Password);
+        Assert.False(onServer.Remember);
+        Assert.Equal(2u,onServer.AuthenticationLevel);
+        Assert.Equal(1u,RdpCredential.OnServer(true).AuthenticationLevel);
+        Assert.True(RdpCredential.OnServer(false,true).Guarded);
     }
 
     [Fact]
