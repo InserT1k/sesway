@@ -11,7 +11,7 @@
     <SelfContained>true</SelfContained>
     <SatelliteResourceLanguages>uk;uk-UA;en;en-US</SatelliteResourceLanguages>
     <CopyOutputSymbolsToPublishDirectory>false</CopyOutputSymbolsToPublishDirectory>
-    <Version>0.8.0</Version>
+    <Version>0.9.0</Version>
   </PropertyGroup>
   <ItemGroup>
     <Using Remove="System.Windows.Forms" />
