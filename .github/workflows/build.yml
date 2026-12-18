@@ -4,7 +4,14 @@ on:
     branches: ['**']
     tags: ['v*']
   pull_request:
+  schedule:
+    - cron: '17 4 * * 1'
   workflow_dispatch:
+    inputs:
+      refresh_webview2:
+        description: Build with the latest verified Microsoft WebView2 Fixed x64
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -26,6 +33,7 @@ jobs:
       - run: npm audit --audit-level=high
       - run: npm run assets
       - run: npm test
+      - run: pwsh -NoProfile -File tests/webview2.ps1
       - run: python3 tests/linux-policy.py
       - run: python3 tests/file-operations.py
       - run: dotnet restore --locked-mode
@@ -91,7 +99,11 @@ jobs:
       - run: npm sbom --sbom-format=cyclonedx --omit=dev > artifacts/audit/npm.cdx.json
       - run: dotnet list src/HostDesk.App package --format json --include-transitive --no-restore > artifacts/audit/nuget.json
       - name: Bundle Microsoft WebView2 Fixed Version
-        run: ./scripts/bundle-webview2.ps1 -PublishDirectory artifacts/app
+        env:
+          REFRESH_WEBVIEW2: ${{ github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.refresh_webview2 && github.ref_type == 'branch') }}
+        run: |
+          ./scripts/bundle-webview2.ps1 -PublishDirectory artifacts/app -Refresh:($env:REFRESH_WEBVIEW2 -eq 'true') -CheckCatalog:($env:GITHUB_REF -eq 'refs/heads/main')
+          Copy-Item artifacts/app/webview2-runtime.json artifacts/audit/
       - name: Smoke test WPF, bundled runtimes and PowerShell
         run: ./tests/windows/run.ps1
       - run: dotnet tool install --global wix --version 5.0.2 --allow-roll-forward
