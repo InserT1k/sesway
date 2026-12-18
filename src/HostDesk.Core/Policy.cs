@@ -14,8 +14,8 @@ public sealed record Policy(bool DisableProfiles = false, bool DisableRdp = fals
 
     public void Check(string operation, Profile? profile = null)
     {
-        if (DisableProfiles && operation is "save" or "import" or "remove" or "folder" ||
-            DisablePasswordSaving && operation == "saveSecret" ||
+        if (DisableProfiles && operation is "backupSettings" or "restoreSettings" or "save" or "import" or "remove" or "folder" ||
+            DisablePasswordSaving && operation is "saveSecret" or "copySecret" ||
             DisableRdp && operation == "rdp" ||
             DisableTools && operation is "check" or "server" or "localResources" or "linuxScript" or "catalog" or "probe" or "alert" or "databasePorts" or "tunnel" ||
             DisableUpdates && operation == "offlineUpdate" ||

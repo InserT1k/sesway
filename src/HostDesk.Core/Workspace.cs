@@ -42,8 +42,8 @@ public sealed record Profile(string Name, string Host, string User, int Port = 2
 
 public sealed record HostKey(string Algorithm, string Sha256, string Md5, DateTimeOffset Saved);
 public enum Trust { Cancel, Once, Save, Replace }
-public sealed record SavedTab(Guid Profile, string Label);
-public sealed record Layout(SavedTab[] Tabs, int Active, int Companion, string Direction, int Split)
+public sealed record SavedTab(Guid Profile, string Label, string? Icon = null, string? Color = null);
+public sealed record Layout(SavedTab[] Tabs, int Active, int Companion, string Direction, int Split, bool Grid = false)
 {
     public void Validate()
     {
@@ -52,7 +52,7 @@ public sealed record Layout(SavedTab[] Tabs, int Active, int Companion, string D
             Active >= Tabs.Length || Companion >= Tabs.Length ||
             Companion >= 0 && Companion == Active ||
             Tabs.Any(tab => tab == null || tab.Profile == Guid.Empty || tab.Label == null ||
-                tab.Label.Length > 120 || tab.Label.Any(char.IsControl)))
+                tab.Icon?.Length > 40 || tab.Color?.Length > 16 || tab.Label.Length > 120 || tab.Label.Any(char.IsControl)))
             throw new InvalidDataException();
     }
 }
@@ -77,14 +77,27 @@ public sealed record Workspace
         if (before == after || after.Length > 120 || after != after.Trim() || after.Any(char.IsControl))
             throw new InvalidDataException();
         var folders = Folders.Concat(Profiles.Select(p => p.Group)).Where(s => s != "").ToHashSet();
-        if (before != "" && !folders.Remove(before)) throw new InvalidDataException();
+        if (before != "" && !folders.Remove(before) && !folders.Any(f => f.StartsWith(before+"/",StringComparison.Ordinal))) throw new InvalidDataException();
         if (after != "" && folders.Contains(after,StringComparer.OrdinalIgnoreCase))
             throw new InvalidOperationException("duplicate");
-        if (after != "") folders.Add(after);
+        if (after.Length > 0 && after.Split('/').Any(part => string.IsNullOrWhiteSpace(part) || part is "." or ".."))
+            throw new InvalidDataException();
+        if (before != "" && after.StartsWith(before+"/",StringComparison.Ordinal)) throw new InvalidDataException();
+        string Move(string name)
+        {
+            if (before == "") return name;
+            if (name == before) return after;
+            if (!name.StartsWith(before+"/",StringComparison.Ordinal)) return name;
+            return (after == "" ? "" : after+"/")+name[(before.Length+1)..];
+        }
+        var moved = folders.Select(Move).ToList();
+        if (after != "") moved.Add(after);
+        if (moved.Distinct(StringComparer.OrdinalIgnoreCase).Count() != moved.Count)
+            throw new InvalidOperationException("duplicate");
         return this with
         {
-            Folders = [.. folders],
-            Profiles = before == "" ? Profiles : Profiles.Select(p => p.Group == before ? p with { Group = after } : p).ToArray()
+            Folders = moved.ToArray(),
+            Profiles = Profiles.Select(p => p with { Group=Move(p.Group) }).ToArray()
         };
     }
     public int Files { get; init; } = 344;

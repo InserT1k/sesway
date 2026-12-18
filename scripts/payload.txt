@@ -25,6 +25,7 @@ Microsoft.Win32.Primitives.dll
 Microsoft.Win32.Registry.AccessControl.dll
 Microsoft.Win32.Registry.dll
 Microsoft.Win32.SystemEvents.dll
+Microsoft.Windows.SDK.NET.dll
 PenImc_cor3.dll
 PresentationCore.dll
 PresentationFramework-SystemCore.dll
@@ -244,6 +245,7 @@ UIAutomationClientSideProviders.dll
 UIAutomationProvider.dll
 UIAutomationTypes.dll
 WebView2Loader.dll
+WinRT.Runtime.dll
 WindowsBase.dll
 WindowsFormsIntegration.dll
 clretwrc.dll
@@ -266,6 +268,7 @@ msquic.dll
 netstandard.dll
 runtimes/win-x64/native/WebView2Loader.dll
 vcruntime140_cor3.dll
+web/appearance.js
 web/automation.js
 web/build.json
 web/desktop.css
@@ -285,6 +288,7 @@ web/security.js
 web/services.js
 web/sessions.js
 web/style.css
+web/terminal.html
 web/tokens.json
 web/tools.js
 web/transfers.js

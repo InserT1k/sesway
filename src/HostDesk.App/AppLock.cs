@@ -43,7 +43,7 @@ internal sealed class AppLock(Grid root, FrameworkElement browser, EmbeddedRdp r
         {
             var input = new InputInfo { Size = (uint)Marshal.SizeOf<InputInfo>() };
             if (store.Current.LockMinutes > 0 && GetLastInputInfo(ref input) &&
-                unchecked((uint)Environment.TickCount - input.Time) >= store.Current.LockMinutes * 60000) Lock();
+                unchecked((uint)Environment.TickCount - input.Time) >= store.Current.LockMinutes * 60000 && !IsLocked) Lock();
         };
         SystemEvents.SessionSwitch += SessionSwitch;
         timer.Start();
@@ -63,7 +63,13 @@ internal sealed class AppLock(Grid root, FrameworkElement browser, EmbeddedRdp r
         browser.Visibility = Visibility.Hidden;
         rdp.Locked = true;
         rdp.Refresh();
-        safe.Dispose();
+        byte[]? ticket = null;
+        try
+        {
+            if (store.Current.Preferences.GetValueOrDefault("hello") == "true") ticket = safe.Suspend();
+        }
+        catch (System.Security.Cryptography.CryptographicException) { }
+        finally { safe.Dispose(); }
         Locking?.Invoke();
         var field = new PasswordBox { Height = 36, Padding = new Thickness(8), MaxLength = 1024 };
         var submit = new Button { Content = translate("unlock"), Height = 36, Margin = new Thickness(0,12,0,0), IsDefault = true };
@@ -81,7 +87,14 @@ internal sealed class AppLock(Grid root, FrameworkElement browser, EmbeddedRdp r
         overlay = new Grid { Background = new SolidColorBrush(Color.FromRgb(22,25,29)), Children = { panel,close } };
         root.Children.Add(overlay);
         field.Focus();
-        submit.Click += async (_,_) =>
+        submit.Click += async (_,_) => await Unlock(false);
+        if (ticket != null)
+        {
+            var hello = new Button { Content="Windows Hello", Height=36, Margin=new Thickness(0,8,0,0) };
+            hello.Click += async (_,_) => await Unlock(true);
+            panel.Children.Add(hello);
+        }
+        async Task Unlock(bool useHello)
         {
             if (!submit.IsEnabled) return;
             submit.IsEnabled = field.IsEnabled = false;
@@ -91,7 +104,12 @@ internal sealed class AppLock(Grid root, FrameworkElement browser, EmbeddedRdp r
             field.Clear();
             try
             {
-                await Task.Run(() => safe.Unlock(value));
+                if (useHello)
+                {
+                    if (!await Hello.Verify(Application.Current.MainWindow)) throw new UnauthorizedAccessException();
+                    await Task.Run(() => safe.Resume(ticket!));
+                }
+                else await Task.Run(() => safe.Unlock(value));
                 if (attempt != generation)
                 {
                     safe.Dispose();
@@ -99,6 +117,7 @@ internal sealed class AppLock(Grid root, FrameworkElement browser, EmbeddedRdp r
                     field.IsEnabled = submit.IsEnabled = true;
                     return;
                 }
+                if (ticket != null) System.Security.Cryptography.CryptographicOperations.ZeroMemory(ticket);
                 root.Children.Remove(overlay);
                 overlay = null;
                 browser.Visibility = Visibility.Visible;
@@ -108,11 +127,11 @@ internal sealed class AppLock(Grid root, FrameworkElement browser, EmbeddedRdp r
             }
             catch
             {
-                error.Text = translate("wrongMaster");
+                error.Text = translate(useHello ? "helloFailed" : "wrongMaster");
                 await Task.Delay(750);
                 field.IsEnabled = submit.IsEnabled = true;
                 Keyboard.Focus(field);
             }
-        };
+        }
     }
 }

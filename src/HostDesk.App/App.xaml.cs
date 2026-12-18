@@ -46,6 +46,7 @@ public partial class App : Application
 #endif
         try
         {
+            await Task.Run(VerifyInterface);
             messages = await Read<Dictionary<string,string>>("uk.json");
             Directory.CreateDirectory(Local);
             try { instance = File.Open(Path.Combine(Local, "instance"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None); }
@@ -103,7 +104,7 @@ public partial class App : Application
                 loaded = true;
             };
             web.FrameNavigationStarting += (_, args) => args.Cancel = true;
-            web.NewWindowRequested += (_, args) => args.Handled = true;
+            web.NewWindowRequested += OpenTerminalWindow;
             web.PermissionRequested += (_, args) => args.State = CoreWebView2PermissionState.Deny;
             web.DownloadStarting += (_, args) => args.Cancel = true;
             web.AddWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.All, CoreWebView2WebResourceRequestSourceKinds.All);
@@ -169,6 +170,101 @@ public partial class App : Application
 #endif
     }
 
+    private Window? terminalWindow;
+    private async void OpenTerminalWindow(object? sender,CoreWebView2NewWindowRequestedEventArgs args)
+    {
+        const string terminal = "https://hostdesk.invalid/terminal.html";
+        args.Handled = true;
+        if (terminalWindow != null || args.Uri != terminal || appLock.IsLocked || exiting || view.CoreWebView2.Source != Address) return;
+        using var deferral = args.GetDeferral();
+        var browser = new WebView2 {AllowExternalDrop=false};
+        var child = new Window {Title="HostDesk",Content=browser,Owner=MainWindow,Width=900,Height=600,MinWidth=390,MinHeight=300};
+        void Close() => child.Close();
+        try
+        {
+            terminalWindow = child;
+            appLock.Locking += Close;
+            child.Closed += (_,_) =>
+            {
+                terminalWindow = null;
+                appLock.Locking -= Close;
+                browser.Dispose();
+            };
+            child.Show();
+            await browser.EnsureCoreWebView2Async(view.CoreWebView2.Environment);
+            if (!child.IsVisible || appLock.IsLocked || exiting) return;
+            var web = browser.CoreWebView2;
+            web.Settings.AreHostObjectsAllowed = web.Settings.IsWebMessageEnabled = false;
+            web.Settings.IsGeneralAutofillEnabled = web.Settings.IsPasswordAutosaveEnabled = false;
+            web.Settings.AreDefaultScriptDialogsEnabled = false;
+            web.Settings.AreDevToolsEnabled = web.Settings.AreDefaultContextMenusEnabled = false;
+            web.Settings.AreBrowserAcceleratorKeysEnabled = false;
+            web.SetVirtualHostNameToFolderMapping("hostdesk.invalid",assets,CoreWebView2HostResourceAccessKind.Deny);
+            web.AddWebResourceRequestedFilter("*",CoreWebView2WebResourceContext.All,CoreWebView2WebResourceRequestSourceKinds.All);
+            web.WebResourceRequested += (_,e) =>
+            {
+                if (e.Request.Method != "GET" || !e.Request.Uri.StartsWith("https://hostdesk.invalid/",StringComparison.Ordinal))
+                    e.Response = web.Environment.CreateWebResourceResponse(null,403,"Blocked","");
+            };
+            web.NewWindowRequested += (_,e) => e.Handled=true;
+            web.PermissionRequested += (_,e) => e.State=CoreWebView2PermissionState.Deny;
+            web.NavigationStarting += (_,e) => e.Cancel=e.Uri != terminal;
+            web.FrameNavigationStarting += (_,e) => e.Cancel=true;
+            web.DownloadStarting += (_,e) => e.Cancel=true;
+            web.WindowCloseRequested += (_,_) => Close();
+            web.DocumentTitleChanged += (_,_) => child.Title=web.DocumentTitle;
+            child.Closing += (_,e) =>
+            {
+                if (exiting || appLock.IsLocked) return;
+                view.CoreWebView2.PostWebMessageAsJson("{\"kind\":\"dock\"}");
+            };
+            args.NewWindow=web;
+        }
+        catch (Exception)
+        {
+            if (child.IsVisible) child.Close();
+        }
+    }
+
+    private static void VerifyInterface()
+    {
+        using var embedded = typeof(App).Assembly.GetManifestResourceStream("HostDesk.interface.sha256")
+            ?? throw new InvalidDataException();
+        using var reader = new StreamReader(embedded);
+        var files = 0;
+        while (reader.ReadLine() is {} line)
+        {
+            var path = Path.Combine(AppContext.BaseDirectory,line[65..].Replace('/',Path.DirectorySeparatorChar));
+            using var input = File.OpenRead(path);
+            if (!Convert.ToHexString(SHA256.HashData(input)).Equals(line[..64],StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException();
+            files++;
+        }
+        if (files == 0) throw new InvalidDataException();
+    }
+
+    private WindowState? previousState;
+    private void Fullscreen(bool enabled)
+    {
+        if (enabled == previousState.HasValue) return;
+        if (enabled)
+        {
+            previousState = MainWindow.WindowState;
+            MainWindow.WindowState = WindowState.Normal;
+            MainWindow.WindowStyle = WindowStyle.None;
+            MainWindow.ResizeMode = ResizeMode.NoResize;
+            MainWindow.WindowState = WindowState.Maximized;
+        }
+        else
+        {
+            MainWindow.WindowState = WindowState.Normal;
+            MainWindow.WindowStyle = WindowStyle.SingleBorderWindow;
+            MainWindow.ResizeMode = ResizeMode.CanResize;
+            MainWindow.WindowState = previousState!.Value;
+            previousState = null;
+        }
+    }
+
     private void Dispatch(string raw)
     {
         if (exiting || raw.Length > 5_000_000) return;
@@ -179,6 +275,7 @@ public partial class App : Application
             || op.ValueKind != JsonValueKind.String) return;
         switch (op.GetString())
         {
+            case "fullscreen": Fullscreen(message.GetProperty("enabled").GetBoolean()); break;
             case "minimize": MainWindow.WindowState = WindowState.Minimized; break;
             case "maximize":
                 MainWindow.WindowState = MainWindow.WindowState == WindowState.Normal

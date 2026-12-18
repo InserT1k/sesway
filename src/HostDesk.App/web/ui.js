@@ -48,7 +48,9 @@ export async function update(op, payload) {
   state.profiles = [...state.profiles.filter(p => !managedIds.has(p.id)),...shared];
   language = state.language;
   document.documentElement.lang = language;
-  document.body.className = state.theme;
+  document.body.classList.remove('light','dark');
+  document.body.classList.add(state.theme);
+  document.body.classList.toggle('compactMode',preference('display',{}).compact === true);
   for (const [key, color] of Object.entries(colors[state.theme]))
     if (key !== 'ansi') document.body.style.setProperty('--' + key.replaceAll('.', '-'), color);
   for (const key of ['sidebar','files']) document.body.style.setProperty('--' + key, state[key] + 'px');

@@ -77,6 +77,35 @@ public sealed class PasswordSafe(string directory, Func<byte[],byte[]> protect, 
         }
     }
 
+    public byte[]? Suspend()
+    {
+        lock (gate)
+        {
+            if (key == null) return null;
+            try { return protect(key); }
+            finally { Dispose(); }
+        }
+    }
+
+    public void Resume(byte[] protectedKey)
+    {
+        lock (gate)
+        {
+            var candidate = unprotect(protectedKey);
+            try
+            {
+                if (new FileInfo(path).Length > 16*1024*1024) throw new InvalidDataException();
+                var data = JsonSerializer.Deserialize<Envelope>(unprotect(File.ReadAllBytes(path))) ?? throw new InvalidDataException();
+                if (!Open(candidate,data.Entries[Guid.Empty],Guid.Empty).AsSpan().SequenceEqual(Context))
+                    throw new CryptographicException();
+                Dispose();
+                key = candidate.ToArray();
+                envelope = data;
+            }
+            finally { CryptographicOperations.ZeroMemory(candidate); }
+        }
+    }
+
     public void Unlock(string password)
     {
         lock (gate)

@@ -139,6 +139,8 @@ internal sealed class Desktop(Window window, EmbeddedRdp rdp, PasswordSafe passw
             if (!OperatingSystem.IsWindowsVersionAtLeast(10,0,19041) ||
                 !SetWindowDisplayAffinity(new System.Windows.Interop.WindowInteropHelper(window).Handle,value ? 0x11u : 0u))
                 throw new NotSupportedException();
+            if (value)
+                foreach (Window child in window.OwnedWindows.Cast<Window>().ToArray()) child.Close();
             privacy = value;
         }
         return privacy;
@@ -158,5 +160,46 @@ internal sealed class Desktop(Window window, EmbeddedRdp rdp, PasswordSafe passw
         tray.ShowBalloonTip(8000,"HostDesk",text,System.Windows.Forms.ToolTipIcon.Warning);
     }
 
+    public Task<bool> HelloConsent() => Hello.Verify(window);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern uint GetClipboardSequenceNumber();
+    private uint? copied;
+    private void ClearSecret()
+    {
+        if (copied != null && copied == GetClipboardSequenceNumber()) Clipboard.Clear();
+        copied = null;
+    }
+
+    public void CopySecret(string text)
+    {
+        var data = new DataObject();
+        data.SetText(text);
+        data.SetData("ExcludeClipboardContentFromMonitorProcessing",new MemoryStream(new byte[4]));
+        Clipboard.SetDataObject(data,true);
+        var stamp = GetClipboardSequenceNumber();
+        copied = stamp;
+        window.Closing -= OnClosing;
+        window.Closing += OnClosing;
+        appLock.Locking -= OnLock;
+        appLock.Locking += OnLock;
+        _ = Expire(stamp);
+    }
+    private async Task Expire(uint stamp)
+    {
+        await Task.Delay(TimeSpan.FromSeconds(20));
+        for (var attempt=0; attempt<10 && stamp==copied; attempt++)
+        {
+            OnLock();
+            if (stamp == copied) await Task.Delay(250);
+        }
+    }
+
+    private void OnClosing(object? sender,System.ComponentModel.CancelEventArgs e) => OnLock();
+    private void OnLock()
+    {
+        try { ClearSecret(); }
+        catch (System.Runtime.InteropServices.COMException) { }
+    }
     public void Copy(string text) => Clipboard.SetText(text);
 }

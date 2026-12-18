@@ -1,5 +1,6 @@
 import { autoRoutes } from './automation.js';
-import { production } from './workbench.js';
+import { approveProduction } from './workbench.js';
+import { platform,environmentBadge,appearance,styleFields } from './appearance.js';
 import { describe } from './wsl.js';
 import { footer } from './resources.js';
 import { highlight } from './highlight.js';
@@ -9,6 +10,47 @@ import { $, el, t, button, input, icon, call, post, modal, confirmAction, notify
 import { showFiles, hideFiles, toggleFiles, refreshFiles } from './files.js';
 
 const tabs = new Map();
+let floating;
+function dock() {
+  if (!floating) return;
+  const tab = floating;
+  floating = null;
+  clearInterval(tab.watch);
+  tab.floating = null;
+  if (tabs.has(tab.id)) {
+    $('#panes').append(tab.pane);
+    if (!active) activate(tab);
+    else { renderTabs(); if (active === tab) tab.fit.fit(); }
+  }
+}
+export async function detach() {
+  if (floating) { floating.floating?.close(); dock(); return; }
+  const tab = active;
+  if (!tab?.term || await call('capturePrivacy')) return notify('privacyDetach');
+  const popup = window.open('terminal.html','_blank','popup,width=900,height=600');
+  if (!popup) return notify('failed');
+  floating = tab;
+  tab.floating = popup;
+  const started = Date.now();
+  tab.watch = setInterval(() => {
+    if (popup.closed || !tabs.has(tab.id)) return dock();
+    if (tab.pane.ownerDocument === popup.document) return;
+    if (Date.now()-started > 12000) { popup.close(); dock(); notify('failed'); return; }
+    if (!popup.document?.querySelector('#detached')) return;
+    popup.document.title = 'HostDesk · '+(tab.label || tab.profile.name);
+    popup.document.body.style.cssText = document.body.style.cssText;
+    popup.document.body.className = state.theme;
+    popup.document.body.append(tab.pane);
+    popup.addEventListener('pagehide',dock,{once:true});
+    popup.addEventListener('keydown',e => {
+      if (e.ctrlKey && e.shiftKey && e.code === 'KeyK') { e.preventDefault(); call('lock'); }
+    });
+    tab.pane.hidden = false;
+    companion = null;
+    activate(sessions().find(other => other !== tab));
+    tab.fit.fit(); tab.term.focus();
+  },150);
+}
 export const sessions = () => [...tabs.values()];
 let grid = false;
 export function gridView() {
@@ -39,8 +81,8 @@ function persist() {
   const ids = new Set(state.profiles.map(p => p.id));
   const stored = [...tabs.values()].filter(tab => ids.has(tab.profile.id)).slice(0,20);
   const layout = {
-    tabs:stored.map(tab => ({ profile:tab.profile.id,label:tab.label ?? '' })),
-    active:stored.indexOf(active), companion:stored.indexOf(companion), direction:orientation,split:ratio
+    tabs:stored.map(tab => ({ profile:tab.profile.id,label:tab.label ?? '',...appearance(tab) })),
+    active:stored.indexOf(active), companion:stored.indexOf(companion), direction:orientation,split:ratio,grid
   };
   writing = writing.then(() => call('layout',{ layout })).catch(notify);
 }
@@ -50,8 +92,12 @@ export function restoreLayout() {
   if (!layout?.tabs.length) return;
   const restored = layout.tabs.map(saved => {
     const profile = state.profiles.find(p => p.id === saved.profile);
-    return profile && !profile.rdp?.external ? openTab(profile,saved.label,false) : null;
+    if (!profile || profile.rdp?.external) return null;
+    const tab = openTab(profile,saved.label,false);
+    if (saved.icon != null) tab.appearance = {icon:saved.icon,color:saved.color};
+    return tab;
   });
+  grid = !!layout.grid;
   orientation = layout.direction;
   ratio = layout.split;
   companion = restored[layout.companion];
@@ -86,7 +132,7 @@ export function split(direction) {
   if (direction && tabs.size < 2) return notify('splitHint');
   grid = false;
   orientation = direction;
-  companion = direction ? [...tabs.values()].reverse().find(t => t !== active) : null;
+  companion = direction ? [...tabs.values()].reverse().find(t => !t.floating && t !== active) : null;
   renderTabs();
   persist();
 }
@@ -108,9 +154,11 @@ export async function rename() {
   const tab = active;
   const field = input('name',tab.label || tab.profile.name);
   field.maxLength = 120;
-  if (await modal('rename',[field],[['cancel',''],['save','ok','primary']],field,() => !!field.value.trim())) {
+  const style = styleFields(tab);
+  if (await modal('rename',[field,...style.fields],[['cancel',''],['save','ok','primary']],field,() => !!field.value.trim())) {
     if (!tabs.has(tab.id)) return;
     tab.label = field.value.trim();
+    await style.save();
     renderTabs();
     persist();
   }
@@ -195,7 +243,7 @@ window.addEventListener('resize',placeRdp);
 export function renderTabs() {
   $('#tabs').replaceChildren();
   const tiled = grid && active?.term && innerWidth > 768 && tabs.size > 1;
-  const visible = tiled ? sessions().filter(t => t.term && t !== active).slice(0,3) : [];
+  const visible = tiled ? sessions().filter(t => t.term && !t.floating && t !== active).slice(0,3) : [];
   const divided = !tiled && companion && innerWidth > 768;
   $('#panes').className = tiled ? 'quad' : divided ? orientation : '';
   separator.hidden = !divided;
@@ -215,10 +263,13 @@ export function renderTabs() {
   if (tabs.size) $('#tabs').append(button('connections',home,'House','icon'));
   for (const tab of tabs.values()) {
     const current = tab === active;
-    const select = button(tab.label || tab.profile.name, () => activate(tab), 'Terminal', '');
-    select.replaceChildren(icon(tab.profile.wsl ? 'PanelTopDashed' : tab.profile.rdp ? 'Monitor' : tab.profile.powerShell ? 'SquareTerminal' : 'Terminal'), el('span','cut',tab.label || tab.profile.name),
+    const select = button(tab.label || tab.profile.name, () => tab.floating ? tab.floating.focus() : activate(tab), 'Terminal', '');
+    const style = appearance(tab);
+    select.replaceChildren(icon(style.icon || platform(tab.profile) || (tab.profile.wsl ? 'PanelTopDashed' : tab.profile.rdp ? 'Monitor' : tab.profile.powerShell ? 'SquareTerminal' : 'Terminal')), el('span','cut',tab.label || tab.profile.name),
       el('small', '', t(tab.status)));
-    if (production(tab)) select.append(el('small','error','PROD'));
+    const marker = environmentBadge(tab.profile);
+    if (marker) select.append(marker);
+    if (style.color) select.style.color = 'var(--'+style.color+')';
     if (tab.recording) select.append(el('small','error',t('recording')));
     const group = el('div', current ? 'tab active' : 'tab', select,
       button('close', () => closeTab(tab), 'X', 'icon','Ctrl+W'));
@@ -227,6 +278,7 @@ export function renderTabs() {
       tab.recording = false;
       renderTabs();
     },'Square','icon'));
+    select.oncontextmenu = event => { event.preventDefault(); activate(tab); if (!tab.floating) rename(); };
     group.draggable = true;
     group.ondragstart = event => {
       grabbed = tab;
@@ -237,7 +289,7 @@ export function renderTabs() {
     $('#tabs').append(group);
     if (current) group.scrollIntoView({ block:'nearest', inline:'nearest' });
     if (tiled) tab.pane.style.order = 0;
-    tab.pane.hidden = !current && !visible.includes(tab) && !(divided && tab === companion);
+    tab.pane.hidden = !tab.floating && !current && !visible.includes(tab) && !(divided && tab === companion);
     tab.pane.classList.toggle('current',current);
     if (tab.term) tab.term.options.theme = theme();
     tab.banner.replaceChildren();
@@ -265,6 +317,7 @@ export function home() {
 }
 
 function activate(tab, save = true) {
+  if (tab?.floating) { tab.floating.focus(); return; }
   if (tab && tab === companion) companion = active;
   if (tab?.profile.rdp) { grid = false; companion = null; }
   active = tab;
@@ -284,6 +337,7 @@ export async function closeTab(tab) {
   if (tab.status === 'connected' && !await confirmAction('closeOne', tab.profile.name, 'close')) return;
   if (companion === tab || active === tab) companion = null;
   tabs.delete(tab.id);
+  if (floating === tab) { tab.floating.close(); dock(); }
   clearTimeout(tab.retryTimer);
   tab.queue?.dispose();
   tab.observer.disconnect();
@@ -346,6 +400,7 @@ window.addEventListener('session', event => {
   const { id, kind, key, data } = event.detail;
   const tab = tabs.get(id);
   const reply = (value = '') => post({ op:'reply',key,value });
+  if (kind === 'dock') return dock();
   if (kind === 'secretFailed') return notify(kind);
   if (!tab) return;
   switch (kind) {
@@ -450,12 +505,15 @@ function resize({ id, status, term }) {
 
 export async function paste(tab, text) {
   if (tab.status !== 'connected' || !text) return;
+  if (/[\r\n]/.test(text)) {
+    try { await approveProduction(tab); } catch { return; }
+  }
   if (text.length > 200000) return notify('invalid');
   if ((state.pasteProtection || sessionPolicy.forcePasteConfirmation) && /[\x00-\x1f\x7f-\x9f]/.test(text)) {
     const preview = text.replace(/[\x00-\x1f\x7f-\x9f]/g, c => '⟨' + c.charCodeAt(0).toString(16) + '⟩' + (c === '\n' ? '\n' : ''));
     if (!await confirmAction('paste',preview,'insert')) return;
   }
-  if (active === tab) tab.term.paste(text);
+  if (active === tab || floating === tab) tab.term.paste(text);
 }
 
 export async function search(tab) {

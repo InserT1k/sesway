@@ -35,7 +35,7 @@ async function launch(wsl = "fixture") {
       addEventListener: (_, receiver) => { window.deliver = receiver; }
     };
   });
-  await page.route('**/*', route => {
+  await page.context().route('**/*', route => {
     const url = new URL(route.request().url());
     if (url.hostname !== 'hostdesk.invalid') return route.abort();
     const file = basename(url.pathname);
@@ -119,6 +119,14 @@ try {
   await page.locator('footer .metric.error').getByText('97%').waitFor();
   await page.locator('footer .metric.warning').waitFor();
   await capture('terminal');
+  await page.keyboard.press('Control+Shift+P');
+  await page.getByPlaceholder('Команда або профіль').fill('Відкріпити');
+  const pendingPopup = page.waitForEvent('popup');
+  await page.keyboard.press('Enter');
+  const floating = await pendingPopup;
+  await floating.locator('#detached .pane').waitFor();
+  await floating.close();
+  await page.locator('#panes .pane:visible').first().waitFor();
   await page.evaluate(async () => {
     const {approveProduction} = await import('/workbench.js');
     window.testConfirmation = 'waiting';

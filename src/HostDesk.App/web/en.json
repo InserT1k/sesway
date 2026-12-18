@@ -549,5 +549,17 @@
   "notifications": "Alerts",
   "addProbe": "Add check",
   "unknownHost": "Unchecked",
-  "probeHint": "Checks run from this PC while the dashboard is open. Use a URL without credentials or query strings."
+  "probeHint": "Checks run from this PC while the dashboard is open. Use a URL without credentials or query strings.",
+  "useHello": "Windows Hello after master password sign-in",
+  "helloFailed": "Windows Hello unavailable or cancelled.",
+  "backupSettings": "Encrypted backup",
+  "restoreSettings": "Restore backup",
+  "backupHint": "Use a separate password of at least 12 characters. Restore replaces profiles, trusted hosts and settings. Private keys and vault stay separate.",
+  "copySecret": "Copy for 20 seconds",
+  "compactMode": "Compact mode",
+  "tabColor": "Tab color",
+  "tabIcon": "Tab icon",
+  "automatic": "Automatic",
+  "detach": "Detach or dock terminal",
+  "privacyDetach": "Disable capture exclusion before detaching."
 }

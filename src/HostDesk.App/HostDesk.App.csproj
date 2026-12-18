@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <TargetFramework>net10.0-windows</TargetFramework>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <OutputType>WinExe</OutputType>
     <ApplicationIcon>HostDesk.ico</ApplicationIcon>
@@ -20,7 +20,7 @@
     <ProjectReference Include="../HostDesk.Tools/HostDesk.Tools.csproj" />
     <ProjectReference Include="../HostDesk.Diagnostics/HostDesk.Diagnostics.csproj" />
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4402.50" />
-    <Content Include="web/*.js;web/*.css;web/index.html;web/en.json;web/uk.json;web/tokens.json;web/build.json;web/vendor/*.js;web/vendor/*.css;web/vendor/*.woff2;web/vendor/*-LICENSE.txt" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="web/*.js;web/*.css;web/*.html;web/en.json;web/uk.json;web/tokens.json;web/build.json;web/vendor/*.js;web/vendor/*.css;web/vendor/*.woff2;web/vendor/*-LICENSE.txt" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../../THIRD-PARTY-NOTICES.md" Link="THIRD-PARTY-NOTICES.md" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <PropertyGroup Condition="'$(WindowsSmoke)' == 'true'">
@@ -29,6 +29,19 @@
   <ItemGroup Condition="'$(WindowsSmoke)' == 'true'">
     <Compile Include="../../tests/windows/Smoke.cs" />
   </ItemGroup>
+  <Target Name="HashInterface" BeforeTargets="PrepareForBuild">
+    <ItemGroup>
+      <Guarded Include="web/*.js;web/*.html;web/*.css;web/*.json;web/vendor/*.js;web/vendor/*.css;web/vendor/*.woff2" Exclude="web/build.json" />
+    </ItemGroup>
+    <GetFileHash Files="@(Guarded)" Algorithm="SHA256">
+      <Output TaskParameter="Items" ItemName="CheckedInterface" />
+    </GetFileHash>
+    <MakeDir Directories="$(IntermediateOutputPath)" />
+    <WriteLinesToFile File="$(IntermediateOutputPath)interface.sha256" Lines="@(CheckedInterface->'%(FileHash) %(Identity)')" Overwrite="true" WriteOnlyWhenDifferent="true" />
+    <ItemGroup>
+      <EmbeddedResource Include="$(IntermediateOutputPath)interface.sha256" LogicalName="HostDesk.interface.sha256" />
+    </ItemGroup>
+  </Target>
   <Target Name="ExcludeDeveloperFiles" AfterTargets="ComputeFilesToPublish">
     <ItemGroup>
       <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)" Condition="'%(ResolvedFileToPublish.Extension)' == '.pdb' Or '%(ResolvedFileToPublish.Extension)' == '.xml'" />

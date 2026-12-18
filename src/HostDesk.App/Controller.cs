@@ -25,6 +25,8 @@ internal interface IDesktop
     string ReadClipboard();
     void Alert(string text) { }
     void Copy(string text);
+    void CopySecret(string text) => throw new NotSupportedException();
+    Task<bool> HelloConsent() => Task.FromResult(false);
     bool CapturePrivacy(bool? enabled) => false;
     KeyVault? Vault => null;
     Task Generate(string path, string algorithm, string comment) => throw new NotSupportedException();
@@ -200,7 +202,7 @@ internal sealed class Controller(Store store, string local, Action<object> send,
             var profile = ProfileValue();
             return sharedProfiles.GetValueOrDefault(profile.Id,profile);
         }
-        bool audit = op is "relay" or "writeDocument" or "folder" or "master" or "forgetSecret" or "saveSecret" or "lock" or "offlineUpdate" or "connect" or "transfer" or "manage" or "save" or "remove" or "settings" or "import"
+        bool audit = op is "hello" or "backupSettings" or "restoreSettings" or "copySecret" or "relay" or "writeDocument" or "folder" or "master" or "forgetSecret" or "saveSecret" or "lock" or "offlineUpdate" or "connect" or "transfer" or "manage" or "save" or "remove" or "settings" or "import"
             or "installKey" or "renameKey" or "addAgent" or "changePhrase" or "elevate" or "export" or "importKey" or "generateKey" or "removeKey" or "rdp" or "forget" or "bundle";
         string auditName = op == "connect" ? "disconnect" : op;
         try
@@ -298,6 +300,48 @@ internal sealed class Controller(Store store, string local, Action<object> send,
                     break;
                 case "security":
                     data = new { configured = desktop.Passwords.Configured, saved = desktop.Passwords.Saved() };
+                    break;
+                case "hello":
+                    var enableHello = message.GetProperty("enable").GetBoolean();
+                    if (enableHello && (!desktop.Passwords.Configured || !await desktop.HelloConsent()))
+                        throw new ServerError("helloFailed");
+                    await Task.Run(() => store.Update(w => w with {Preferences=new(w.Preferences){["hello"]=enableHello ? "true" : "false"}}));
+                    break;
+                case "copySecret":
+                    var sourceProfile = store.Current.Profiles.Single(p => p.Id == message.GetProperty("profileId").GetGuid());
+                    var identity = store.Current.Hosts.GetValueOrDefault(sourceProfile.Endpoint)?.Sha256;
+                    var secretText = desktop.Passwords.Read(sourceProfile,identity) ?? throw new UnauthorizedAccessException();
+                    desktop.CopySecret(secretText);
+                    break;
+                case "backupSettings":
+                case "restoreSettings":
+                    var restoring = op == "restoreSettings";
+                    if (restoring && !tabs.IsEmpty) throw new ServerError("updateOpenSessions");
+                    var backupFile = restoring ? desktop.OpenFile() : desktop.SaveFile("HostDesk.hdb");
+                    if (desktop.IsLocked) throw new UnauthorizedAccessException();
+                    var passphrase = Get("password");
+                    await Task.Run(() =>
+                    {
+                        if (restoring)
+                        {
+                            if (new FileInfo(backupFile).Length > SettingsBackup.Limit) throw new InvalidDataException();
+                            var restored = SettingsBackup.Import(File.ReadAllBytes(backupFile),passphrase);
+                            restored.Preferences.Remove("hello");
+                            if (!tabs.IsEmpty) throw new ServerError("updateOpenSessions");
+                            store.Update(_ => restored with {PasteProtection=policy.ForcePasteConfirmation || restored.PasteProtection});
+                        }
+                        else
+                        {
+                            var payload = SettingsBackup.Export(store.Current,passphrase);
+                            var partial = backupFile + "." + Guid.NewGuid();
+                            try
+                            {
+                                File.WriteAllBytes(partial,payload);
+                                File.Move(partial,backupFile,true);
+                            }
+                            finally { File.Delete(partial); }
+                        }
+                    });
                     break;
                 case "master":
                     await Task.Run(() => desktop.Passwords.Configure(Get("current"),Get("password")));

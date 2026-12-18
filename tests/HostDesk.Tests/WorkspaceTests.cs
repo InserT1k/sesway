@@ -10,6 +10,49 @@ public sealed class WorkspaceTests : IDisposable
     private static readonly HostKey Key = new("ssh-ed25519", "SHA256:fixture", "test", DateTimeOffset.UtcNow);
 
     [Fact]
+    public void SettingsBackupAuthenticatesTheEntireWorkspace()
+    {
+        var password = Guid.NewGuid().ToString();
+        var source = new Workspace().Upsert(Profile);
+        var data = SettingsBackup.Export(source,password);
+        Assert.DoesNotContain(Profile.Host,System.Text.Encoding.UTF8.GetString(data));
+        Assert.Equal(source.Profiles.Single(),SettingsBackup.Import(data,password).Profiles.Single());
+        Assert.ThrowsAny<System.Security.Cryptography.CryptographicException>(() => SettingsBackup.Import(data,Guid.NewGuid().ToString()));
+        data[^1] ^= 1;
+        Assert.ThrowsAny<System.Security.Cryptography.CryptographicException>(() => SettingsBackup.Import(data,password));
+        Assert.Throws<InvalidDataException>(() => SettingsBackup.Import([],password));
+        Assert.Throws<InvalidDataException>(() => SettingsBackup.Export(source,""));
+    }
+
+    [Fact]
+    public void UnlockTicketExpiresOnMasterRotation()
+    {
+        using var safe = new PasswordSafe(root.FullName,b => b.ToArray(),b => b.ToArray());
+        var password = Guid.NewGuid().ToString();
+        safe.Configure("",password);
+        var ticket = safe.Suspend()!;
+        Assert.True(safe.Locked);
+        Assert.Null(safe.Suspend());
+        safe.Resume(ticket);
+        Assert.False(safe.Locked);
+        safe.Configure(password,Guid.NewGuid().ToString());
+        safe.Dispose();
+        Assert.ThrowsAny<System.Security.Cryptography.CryptographicException>(() => safe.Resume(ticket));
+        Assert.True(safe.Locked);
+    }
+
+    [Fact]
+    public void MovingParentPreservesNestedProfileAndRejectsCycles()
+    {
+        var source = new Workspace().Folder("","East").Folder("","East/DB").Upsert(Profile with {Group="East/DB"});
+        var moved = source.Folder("East","West");
+        Assert.Equal("West/DB",moved.Profiles.Single().Group);
+        Assert.Contains("West/DB",moved.Folders);
+        Assert.Throws<InvalidDataException>(() => moved.Folder("West","West/A"));
+        Assert.Throws<InvalidDataException>(() => moved.Folder("","A//B"));
+    }
+
+    [Fact]
     public void BackupRestoresLastGoodStateOnlyWithConsent()
     {
         var store = new Store(root.FullName);

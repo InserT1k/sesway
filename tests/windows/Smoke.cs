@@ -106,6 +106,12 @@ public partial class App
             await web.ExecuteScriptAsync("document.querySelector('#tree .item').dispatchEvent(new MouseEvent('dblclick'))");
             step = "PowerShell prompt via ConPTY";
             await WaitFor("document.querySelector('.xterm-rows')?.textContent.includes('PS ')");
+            step = "Detaching and docking PowerShell without restarting the session";
+            await web.ExecuteScriptAsync("void import('./sessions.js').then(m => m.detach())");
+            await WaitFor("!document.querySelector('#panes .pane')");
+            if (terminalWindow?.IsVisible != true) throw new InvalidOperationException("Missing terminal window");
+            terminalWindow.Close();
+            await WaitFor("document.querySelector('#panes .xterm-rows')?.textContent.includes('PS ')");
             foreach (var width in new[] { 1280, 768, 390 })
             {
                 MainWindow.Width = width;

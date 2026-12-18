@@ -162,3 +162,7 @@ body.focusMode :is(#bar,#side,#left,footer,#sessionTools) { display:none; }
 .fleetTable { width:100%; border-collapse:collapse; font-variant-numeric:tabular-nums; }
 .fleetTable td,.fleetTable th { padding:8px; text-align:left; white-space:nowrap; border-bottom:1px solid var(--border-subtle); }
 .fleetTable th { background:var(--surface-2); position:sticky; top:0; }
+#tree details details { margin-left:12px; border-left:1px solid var(--border-subtle); }
+.compactMode #tree .item,.compactMode #tree summary,.compactMode #sessionTools button { min-height:25px; height:25px; padding-block:2px; font-size:12px; }
+.compactMode .serviceRow { padding-block:7px; }
+.compactMode .workTools { padding-block:6px; }

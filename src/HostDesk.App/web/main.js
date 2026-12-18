@@ -1,5 +1,5 @@
 import { tunnels,snippets } from './automation.js';
-import { admin,securityCheck,guard,databasePorts } from './linux.js';
+import { database,admin,securityCheck,guard,databasePorts } from './linux.js';
 import { describe,launchWsl,wslFields } from './wsl.js';
 import { dashboard,monitor,highlightOn,toggleHighlight } from './resources.js';
 import { logs } from './liveLogs.js';
@@ -10,7 +10,8 @@ import { tools, logViewer } from './tools.js';
 import { keyManager } from './keys.js';
 import { exchange } from './exchange.js';
 import { $, el, t, call, icon, button, input, modal, confirmAction, notify, state, settings, update, post, init, date } from './ui.js';
-import { workspaces,gridView,sessions,home, active, openTab, restoreLayout, setSessionPolicy, renderTabs, split, switchPane, rename, saveBuffer, recordSession, closeTab, cycle, shortcut } from './sessions.js';
+import { platform,environmentBadge,compactMode } from './appearance.js';
+import { detach,workspaces,gridView,sessions,home, active, openTab, restoreLayout, setSessionPolicy, renderTabs, split, switchPane, rename, saveBuffer, recordSession, closeTab, cycle, shortcut } from './sessions.js';
 import { toggleFiles, showFiles } from './files.js';
 
 const policy = await call('policy');
@@ -280,7 +281,7 @@ async function edit(profile = {},preset = '') {
 }
 
 const protocol = p => p.wsl ? 'WSL' : p.rdp ? 'RDP' : p.powerShell ? p.powerShell.remote ? 'WinRM' : 'PS' : 'SSH';
-const symbol = p => p.wsl ? 'PanelTopDashed' : p.rdp ? 'Monitor' : p.powerShell ? 'SquareTerminal' : 'Terminal';
+const symbol = p => platform(p) || (p.wsl ? 'PanelTopDashed' : p.rdp ? 'Monitor' : p.powerShell ? 'SquareTerminal' : 'Terminal');
 const editable = p => !p.shared && !policy.disableProfiles;
 const saveProfile = profile => update('save',{ profile });
 let dragged;
@@ -338,8 +339,8 @@ async function nameDialog(title,value,save) {
   await result;
 }
 
-function folderDialog(before = '') {
-  return nameDialog(before ? 'renameFile' : 'addFolder',before,async after => {
+function folderDialog(before = '',prefix = '') {
+  return nameDialog(before ? 'renameFile' : 'addFolder',before || prefix,async after => {
     filter.value = '';
     collapsed.delete(after);
     await update('folder',{ before,after });
@@ -374,8 +375,13 @@ function renderTree() {
   const query = filter.value.trim().toLowerCase();
   const tree = $('#tree');
   const groups = new Map();
+  const branches = new Map();
   const folders = new Set([...state.folders,...state.profiles.map(p => p.group)].filter(Boolean));
-  for (const name of [...folders].sort((a,b) => a.localeCompare(b,state.language))) groups.set(name,[]);
+  for (const path of [...folders]) {
+    let parent = path;
+    while (parent.lastIndexOf('/') > 0) { parent = parent.slice(0,parent.lastIndexOf('/')); folders.add(parent); }
+  }
+  for (const name of [...folders].sort((a,b) => a.split('/').length-b.split('/').length || a.localeCompare(b,state.language))) groups.set(name,[]);
   groups.set('',[]);
   const stars = [];
   for (const p of state.profiles.toSorted((a,b) => a.name.localeCompare(b.name,state.language))) {
@@ -389,7 +395,7 @@ function renderTree() {
   function group(name,profiles) {
     const star = name === null;
     if (!profiles.length && (!name || query && !name.toLowerCase().includes(query))) return;
-    const label = star ? t('favorite') : name || t('ungrouped');
+    const label = star ? t('favorite') : name?.split('/').at(-1) || t('ungrouped');
     const summary = el('summary','',icon('ChevronRight'),icon(star ? 'Star' : 'Folder'),el('strong','cut grow',label),el('small','',profiles.length));
     const block = el('details','',summary);
     block.open = !!query || !collapsed.has(name);
@@ -397,8 +403,8 @@ function renderTree() {
       if (!query && block.isConnected) block.open ? collapsed.delete(name) : collapsed.add(name);
     };
     if (!policy.disableProfiles && !star) {
-      const items = [['new',() => edit({ group:name }),'Plus'],rootItems[1]];
-      if (name && state.folders.includes(name)) items.push(
+      const items = [['new',() => edit({ group:name }),'Plus'],name ? ['addFolder',() => folderDialog('',name+'/'),'FolderPlus'] : rootItems[1]];
+      if (name && (state.folders.includes(name) || state.folders.some(f => f.startsWith(name+'/')))) items.push(
         ['renameFile',() => folderDialog(name),'Pencil'],
         ['remove',async () => {
           if (await confirmAction('remove',label+'\n'+t('removeFolder'),'remove')) await update('folder',{ before:name,after:'' });
@@ -407,6 +413,7 @@ function renderTree() {
       block.ondragover = e => { if (dragged) { e.preventDefault(); block.classList.add('drop'); } };
       block.ondragleave = () => block.classList.remove('drop');
       block.ondrop = e => {
+        e.stopPropagation();
         e.preventDefault();
         block.classList.remove('drop');
         collapsed.delete(name);
@@ -419,6 +426,8 @@ function renderTree() {
       if (query && start >= 0) label.replaceChildren(profile.name.slice(0,start),
         el('mark','',profile.name.slice(start,start+query.length)),profile.name.slice(start+query.length));
       const row = el('button','item',icon(symbol(profile)),label,el('small','',protocol(profile)));
+      const marker = environmentBadge(profile);
+      if (marker) row.append(marker);
       if (profile.shared) row.append(icon('LockKeyhole'));
       row.title = describe(profile)+' · '+t('treeHelp');
       row.classList.toggle('active',(selected?.id ?? active?.profile.id) === profile.id);
@@ -436,7 +445,9 @@ function renderTree() {
     }
     if (!profiles.length && !policy.disableProfiles)
       block.append(button('addHere',() => edit({ group:name }),'Plus','link'));
-    tree.append(block);
+    const parent = name?.includes('/') ? branches.get(name.slice(0,name.lastIndexOf('/'))) : null;
+    (parent || tree).append(block);
+    if (name) branches.set(name,block);
   }
   group(null,stars);
   for (const [name,profiles] of groups) group(name,profiles);
@@ -699,7 +710,7 @@ const defaults = {
 
 function commands() {
   const actions = {
-    workspaces,lock,commands:palette,quick:() => quick.focus(),profiles:toggleSide,theme:toggleTheme,
+    compactMode,workspaces,lock,commands:palette,quick:() => quick.focus(),profiles:toggleSide,theme:toggleTheme,
     settings:preferences,keys:keyManager,log:logViewer,bindings:editBindings
   };
   if (!policy.disableTools) Object.assign(actions,{tools,dashboard:() => dashboard(sessions)});
@@ -711,7 +722,7 @@ function commands() {
     copy:() => launch(active.profile)
   });
   if (active?.term) Object.assign(actions,{
-    gridView,focusMode,
+    gridView,focusMode,detach,
     vertical:() => split('vertical'),horizontal:() => split('horizontal'),single:() => split(''),
     copyText:() => shortcut('KeyC'),insert:() => shortcut('KeyV'),search:() => shortcut('KeyF'),
     saveBuffer,rename
@@ -721,7 +732,7 @@ function commands() {
     actions.compose = () => compose(active);
     if (!active.profile.powerShell && !policy.disableTools) Object.assign(actions,{
       resources:() => monitor(active),liveLogs:() => logs(active,'systemd',{ action:'journal' }),
-      snippets:() => snippets(active),linuxAdmin:() => admin(active),linuxAudit:() => securityCheck(active),
+      databases:() => database(active),snippets:() => snippets(active),linuxAdmin:() => admin(active),linuxAudit:() => securityCheck(active),
       ...(!active.profile.wsl && !active.profile.legacy ? {tunnels:() => tunnels(active),databasePorts:() => databasePorts(active)} : {}),
       ...(!active.profile.wsl ? {harden:() => guard(active)} : {}),
       Docker:() => docker(active),Kubernetes:() => kube(active)
@@ -796,7 +807,7 @@ async function palette() {
 }
 
 function focusMode() {
-  document.body.classList.toggle('focusMode');
+  post({op:'fullscreen',enabled:document.body.classList.toggle('focusMode')});
   window.dispatchEvent(new Event('resize'));
 }
 document.addEventListener('keydown', event => {
@@ -834,7 +845,7 @@ splitter('#left','sidebar',200,420);
 splitter('#right','files',240,800);
 window.addEventListener('workspace',render);
 window.addEventListener('activeTab',() => {
-  if (!active?.term) document.body.classList.remove('focusMode');
+  if (!active?.term && document.body.classList.contains('focusMode')) focusMode();
   selected = active?.profile;
   render();
 });
