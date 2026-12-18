@@ -266,6 +266,7 @@ msquic.dll
 netstandard.dll
 runtimes/win-x64/native/WebView2Loader.dll
 vcruntime140_cor3.dll
+web/automation.js
 web/build.json
 web/desktop.css
 web/editor.js

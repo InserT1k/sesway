@@ -512,5 +512,18 @@
   "workspaceHint": "Save a name and personal profile tabs on this PC. Restoring never connects automatically.",
   "workspaceLimit": "Up to 30 sets and 20 tabs on restore.",
   "production": "Confirm production change",
-  "confirmProduction": "Type the host address without the port"
+  "confirmProduction": "Type the host address without the port",
+  "bastion": "Bastion · connect first",
+  "direct": "Direct connection",
+  "openGateway": "Open exactly one SSH session to the selected bastion.",
+  "tunnels": "SSH tunnels",
+  "autoRoutes": "Auto-start",
+  "startTunnel": "Open tunnel",
+  "forgetRoute": "Forget auto-start",
+  "snippets": "My scripts",
+  "newSnippet": "New script",
+  "category": "Category",
+  "commandHistory": "Runs on this server",
+  "variableHint": "Enter a sh command. Use unquoted {{name}} placeholders as individual arguments. Do not include passwords or tokens.",
+  "runMany": "Run on servers"
 }

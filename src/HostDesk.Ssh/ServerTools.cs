@@ -45,6 +45,8 @@ public sealed record ServerPlan(string Command,string? Input = null,bool Changes
         var n = r.Lines.ToString(System.Globalization.CultureInfo.InvariantCulture);
         switch (r.Action)
         {
+            case "script" when r.Value.Length is > 0 and <= 65536 && !r.Value.Contains('\0'):
+                return new("/bin/sh -s --",r.Value.ReplaceLineEndings("\n")+"\n",true,Log:true);
             case "metrics": return new(Snapshot);
             case "journal":
                 if (r.Name.Length > 0 && !Regex.IsMatch(r.Name,@"\A[a-zA-Z0-9][a-zA-Z0-9_.@:-]{0,190}\z"))
@@ -228,6 +230,7 @@ internal static class ServerTools
                 _ when Has("notfound") || Has("no such container") => "resourceGone",
                 _ when plan.Input == LinuxTools.Harden => "linuxGuardError",
                 _ when plan.Input == LinuxTools.Check => "metricsUnavailable",
+                _ when plan.Command == "/bin/sh -s --" => "serviceFailed",
                 _ when plan.Input != null => "patchFailed",
                 _ => "serviceFailed"
             });

@@ -135,6 +135,12 @@ public class ConnectionTests
             }
             session.StopForwards();
             Assert.Empty(session.DatabasePorts("list",0));
+            using (var viaAuth = Auth())
+            using (var inner = await Session.Open(profile,viaAuth,_ => true,80,24,token,session))
+            {
+                var routed = await inner.Execute(ServerPlan.Build(new("metrics")),token);
+                Assert.Contains("disk ",routed.Text);
+            }
             var snapshot = await session.Execute(ServerPlan.Build(new("metrics")),token);
             Assert.Contains("disk ",snapshot.Text);
             var pods = await session.Execute(ServerPlan.Build(new("resources","staging","default",Kind:"pods")),token);

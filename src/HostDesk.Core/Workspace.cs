@@ -7,7 +7,7 @@ public sealed record Profile(string Name, string Host, string User, int Port = 2
     string Auth = "password", string Group = "", string Tags = "", string Environment = "",
     string Note = "", string Directory = ".", int KeepAlive = 30, int Timeout = 20,
     int Scrollback = 10000, bool Favorite = false, Guid Id = default, Rdp? Rdp = null, PowerShellOptions? PowerShell = null, Guid? KeyId = null, string StartupCommand = "",
-    bool RetryAuto = false, bool Legacy = false, string TerminalType = "xterm-256color", string KeyPath = "", WslOptions? Wsl = null)
+    bool RetryAuto = false, bool Legacy = false, string TerminalType = "xterm-256color", string KeyPath = "", WslOptions? Wsl = null, Guid? Via = null)
 {
     [JsonIgnore]
     public bool LocalShell => PowerShell != null || Wsl != null;
@@ -17,6 +17,7 @@ public sealed record Profile(string Name, string Host, string User, int Port = 2
 
     public void Validate()
     {
+        if (Via != null && (Via == Id || Via == Guid.Empty || Legacy || Rdp != null || LocalShell)) throw new InvalidDataException();
         Rdp?.Validate();
         PowerShell?.Validate();
         Wsl?.Validate();
@@ -68,6 +69,7 @@ public sealed record Workspace
     public bool PasteProtection { get; init; } = true;
     public int Sidebar { get; init; } = 304;
     public string[] Folders { get; init; } = [];
+    public Dictionary<string,string> Preferences { get; init; } = [];
     public int LockMinutes { get; init; } = 15;
 
     public Workspace Folder(string before, string after)
@@ -111,6 +113,8 @@ public sealed record Workspace
     public void Validate()
     {
         Layout?.Validate();
+        if (Preferences == null || Preferences.Count > 12 || Preferences.Any(p => p.Value == null || p.Value.Length > 512000))
+            throw new InvalidDataException();
         if (Version != 1) throw new NotSupportedException();
         if (Bindings == null || Bindings.Count > 64 || Bindings.Any(pair => pair.Key.Length > 50 || pair.Value == null ||
             !System.Text.RegularExpressions.Regex.IsMatch(pair.Value, @"^Ctrl\+(Shift\+)?([A-Z]|Tab|,)$")))
@@ -132,7 +136,7 @@ public sealed record Workspace
     }
 }
 
-public sealed class Store(string directory)
+public sealed class Store(string directory, Func<byte[],byte[]>? protect = null, Func<byte[],byte[]>? unprotect = null)
 {
     public static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { MaxDepth = 12 };
     private readonly string path = Path.Combine(directory, "workspace.json");
@@ -140,11 +144,16 @@ public sealed class Store(string directory)
     private readonly object gate = new();
     public Workspace Current { get; private set; } = new();
 
-    private static Workspace Read(string file)
+    private static readonly byte[] Header = "HDW2"u8.ToArray();
+    private Workspace Read(string file)
     {
         using var stream = File.OpenRead(file);
         if (stream.Length > Limit) throw new InvalidDataException();
-        var value = JsonSerializer.Deserialize<Workspace>(stream, Json) ?? throw new InvalidDataException();
+        var bytes = new byte[stream.Length];
+        stream.ReadExactly(bytes);
+        if (bytes.AsSpan().StartsWith(Header))
+            bytes = (unprotect ?? throw new InvalidDataException())(bytes[Header.Length..]);
+        var value = JsonSerializer.Deserialize<Workspace>(bytes, Json) ?? throw new InvalidDataException();
         value.Validate();
         return value with { Folders = value.Folders.Concat(value.Profiles.Select(p => p.Group))
             .Where(s => s != "").Distinct().ToArray() };
@@ -162,6 +171,36 @@ public sealed class Store(string directory)
             if (File.Exists(path)) File.Move(path, path + ".bad-" + Guid.NewGuid());
             Update(_ => restored);
         }
+        // Migrate both copies independently, including recovery from an interrupted migration.
+        if (protect != null)
+        {
+            foreach (var file in new[] { path + ".bak", path })
+            {
+                if (!File.Exists(file)) continue;
+                using (var input = File.OpenRead(file))
+                {
+                    var header = new byte[Header.Length];
+                    if (input.Read(header) == header.Length && header.SequenceEqual(Header)) continue;
+                }
+                var temp = file+"."+Guid.NewGuid();
+                try
+                {
+                    if (new FileInfo(file).Length > Limit) throw new InvalidDataException();
+                    var plaintext = File.ReadAllBytes(file);
+                    var cipher = protect(plaintext);
+                    if (cipher.Length+Header.Length > Limit || unprotect == null || !unprotect(cipher).SequenceEqual(plaintext))
+                        throw new InvalidDataException();
+                    using (var output = new FileStream(temp,FileMode.CreateNew,FileAccess.Write))
+                    {
+                        output.Write(Header);
+                        output.Write(cipher);
+                        output.Flush(true);
+                    }
+                    File.Move(temp,file,true);
+                }
+                finally { File.Delete(temp); }
+            }
+        }
     }
 
     public Workspace Update(Func<Workspace, Workspace> edit)
@@ -175,7 +214,12 @@ public sealed class Store(string directory)
             {
                 using (var stream = new FileStream(temp, FileMode.CreateNew, FileAccess.Write))
                 {
-                    JsonSerializer.Serialize(stream, next, Json);
+                    if (protect == null) JsonSerializer.Serialize(stream,next,Json);
+                    else
+                    {
+                        stream.Write(Header);
+                        stream.Write(protect(JsonSerializer.SerializeToUtf8Bytes(next,Json)));
+                    }
                     if (stream.Length > Limit) throw new InvalidDataException();
                     stream.Flush(true);
                 }

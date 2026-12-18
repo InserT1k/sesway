@@ -12,6 +12,11 @@ module.exports = (accept,reject,{ command }) => {
     channel.exit(status);
     channel.end();
   };
+  if (command === '/bin/sh -s --') {
+    channel.on('data',() => {});
+    channel.on('end',() => send('script-output'));
+    return;
+  }
   if (command === '/bin/sh -s') {
     let script = '';
     channel.on('data',chunk => script += chunk);

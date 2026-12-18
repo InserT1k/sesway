@@ -1,10 +1,11 @@
+import { autoRoutes } from './automation.js';
 import { production } from './workbench.js';
 import { describe } from './wsl.js';
 import { footer } from './resources.js';
 import { highlight } from './highlight.js';
 import { configure } from './security.js';
 import { transfers } from './transfers.js';
-import { $, el, t, button, input, icon, call, post, modal, confirmAction, notify, state, colors, date, update } from './ui.js';
+import { $, el, t, button, input, icon, call, post, modal, confirmAction, notify, state, colors, preference, remember, date, update } from './ui.js';
 import { showFiles, hideFiles, toggleFiles, refreshFiles } from './files.js';
 
 const tabs = new Map();
@@ -359,6 +360,7 @@ window.addEventListener('session', event => {
       tab.everConnected = true;
       tab.status = kind;
       tab.files = data.files;
+      if (!sessionPolicy.disableTools) autoRoutes(tab);
       if (tab.files) tab.queue = transfers(tab,() => refreshFiles(tab));
       renderTabs();
       if (tab.term) resize(tab);
@@ -581,7 +583,7 @@ export async function workspaces() {
   const key = 'profileSets';
   let sets = [];
   try {
-    const items = JSON.parse(localStorage.getItem(key) || '[]');
+    const items = preference('sets',JSON.parse(localStorage.getItem(key) || '[]'));
     sets = items.filter(s => typeof s.name === 'string' && Array.isArray(s.ids)).slice(0,30);
   } catch { return notify('invalid'); }
   const holder = el('div','stack');
@@ -589,8 +591,8 @@ export async function workspaces() {
   name.maxLength = 55;
   const error = el('small','error');
   const stored = sessions().filter(s => state.profiles.some(p => p.id === s.profile.id && !p.shared && !p.rdp?.external));
-  const persistSets = () => {
-    try { localStorage.setItem(key,JSON.stringify(sets)); draw(); }
+  const persistSets = async () => {
+    try { await remember('sets',sets); localStorage.removeItem(key); draw(); }
     catch { error.textContent = t('denied'); }
   };
   function draw() {
@@ -601,7 +603,8 @@ export async function workspaces() {
         if (profiles.length + tabs.size > 20) { error.textContent = t('workspaceLimit'); return; }
         holder.closest('dialog').close();
         const opened = profiles.map(profile => openTab(profile,'',false));
-        grid = false;
+        grid = !!set.grid;
+        ratio = set.ratio ?? 50;
         orientation = opened.length > 1 && !opened.some(s => s.profile.rdp) && ['horizontal','vertical'].includes(set.direction) ? set.direction : '';
         companion = orientation ? opened[1] : null;
         activate(opened[0]);
@@ -622,7 +625,7 @@ export async function workspaces() {
     if (!label || sets.some(s => s.name === label)) { error.textContent = t('invalid'); return; }
     if (sets.length >= 30 || stored.length > 20) { error.textContent = t('workspaceLimit'); return; }
     const ids = [...new Set([active,companion,...stored])].filter(s => stored.includes(s)).map(s => s.profile.id);
-    sets.push({name:label,ids,direction:orientation});
+    sets.push({name:label,ids,direction:orientation,ratio,grid});
     error.textContent = name.value = '';
     persistSets();
   },'Save');

@@ -55,6 +55,15 @@ export async function update(op, payload) {
   window.dispatchEvent(new Event('workspace'));
 }
 
+export function preference(key,initial = []) {
+  try { return JSON.parse(state.preferences?.[key]) ?? initial; } catch { return initial; }
+}
+export async function remember(name,data) {
+  const value = JSON.stringify(data);
+  await call('preference',{name,value});
+  state.preferences ??= {};
+  state.preferences[name] = value;
+}
 export function settings(changes) {
   const { theme, language, darkTerminal, pasteProtection, sidebar, files } = state;
   return update('settings', { theme, language, darkTerminal, pasteProtection, sidebar, files, bindings:state.bindings, ...changes });

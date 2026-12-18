@@ -7,7 +7,7 @@ using Renci.SshNet.Common;
 namespace HostDesk.Ssh;
 
 public sealed class UntrustedHostException : Exception;
-public sealed class Session : ITerminal
+public sealed partial class Session : ITerminal
 {
     private readonly SshClient ssh;
     private readonly SftpClient sftp;
@@ -49,10 +49,17 @@ public sealed class Session : ITerminal
 
     // Run on a worker. SSH.NET raises trust challenges synchronously on the transport thread.
     public static async Task<Session> Open(Profile profile, AuthenticationMethod auth,
-        Func<HostKey, bool> verify, uint columns, uint rows, CancellationToken token)
+        Func<HostKey, bool> verify, uint columns, uint rows, CancellationToken token, Session? gateway = null)
     {
         profile.Validate();
-        var session = new Session(profile, auth);
+        var hop = gateway?.OpenGateway(profile.Host,profile.Port);
+        Session session;
+        try
+        {
+            session = new Session(hop == null ? profile : profile with { Host="127.0.0.1",Port=hop.Value.Port },auth);
+            session.closeGateway = hop?.Close;
+        }
+        catch { hop?.Close(); throw; }
         string? pin = null;
         bool rejected = false;
         void VerifyKey(object? sender, HostKeyEventArgs args)
@@ -174,6 +181,8 @@ public sealed class Session : ITerminal
                 finally { current.Dispose(); }
             }
             forwards.Clear();
+            foreach (var tunnel in tunnels.Values) RemoveForward(tunnel);
+            tunnels.Clear();
         }
     }
 
@@ -184,5 +193,6 @@ public sealed class Session : ITerminal
         shell?.Dispose();
         ssh.Dispose();
         sftp.Dispose();
+        closeGateway?.Invoke();
     }
 }

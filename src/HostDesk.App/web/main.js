@@ -1,3 +1,4 @@
+import { tunnels,snippets } from './automation.js';
 import { admin,securityCheck,guard,databasePorts } from './linux.js';
 import { describe,launchWsl,wslFields } from './wsl.js';
 import { dashboard,monitor,highlightOn,toggleHighlight } from './resources.js';
@@ -129,6 +130,10 @@ async function edit(profile = {},preset = '') {
   const sshOptions = el('div','fields wide',terminalField,
     el('label','row wide',retry,t('retryAuto')),el('label','row wide',legacy,t('legacy') + (legacy.disabled ? ' · ' + t('managedPolicy') : '')),
     el('p','hint wide',t('legacyWarning')));
+  const via = select({'':t('direct'),...Object.fromEntries(state.profiles.filter(p => p.id !== profile.id &&
+    !p.legacy && !p.powerShell && !p.wsl && !p.rdp).map(p => [p.id,p.name]))},profile.via || '');
+  if (profile.via && !via.value) { via.add(new Option(t('openGateway'),profile.via)); via.value = profile.via; }
+  sshOptions.append(el('label','wide',t('bastion'),via));
   advanced.append(sshOptions);
   const ps = profile.powerShell;
   const linux = wslFields(profile.wsl);
@@ -209,6 +214,7 @@ async function edit(profile = {},preset = '') {
         keyPath.focus();
         return false;
       }
+      next.via = sshOptions.hidden ? null : via.value || null;
       next.retryAuto = !sshOptions.hidden && retry.checked;
       next.legacy = !sshOptions.hidden && legacy.checked;
       next.terminalType = terminal.value;
@@ -634,6 +640,8 @@ function render() {
     },'Highlighter','icon');
     color.classList.toggle('accent',highlightOn());
     color.setAttribute('aria-pressed',highlightOn());
+    if (!tab.profile.powerShell && !policy.disableTools) strip.append(button('snippets',() => snippets(tab),'NotebookTabs','icon'));
+    if (!tab.profile.powerShell && !tab.profile.wsl && !tab.profile.legacy && !policy.disableTools) strip.append(button('tunnels',() => tunnels(tab),'Cable','icon'));
     if (!tab.profile.powerShell && !policy.disableTools) strip.append(button('library',() => library(tab),'BookOpen','icon'));
     strip.append(el('span','grow'),button('compose',() => compose(tab),'CodeXml'),color,
       button('search',() => shortcut('KeyF'),'Search','icon','Ctrl+Shift+F'));
@@ -713,8 +721,8 @@ function commands() {
     actions.compose = () => compose(active);
     if (!active.profile.powerShell && !policy.disableTools) Object.assign(actions,{
       resources:() => monitor(active),liveLogs:() => logs(active,'systemd',{ action:'journal' }),
-      linuxAdmin:() => admin(active),linuxAudit:() => securityCheck(active),
-      ...(!active.profile.wsl && !active.profile.legacy ? {databasePorts:() => databasePorts(active)} : {}),
+      snippets:() => snippets(active),linuxAdmin:() => admin(active),linuxAudit:() => securityCheck(active),
+      ...(!active.profile.wsl && !active.profile.legacy ? {tunnels:() => tunnels(active),databasePorts:() => databasePorts(active)} : {}),
       ...(!active.profile.wsl ? {harden:() => guard(active)} : {}),
       Docker:() => docker(active),Kubernetes:() => kube(active)
     });

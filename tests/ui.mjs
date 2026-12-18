@@ -143,6 +143,18 @@ try {
   await page.locator('.resourceBody pre').getByText(/nginx/).waitFor();
   await dismiss();
   await dismiss();
+  await openTool('Мої сценарії');
+  await click('Новий сценарій');
+  await nameField().fill('Disk QA');
+  await page.locator('dialog form textarea').fill('df -h');
+  await page.locator('dialog form button.primary').click();
+  await click('Виконати на серверах');
+  await page.locator('dialog form button.danger').click();
+  await wait('script-output');
+  await dismiss();
+  await dismiss();
+  await openTool('SSH-тунелі');
+  await dismiss();
   await openTool('Бібліотека команд');
   await page.getByText('docker system df -v').waitFor();
   await dismiss();

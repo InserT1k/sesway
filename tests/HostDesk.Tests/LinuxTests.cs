@@ -8,6 +8,31 @@ public class LinuxTests
 {
     private static readonly Profile Admin = new("Host","test","admin",Auth:"key");
     [Fact]
+    public void TunnelBoundsAndWorkspaceMigration()
+    {
+        new Route("socks",1080,"127.0.0.1",1).Validate();
+        new Route("local",9090,"db.local",5432).Validate();
+        new Route("remote",9091,"127.0.0.1",5000).Validate();
+        Assert.Throws<InvalidDataException>(() => new Route("remote",9090,"other",80).Validate());
+        Assert.Throws<InvalidDataException>(() => new Route("local",0,"bad",80).Validate());
+        var dir = Directory.CreateTempSubdirectory();
+        try
+        {
+            var old = new Store(dir.FullName);
+            old.Load(() => false);
+            old.Update(w => w.Upsert(Admin));
+            old.Update(w => w with { Language="en" });
+            static byte[] Codec(byte[] b) => b.Select(v => (byte)(v^123)).ToArray();
+            var store = new Store(dir.FullName,Codec,Codec);
+            store.Load(() => false);
+            foreach (var file in dir.GetFiles()) Assert.DoesNotContain("admin",File.ReadAllText(file.FullName));
+            var next = new Store(dir.FullName,Codec,Codec);
+            next.Load(() => false);
+            Assert.Equal("admin",Assert.Single(next.Current.Profiles).User);
+        }
+        finally { dir.Delete(true); }
+    }
+    [Fact]
     public void PolicyRequiresLocalValidationAndKeyBasedAdmin()
     {
         ServerRequest r = new("linuxPolicy",Kind:"ssh");

@@ -17,11 +17,14 @@ public partial class App : Application
     private const string Address = "https://hostdesk.invalid/index.html";
 #if WINDOWS_SMOKE
     private static readonly string Local = Path.Combine(Path.GetTempPath(), "HostDesk-Test-" + Guid.NewGuid());
-    private readonly Store store = new(Local);
+    private readonly Store store = EncryptedStore(Local);
 #else
     private static readonly string Local = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "HostDesk");
-    private readonly Store store = new(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "HostDesk"));
+    private readonly Store store = EncryptedStore(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "HostDesk"));
 #endif
+    private static Store EncryptedStore(string path) => new(path,
+        bytes => ProtectedData.Protect(bytes,null,DataProtectionScope.CurrentUser),
+        bytes => ProtectedData.Unprotect(bytes,null,DataProtectionScope.CurrentUser));
     private readonly string assets = Path.Combine(AppContext.BaseDirectory, "web");
     private FileStream? instance;
     private Dictionary<string,string> messages = [];

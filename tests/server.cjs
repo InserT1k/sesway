@@ -14,6 +14,13 @@ const key = utils.parseKey(user.public);
 const server = new Server({ hostKeys: [utils.generateKeyPairSync('ed25519').private] }, client => {
   client.on('error', () => {});
   client.on('tcpip',(accept,reject,info) => {
+    if (info.destIP === '127.0.0.1' && info.destPort === server.address().port) {
+      const stream = accept();
+      const relay = require('node:net').connect(info.destPort,'127.0.0.1');
+      stream.on('error',() => relay.destroy()); relay.on('error',() => stream.destroy());
+      stream.pipe(relay).pipe(stream);
+      return;
+    }
     if (info.destIP !== '127.0.0.1' || info.destPort !== 5432) return reject();
     const stream = accept();
     stream.on('error',() => {});

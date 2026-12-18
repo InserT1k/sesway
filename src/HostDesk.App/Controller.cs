@@ -210,6 +210,15 @@ internal sealed class Controller(Store store, string local, Action<object> send,
                 case "capturePrivacy":
                     data = desktop.CapturePrivacy(message.TryGetProperty("enabled",out var enabled) ? enabled.GetBoolean() : null);
                     break;
+                case "tunnel":
+                    if (current?.Connection is not Session transport || current.Profile?.Legacy != false)
+                        throw new InvalidDataException();
+                    var route = message.TryGetProperty("route",out var entry) ? entry.Deserialize<Route>(Store.Json) : null;
+                    var actionName = Get("action");
+                    audit = actionName != "list";
+                    data = await Task.Run(() => transport.ChangeRoute(actionName,route),current.Lifetime.Token);
+                    if (desktop.IsLocked) await Task.Run(transport.StopForwards);
+                    break;
                 case "databasePorts":
                     if (current?.Connection is not Session portSession || current.Profile?.Legacy != false)
                         throw new InvalidDataException();
@@ -532,6 +541,13 @@ internal sealed class Controller(Store store, string local, Action<object> send,
                         return w with { Hosts = hosts };
                     }));
                     break;
+                case "preference":
+                    var preference = Get("name");
+                    if (preference is not ("commands" or "history" or "tunnels" or "sets" or "display" or "endpoints"))
+                        throw new InvalidDataException();
+                    var content = Get("value");
+                    await Task.Run(() => store.Update(w => w with { Preferences = new(w.Preferences){[preference]=content} }));
+                    break;
                 case "layout":
                     var layout = message.GetProperty("layout").Deserialize<Layout>(Store.Json)!;
                     await Task.Run(() => store.Update(w => w with { Layout = layout }));
@@ -779,8 +795,17 @@ internal sealed class Controller(Store store, string local, Action<object> send,
                 verifiedKey = presented.Sha256;
                 return true;
             }
+            Session? gateway = null;
+            if (profile.Via is Guid via)
+            {
+                policy.Check("tunnel");
+                var hops = tabs.Values.Where(t => t.Profile?.Id == via && t.Profile.Legacy == false &&
+                    t.Connection is Session && !t.Lifetime.IsCancellationRequested).ToArray();
+                if (hops.Length != 1) throw new ServerError("openGateway");
+                gateway = (Session)hops[0].Connection!;
+            }
             var session = await Session.Open(profile, auth, Verify, message.GetProperty("cols").GetUInt32(),
-                message.GetProperty("rows").GetUInt32(), token);
+                message.GetProperty("rows").GetUInt32(), token,gateway);
             if (pendingSecret != null) RememberSecret(profile,pendingSecret,verifiedKey);
             return session;
         }
