@@ -38,7 +38,7 @@ internal sealed class ConPty : ITerminal
             var options = profile.PowerShell!;
             var modern = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "PowerShell", "7", "pwsh.exe");
             var classic = Path.Combine(Environment.SystemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe");
-            path = options.Shell == "powershell" || options.Shell == "auto" && !File.Exists(modern) ? classic : modern;
+            path = options.Shell == "powershell" || options.Shell is "auto" or "system" && !File.Exists(modern) ? classic : modern;
             if (!File.Exists(path)) throw new FileNotFoundException(null, "pwsh.exe");
             folder = options.Folder.Length == 0 ? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile) : options.Folder;
             args = options.Arguments(profile);

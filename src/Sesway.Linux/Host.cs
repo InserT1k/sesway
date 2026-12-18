@@ -35,6 +35,8 @@ internal sealed class Host(Gtk.Application application)
     public string Local { get; private set; } = "";
 
     public void Present() => window?.Present();
+    internal LockScreen Locker => lockScreen;
+    internal PasswordSafe Safe => passwords;
 
     private static readonly bool tracing = Environment.GetEnvironmentVariable("SESWAY_TRACE") == "1";
     internal static void Trace(string text)
@@ -94,6 +96,7 @@ internal sealed class Host(Gtk.Application application)
             lockScreen.Locking += controller.StopForwards;
             Trace("controller");
             lockScreen.Start();
+            SessionWatcher.Start(lockScreen.Lock);
             lockScreen.Lock();
             while (lockScreen.IsLocked && !exiting) await Task.Delay(100);
             if (exiting) return;
@@ -243,7 +246,11 @@ internal sealed class Host(Gtk.Application application)
             else args.Decision.Ignore();
             return true;
         };
-        if (related == null) web.OnCreate += (_,args) => OpenTerminalWindow(args.NavigationAction);
+        if (related == null)
+        {
+            web.OnCreate += (_,args) => OpenTerminalWindow(args.NavigationAction);
+            AcceptDrop(web);
+        }
         return web;
     }
 
@@ -255,12 +262,22 @@ internal sealed class Host(Gtk.Application application)
           const target = new EventTarget();
           const webview = Object.freeze({
             postMessage(data) { handler.postMessage(JSON.stringify(data)); },
-            // Dropped files carry no path in WebKitGTK. Uploads use the file picker on Linux.
-            postMessageWithAdditionalObjects() { },
+            // Dropped files carry no path in WebKit. GTK receives the real drop (see Host.AcceptDrop)
+            // and the page only says where it landed; the host pairs the two.
+            postMessageWithAdditionalObjects(data, files) {
+              if (files?.length) handler.postMessage(JSON.stringify({ op: 'nativeDrop', data }));
+            },
             addEventListener(type, listener, options) { target.addEventListener(type, listener, options); },
             removeEventListener(type, listener, options) { target.removeEventListener(type, listener, options); }
           });
           Object.defineProperty(window, 'chrome', { value: Object.freeze({ webview }) });
+          Object.defineProperty(window, '__seswayDropAt', { value: (x, y, names) => {
+            const target = document.elementFromPoint(x, y);
+            if (!target) return;
+            const transfer = new DataTransfer();
+            for (const name of names) transfer.items.add(new File([], name));
+            target.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: transfer }));
+          } });
           Object.defineProperty(window, '__seswayReceive', { value: data => target.dispatchEvent(new MessageEvent('message', { data })) });
           // The title bar is part of the page: dragging it moves the window, a double click maximizes.
           const free = 'button,input,select,textarea,a,label,[role=button],[contenteditable],.address';
@@ -373,9 +390,56 @@ internal sealed class Host(Gtk.Application application)
                 else window.Maximize();
                 break;
             case "windowDrag": BeginMove(); break;
+            case "nativeDrop":
+                // Only files the user has just dropped on the window, and only once.
+                if (dropped is { } drop && Environment.TickCount64 - drop.Time < 5000 && message.TryGetProperty("data",out var data))
+                    controller.ReceiveDrop(data.GetRawText(),drop.Paths);
+                dropped = null;
+                break;
             case "quit": _ = Close(); break;
             default: controller.Receive(message); break;
         }
+    }
+
+    private (string[] Paths, long Time)? dropped;
+    private void AcceptDrop(WebKit.WebView web)
+    {
+        var target = Gtk.DropTarget.New(Gdk.FileList.GetGType(),Gdk.DragAction.Copy);
+        target.SetPropagationPhase(Gtk.PropagationPhase.Capture);
+        target.OnDrop += (sender,args) =>
+        {
+            if (lockScreen.IsLocked) return false;
+            var paths = FileListPaths(args.Value.GetBoxed()).Where(File.Exists).Take(100).ToArray();
+            if (paths.Length == 0) return false;
+            dropped = (paths,Environment.TickCount64);
+            var names = JsonSerializer.Serialize(paths.Select(Path.GetFileName));
+            _ = web.EvaluateJavascriptAsync(FormattableString.Invariant($"window.__seswayDropAt({args.X},{args.Y},{names})"));
+            return true;
+        };
+        web.AddController(target);
+    }
+
+    [System.Runtime.InteropServices.DllImport("libgtk-4.so.1")] private static extern nint gdk_file_list_get_files(nint list);
+    [System.Runtime.InteropServices.DllImport("libgio-2.0.so.0")] private static extern nint g_file_get_path(nint file);
+    [System.Runtime.InteropServices.DllImport("libglib-2.0.so.0")] private static extern void g_slist_free(nint list);
+    [System.Runtime.InteropServices.DllImport("libglib-2.0.so.0")] private static extern void g_free(nint value);
+
+    private static IEnumerable<string> FileListPaths(nint list)
+    {
+        if (list == 0) yield break;
+        var head = gdk_file_list_get_files(list);
+        try
+        {
+            for (var node = head; node != 0; node = System.Runtime.InteropServices.Marshal.ReadIntPtr(node,nint.Size))
+            {
+                var file = System.Runtime.InteropServices.Marshal.ReadIntPtr(node);
+                var path = g_file_get_path(file);
+                if (path == 0) continue;
+                try { yield return System.Runtime.InteropServices.Marshal.PtrToStringUTF8(path)!; }
+                finally { g_free(path); }
+            }
+        }
+        finally { g_slist_free(head); }
     }
 
     // The last primary-button press on the window, needed to hand the drag to the compositor.
