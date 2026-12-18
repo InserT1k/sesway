@@ -6,3 +6,4 @@ artifacts/
 *.user
 TestResults/
 src/Sesway.App/web/vendor/
+_site/
