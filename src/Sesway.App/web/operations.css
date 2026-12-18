@@ -8,6 +8,10 @@
 #sessionTools button { height:30px; border:0; font-size:12px; padding:0 9px; }
 #sessionTools button:not(.icon) svg { color:var(--accent); }
 #sessionTools .icon { padding:0; }
+/* When the labels do not fit, every tool keeps its icon and tooltip instead of scrolling out of view. */
+#sessionTools.compactTools button:not(.icon,.sudoActive,.keep),
+#sessionTools.iconsOnly button:not(.icon,.sudoActive) { font-size:0; gap:0; width:32px; padding:0; flex:none; }
+#sessionTools.iconsOnly .queueBadge { font-size:10px; margin-left:2px; }
 footer { height:34px; padding:0 10px; gap:8px; }
 footer .meters { border:none; height:30px; gap:14px; padding:0 6px; flex:none; font:12px "Cascadia Mono",monospace; }
 .metric { gap:5px; }
@@ -35,8 +39,8 @@ footer .meters { border:none; height:30px; gap:14px; padding:0 6px; flex:none; f
 .workBottom .hint,.workBottom { font-size:12px; }
 .serviceList { padding:0 16px 16px; }
 .serviceList > p { padding:40px; text-align:center; }
-.serviceRow { padding:14px 0; gap:12px; border-bottom:1px solid var(--border-subtle); }
-.serviceRow .glyph { width:36px; height:36px; }
+.serviceRow { padding:10px 0; gap:12px; border-bottom:1px solid var(--border-subtle); }
+.serviceRow .glyph { width:32px; height:32px; }
 .serviceRow .glyph svg { width:19px; height:19px; }
 .serviceRow strong,.serviceRow small { display:block; user-select:text; }
 .serviceRow strong { font-size:14px; }
@@ -45,6 +49,8 @@ footer .meters { border:none; height:30px; gap:14px; padding:0 6px; flex:none; f
 button.mini { height:31px; padding:0 9px; font-size:12px; gap:5px; background:var(--surface-2); }
 button.mini:hover { background:var(--surface-3); border-color:currentColor; }
 .mini svg { width:15px; height:15px; }
+button.mini.icon { width:30px; height:30px; padding:0; border:1px solid var(--border-strong); }
+.serviceActions { flex-wrap:nowrap; max-width:none; }
 .flag { font:12px "Cascadia Mono"; max-width:26%; overflow-wrap:anywhere; background:color-mix(in srgb,currentColor 10%,transparent); border-radius:5px; padding:4px 7px; }
 .resourceBody { padding:24px; display:flex; flex-direction:column; gap:16px; }
 .resourceBody h3 { font-size:16px; }
@@ -54,8 +60,9 @@ button.mini:hover { background:var(--surface-3); border-color:currentColor; }
 .metricGauge small { font-weight:400; font-size:12px; }
 .metricBar { display:block; height:6px; margin:12px 0 8px; border-radius:6px; overflow:hidden; background:var(--surface-3); }
 .metricBar i { display:block; height:100%; background:currentColor; }
-.trend { display:flex; align-items:end; gap:3px; height:55px; background:var(--surface-2); border-radius:6px; overflow:hidden; }
-.trend i { flex:1; max-width:18px; background:currentColor; }
+.trend { display:flex; align-items:end; justify-content:flex-end; gap:2px; height:55px; padding:4px 6px 0;
+  background:var(--surface-2); border-radius:6px; overflow:hidden; }
+.trend i { flex:0 1 6px; min-width:2px; border-radius:2px 2px 0 0; background:currentColor; opacity:.85; }
 .resourceBody pre { background:var(--surface-2); padding:12px; line-height:1.8; overflow:auto; }
 .logLines { height:100%; padding:10px 14px; overflow:auto; line-height:1.65; }
 .logLine { white-space:pre-wrap; overflow-wrap:anywhere; border-left:2px solid transparent; padding:2px 8px; }
@@ -147,7 +154,8 @@ button.mini:hover { background:var(--surface-3); border-color:currentColor; }
 .fleet { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(295px,100%),1fr)); gap:14px; padding:16px; }
 .fleetCard { border:1px solid var(--border-subtle); border-radius:12px; padding:16px; background:var(--surface-2); min-width:0; }
 .fleetData { display:grid; gap:12px; margin-top:12px; }
-.fleetData .trend { height:38px; }
+.fleetData .trend { height:38px; background:var(--surface-1); }
+.fleetData .metricGauge { background:transparent; border:0; padding:4px 0; }
 .resourceBody pre,.scriptPreview { user-select:text; }
 #panes.quad { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); grid-template-rows:repeat(2,minmax(0,1fr)); gap:3px; }
 #panes.quad .current { outline:1px solid var(--accent); outline-offset:-1px; }
@@ -169,3 +177,50 @@ body.focusMode :is(#bar,#side,#left,footer,#sessionTools) { display:none; }
 #sessionTools button.sudoActive, #sessionTools button.sudoActive svg { color:var(--warning); font-variant-numeric:tabular-nums; }
 #sessionTools button.sudoActive { background:color-mix(in srgb,var(--warning) 11%,transparent); }
 .sudoDescription { overflow-wrap:anywhere; max-height:20vh; overflow:auto; }
+/* Action log */
+dialog:has(.logList) { width:min(880px,94vw); height:min(760px,92vh); }
+dialog:has(.logList) form { height:100%; gap:12px; }
+.logHead p { margin-top:-6px; max-width:68ch; }
+.logFilters { display:flex; gap:8px; align-items:center; }
+.logSearch { flex:1 1 auto; flex-direction:row; align-items:center; gap:0; position:relative; }
+.logSearch svg { position:absolute; left:11px; width:15px; height:15px; color:var(--text-muted); pointer-events:none; }
+.logSearch input { width:100%; height:30px; padding-left:34px; }
+.logBar { display:flex; align-items:center; gap:8px; min-height:34px; }
+.logBar .grow { flex:1; }
+.logBar button:not(.link) { height:30px; padding:0 10px; }
+.logBar button svg { width:15px; height:15px; }
+.logSummary { display:flex; gap:12px; color:var(--text-secondary); font-variant-numeric:tabular-nums; }
+.logFailures { color:var(--error); }
+.logList { flex:1; min-height:180px; overflow:auto; border:1px solid var(--border-subtle); border-radius:10px; background:var(--surface-1); }
+.logDay h3 { position:sticky; top:0; z-index:1; margin:0; padding:9px 16px 7px; font-size:12px; font-weight:600;
+  letter-spacing:.2px; color:var(--text-secondary); background:var(--surface-1); border-bottom:1px solid var(--border-subtle); }
+.logItems { list-style:none; margin:0; padding:0; }
+.logRow { display:grid; grid-template-columns:64px 20px minmax(0,1fr); gap:10px; align-items:start; padding:8px 14px;
+  border-bottom:1px solid color-mix(in srgb,var(--border-subtle) 60%,transparent); user-select:text; }
+.logRow:hover { background:color-mix(in srgb,var(--surface-3) 45%,transparent); }
+.logTime { color:var(--text-muted); font:12px "Cascadia Mono",Consolas,monospace; padding-top:2px; font-variant-numeric:tabular-nums; }
+.logMark { display:flex; padding-top:1px; }
+.logMark svg { width:17px; height:17px; }
+.logMark.ok { color:var(--accent); }
+.logMark.fail,.logDetail.fail { color:var(--error); }
+.logMark.warn,.logDetail.warn { color:var(--warning); }
+.logMark.cancel { color:var(--text-muted); }
+.logBody { display:flex; flex-direction:column; gap:3px; min-width:0; }
+.logTitle { font-weight:600; color:var(--text-primary); line-height:1.4; }
+.logWho { display:flex; align-items:center; gap:6px; color:var(--text-secondary); min-width:0; }
+.logWho svg { width:13px; height:13px; flex:none; color:var(--text-muted); }
+.logWho .name,.logWho .logAddress { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.logWho .logAddress { color:var(--text-muted); font:12px "Cascadia Mono",Consolas,monospace; }
+.logWho .gone { font-style:italic; color:var(--text-muted); }
+.logDetail { line-height:1.45; overflow-wrap:anywhere; }
+.logEmpty { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:8px; height:100%; min-height:180px; padding:24px; text-align:center; }
+.logEmpty svg { width:30px; height:30px; color:var(--text-muted); }
+.logMore { padding:12px 16px; }
+@media(max-width:640px) {
+  .logRow { grid-template-columns:22px minmax(0,1fr); }
+  .logTime { grid-column:2; order:-1; padding:0; }
+}
+#files .row.fileActions { flex-wrap:nowrap; gap:2px; }
+#files .fileActions > button:first-child { margin-right:6px; }
+#files td.size { text-align:right; font-variant-numeric:tabular-nums; color:var(--text-secondary); }
+.toolSeparator { width:1px; height:20px; background:var(--border-subtle); margin:0 2px; flex:none; }

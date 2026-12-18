@@ -8,9 +8,11 @@ import { logs } from './liveLogs.js';
 import { library,compose } from './editor.js';
 import { docker,kube } from './services.js';
 import { securityPane, configure, lock } from './security.js';
-import { tools, logViewer } from './tools.js';
+import { tools } from './tools.js';
+import { logViewer } from './journal.js';
 import { keyManager } from './keys.js';
 import { exchange } from './exchange.js';
+import { releaseNotice, updateToggle } from './release.js';
 import { $, el, t, call, icon, logo, button, input, modal, confirmAction, notify, state, settings, update, post, init, date } from './ui.js';
 import { platform,environmentBadge,compactMode } from './appearance.js';
 import { detach,workspaces,gridView,sessions,home, active, openTab, restoreLayout, setSessionPolicy, renderTabs, split, switchPane, rename, saveBuffer, recordSession, closeTab, cycle, shortcut } from './sessions.js';
@@ -134,7 +136,7 @@ async function edit(profile = {},preset = '') {
     el('p','hint wide',t('legacyWarning')));
   const via = select({'':t('direct'),...Object.fromEntries(state.profiles.filter(p => p.id !== profile.id &&
     !p.legacy && !p.powerShell && !p.wsl && !p.rdp).map(p => [p.id,p.name]))},profile.via || '');
-  if (profile.via && !via.value) { via.add(new Option(t('openGateway'),profile.via)); via.value = profile.via; }
+  if (profile.via && !via.value) { via.add(new Option(t('gatewayMissing'),profile.via)); via.value = profile.via; }
   sshOptions.append(el('label','wide',t('bastion'),via));
   const sudo = select({auto:t('sudoAuto'),password:t('sudoSeparate'),ssh:t('sudoReuse'),nopass:t('sudoNoPassword'),off:t('sudoOff')},profile.sudo || 'auto');
   sudo.setAttribute('aria-label',t('sudoModeLabel'));
@@ -612,11 +614,13 @@ async function preferences(section = "general") {
     preferences();
   };
   dark.onchange = () => settings({ darkTerminal:dark.checked });
+  const theme = select({ dark:t('themeDark'),light:t('themeLight') },state.theme);
+  theme.onchange = () => settings({ theme:theme.value });
   const pages = {
-    general:el('div','stack',el('label','',t('language'),language),
-    button('theme',toggleTheme,'SunMoon'),button('bindings',editBindings,'Keyboard'),el('label','row',dark,t('darkTerminal')),
+    general:el('div','stack',el('div','settingsPair',el('label','',t('language'),language),el('label','',t('themeLabel'),theme)),
+    el('div','row settingLine',el('span','grow',t('bindingsLabel')),button('edit',editBindings,'Keyboard')),el('label','row',dark,t('darkTerminal')),
     el('label','row',pasteGuard,t('pasteProtection') + (pasteGuard.disabled ? ' · ' + t('managedPolicy') : '')),
-    ),
+    updateToggle(policy)),
     vault:await securityPane(policy),
     known:el('div','stack',el('h3','',t('known')),button('knownImport',async () => {
       if (!await confirmAction('knownImport',t('importWarning'),'import')) return;
@@ -661,7 +665,20 @@ function toggleSide() {
   }
 }
 
+// Labels hide only when the strip is too narrow: first on the less used tools, then on all of them.
+// Tooltips and accessible names stay.
+const toolsObserver = new ResizeObserver(() => fitTools());
+function fitTools() {
+  const strip = $('#sessionTools');
+  if (strip.hidden) return;
+  const overflow = () => strip.scrollWidth > strip.clientWidth + 1;
+  strip.classList.remove('compactTools','iconsOnly');
+  if (overflow()) strip.classList.add('compactTools');
+  if (overflow()) strip.classList.add('iconsOnly');
+}
+
 function render() {
+  toolsObserver.observe($('#sessionTools'));
   selected = state.profiles.find(p => p.id === selected?.id);
   const bar = $('#bar');
   const [field,go] = quickField();
@@ -683,13 +700,13 @@ function render() {
     const tab = active;
     if (!policy.disableTools && canElevate(tab.profile)) strip.append(sudoButton(tab));
     if (active.files) {
-      files.className = '';
+      files.className = 'keep';
       if (tab.queue) files.append(tab.queue.badge);
       strip.append(files);
     }
     if (!tab.profile.powerShell && !policy.disableTools) strip.append(
-      button('resources',() => monitor(tab),'Activity'),
-      button('liveLogs',() => logs(tab,'systemd',{ action:'journal' }),'ScrollText'),
+      button('resources',() => monitor(tab),'Activity','keep'),
+      button('liveLogs',() => logs(tab,'systemd',{ action:'journal' }),'ScrollText','keep'),
       button('linuxAdmin',() => admin(tab),'ServerCog'),button('linuxAudit',() => securityCheck(tab),'ShieldCheck'),
       button('Docker',() => docker(tab),'Boxes'),button('Kubernetes',() => kube(tab),'Network'));
     const color = button('highlight',() => {
@@ -705,6 +722,7 @@ function render() {
     strip.append(el('span','grow'),button('compose',() => compose(tab),'CodeXml'),color,
       button('search',() => shortcut('KeyF'),'Search','icon','Ctrl+Shift+F'));
   }
+  fitTools();
   if (active && !active.profile.id && !policy.disableProfiles) bar.append(button('save',() => edit(active.profile),'Save','icon'));
   for (const [op,symbol] of [['minimize','Minus'],['maximize','Square'],['quit','X']])
     bar.append(button(op === 'quit' ? 'close' : op,() => post({ op }),symbol,'icon caption'));
@@ -904,3 +922,4 @@ window.addEventListener('activeTab',() => {
 await init();
 restoreLayout();
 document.body.hidden = false;
+releaseNotice(policy,build.version);

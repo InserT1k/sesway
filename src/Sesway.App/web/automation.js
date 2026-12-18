@@ -91,9 +91,9 @@ export function bindArguments(body,values) {
 
 export function snippets(tab) {
   const ui = sheet(tab,'snippets','BookOpen');
-  const query = input('search');
+  const query = input('searchSnippets');
   query.className = 'grow';
-  const mode = choice('snippets',[['all',t('snippets')],['star','★'],['history',t('commandHistory')]]);
+  const mode = choice('snippets',[['all',t('snippets')],['star','★ '+t('favorite')],['history',t('commandHistory')]]);
   const list = el('div','serviceList');
   const scope = keyOf(tab.profile);
   ui.content.append(list);
@@ -108,7 +108,7 @@ export function snippets(tab) {
     script.maxLength = 64000;
     script.value = original?.script || '';
     name.required = script.required = true;
-    await modal('snippets',[name,category,row(favorite,'★'),script,el('small','hint',t('variableHint'))],
+    await modal('snippets',[name,category,el('label','row',favorite,'★ '+t('favorite')),script,el('small','hint',t('variableHint'))],
       [['cancel',''],['save','yes','primary']],name,async () => {
         if (!name.value.trim() || !script.value.trim()) return false;
         const item = {id:original?.id || crypto.randomUUID(),name:name.value.trim(),category:category.value.trim(),
@@ -170,7 +170,7 @@ export function snippets(tab) {
     for (const c of rows) {
       if (!c.id || mode.value === 'star' && !c.favorite || !(c.category+' '+c.name).toLowerCase().includes(query.value.toLowerCase())) continue;
       const info = el('div','grow',el('strong','',(c.favorite ? '★ ' : '')+c.name),
-        el('small','',c.category+(history ? ' · '+new Date(c.at).toLocaleString() : '')));
+        el('small','',c.category+(history ? ' · '+new Date(c.at).toLocaleString(state.language) : '')));
       const item = el('div','serviceRow',info,button('compose',() => execute(c,false),'CodeXml'),
         button('runMany',() => execute(c,true),'Play','primary'));
       if (!history) item.append(button('edit',() => edit(c),'Pencil','icon'),button('remove',async () => {
@@ -179,7 +179,8 @@ export function snippets(tab) {
       },'Trash2','icon'));
       list.append(item);
     }
-    if (!list.childElementCount) list.append(el('p','hint',t(history ? 'nothing' : 'variableHint')));
+    if (!list.childElementCount) list.append(history || items.length ? el('p','hint',t('nothing')) :
+      el('div','logEmpty',el('strong','',t('noSnippets')),el('span','hint',t('noSnippetsHint'))));
   }
   query.oninput = mode.onchange = draw;
   draw();

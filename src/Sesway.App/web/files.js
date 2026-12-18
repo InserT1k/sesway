@@ -176,6 +176,16 @@ export function showFiles(tab) {
   else render(tab);
 }
 
+// Sizes read like the rest of the app (KiB, MiB); the exact byte count stays in the tooltip.
+function bytes(size) {
+  if (!Number.isFinite(size)) return '';
+  if (size < 1024) return size+' B';
+  const units = ['KiB','MiB','GiB','TiB'];
+  let value = size,unit = -1;
+  do { value /= 1024; unit++; } while (value >= 1024 && unit < units.length-1);
+  return value.toLocaleString(state.language,{ maximumFractionDigits:value < 10 ? 1 : 0 })+' '+units[unit];
+}
+
 function render(tab) {
   const list = path => operate(tab,'list',{ path });
   const path = input('path',tab.path);
@@ -194,7 +204,7 @@ function render(tab) {
     el('div','row',button('up', () => list('..'),'ArrowUp','icon'),path,
       button('refresh', () => list(path.value),'RefreshCw','icon')),
     el('div','row',filter,el('label','row',hidden,t('hidden'))),
-    el('div','row',upload,button('newFile',async () => {
+    el('div','row fileActions',upload,el('span','grow'),button('newFile',async () => {
       const name = input('name');
       name.required = true;
       name.maxLength = 255;
@@ -262,6 +272,12 @@ function render(tab) {
       action.replaceChildren(action.firstChild,el('span','cut',file.name));
       const row = el('tr','',el('td','',action));
       for (const key of columns.slice(1)) {
+        if (key === 'size') {
+          const cell = el('td','size',file.directory ? '' : bytes(file.size));
+          if (!file.directory) cell.title = file.size.toLocaleString(state.language)+' B';
+          row.append(cell);
+          continue;
+        }
         const text = key === 'modified' ? date(file.modified) : Number.isInteger(file[key])
           ? file[key].toLocaleString(state.language) : file[key];
         row.append(el('td','',text));

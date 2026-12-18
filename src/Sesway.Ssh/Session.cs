@@ -50,7 +50,8 @@ public sealed partial class Session : ITerminal
 
     // Run on a worker. SSH.NET raises trust challenges synchronously on the transport thread.
     public static async Task<Session> Open(Profile profile, AuthenticationMethod auth,
-        Func<HostKey, bool> verify, uint columns, uint rows, CancellationToken token, Session? gateway = null)
+        Func<HostKey, bool> verify, uint columns, uint rows, CancellationToken token, Session? gateway = null,
+        bool gatewayOnly = false)
     {
         profile.Validate();
         var hop = gateway?.OpenGateway(profile.Host,profile.Port);
@@ -82,6 +83,13 @@ public sealed partial class Session : ITerminal
         {
             await session.ssh.ConnectAsync(token);
             token.ThrowIfCancellationRequested();
+            if (gatewayOnly)
+            {
+                // A jump host only forwards TCP. It may refuse a shell or SFTP.
+                session.sftp.Dispose();
+                session.HostPin = pin ?? throw new UntrustedHostException();
+                return session;
+            }
             session.shell = session.ssh.CreateShellStream(profile.TerminalType, columns, rows, 0, 0, 32768);
             try
             {
