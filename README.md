@@ -39,6 +39,10 @@ Requirements: Windows 10 or 11 x64, build 19041 or later.
 
 Sesway was called HostDesk before version 0.11. On first start it moves the HostDesk folders in `%APPDATA%` and `%LOCALAPPDATA%` to Sesway, so profiles, the vault, keys and trusted hosts are kept. Close the old version and back up those folders first.
 
+## Code signing policy
+
+Free code signing provided by [SignPath.io](https://about.signpath.io/), certificate by [SignPath Foundation](https://signpath.org/). Sesway has applied for this program and current releases are not signed yet. Who builds, reviews and approves signed releases is described in the [code signing policy](CODE_SIGNING.md). Sesway does not send data anywhere you did not ask for, see the [privacy policy](PRIVACY.md).
+
 ## Documentation
 
 Most documents are in Ukrainian.
