@@ -38,7 +38,7 @@ There are three packages:
 
 | Package | Contents |
 | --- | --- |
-| Portable ZIP | .NET and WebView2 included. Unpack into a new folder and run `Sesway.App.exe`. |
+| Portable ZIP | .NET and WebView2 included. Unpack into a new folder and run `Sesway.App.exe`. The folder holds the executable, a few Windows libraries it needs beside it, and the `web`, `licenses` and `WebView2Runtime` folders. |
 | `-system-webview2.zip` | Smaller ZIP that uses the WebView2 Runtime already installed on the PC. |
 | MSI | Per-machine install into Program Files. Needs administrator rights. |
 

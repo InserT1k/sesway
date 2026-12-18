@@ -11,6 +11,13 @@
     <SelfContained>true</SelfContained>
     <SatelliteResourceLanguages>uk;uk-UA;en;en-US</SatelliteResourceLanguages>
     <CopyOutputSymbolsToPublishDirectory>false</CopyOutputSymbolsToPublishDirectory>
+    <!-- One Sesway.App.exe carries .NET and all managed libraries. WPF and WebView2 native
+         libraries stay beside it instead of being unpacked into %TEMP% on every machine. -->
+    <PublishSingleFile>true</PublishSingleFile>
+    <IncludeNativeLibrariesForSelfExtract>false</IncludeNativeLibrariesForSelfExtract>
+    <!-- The analyzer pulls Microsoft.NET.ILLink.Tasks into packages.lock.json at the exact runtime patch,
+         which would break locked restore on every SDK update. The code passed it when this was enabled. -->
+    <EnableSingleFileAnalyzer>false</EnableSingleFileAnalyzer>
     <Version>0.11.0</Version>
   </PropertyGroup>
   <ItemGroup>
@@ -21,8 +28,8 @@
     <ProjectReference Include="../Sesway.Diagnostics/Sesway.Diagnostics.csproj" />
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4402.50" />
     <Content Include="web/*.js;web/*.css;web/*.html;web/en.json;web/uk.json;web/tokens.json;web/build.json;web/vendor/*.js;web/vendor/*.css;web/vendor/*.woff2;web/vendor/*-LICENSE.txt" CopyToOutputDirectory="PreserveNewest" />
-    <Content Include="../../THIRD-PARTY-NOTICES.md" Link="THIRD-PARTY-NOTICES.md" CopyToOutputDirectory="PreserveNewest" />
-    <Content Include="../../LICENSE" Link="LICENSE.txt" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../../THIRD-PARTY-NOTICES.md" Link="licenses/THIRD-PARTY-NOTICES.md" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../../LICENSE" Link="licenses/LICENSE.txt" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <PropertyGroup Condition="'$(WindowsSmoke)' == 'true'">
     <DefineConstants>$(DefineConstants);WINDOWS_SMOKE</DefineConstants>
@@ -56,6 +63,8 @@
   <Target Name="ExcludeDeveloperFiles" AfterTargets="ComputeFilesToPublish">
     <ItemGroup>
       <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)" Condition="'%(ResolvedFileToPublish.Extension)' == '.pdb' Or '%(ResolvedFileToPublish.Extension)' == '.xml'" />
+      <!-- WebView2 also copies its loader beside the executable, which is where single-file apps look. -->
+      <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)" Condition="$([System.String]::Copy('%(ResolvedFileToPublish.RelativePath)').Replace('\','/').StartsWith('runtimes/'))" />
     </ItemGroup>
   </Target>
   <Target Name="PublishRuntimeNotices" AfterTargets="Publish" DependsOnTargets="ResolveFrameworkReferences" Condition="'$(SelfContained)' == 'true'">
