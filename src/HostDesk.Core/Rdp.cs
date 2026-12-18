@@ -3,6 +3,8 @@ namespace HostDesk.Core;
 public sealed record Rdp(string Domain = "", string Gateway = "", string Screen = "full",
     int Width = 1280, int Height = 800, bool Clipboard = false, bool Drives = false, bool Admin = false, bool External = false)
 {
+    // Both mstsc and the embedded control must refuse failed server authentication.
+    public const uint RequireAuthentication = 1;
     public void Validate()
     {
         if (Domain is null || Domain.Length > 255 || Domain.Any(c => !char.IsLetterOrDigit(c) && !"._-".Contains(c))
@@ -46,7 +48,7 @@ public sealed record Rdp(string Domain = "", string Gateway = "", string Screen 
             $"redirectclipboard:i:{(Clipboard ? 1 : 0)}",
             $"drivestoredirect:s:{(Drives ? "*" : "")}",
             $"administrative session:i:{(Admin ? 1 : 0)}",
-            "prompt for credentials:i:1", "authentication level:i:1", "");
+            "prompt for credentials:i:1", "enablecredsspsupport:i:1", $"authentication level:i:{RequireAuthentication}", "");
     }
 
     private bool MultiMonitor => Screen == "multi";

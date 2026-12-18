@@ -103,7 +103,7 @@ internal sealed class EmbeddedRdp(Grid root)
             dynamic advanced = rdp.AdvancedSettings8;
             advanced.RDPPort = p.Port;
             advanced.EnableCredSspSupport = true;
-            advanced.AuthenticationLevel = (uint)2;
+            advanced.AuthenticationLevel = Rdp.RequireAuthentication;
             advanced.SmartSizing = true;
             advanced.RedirectClipboard = settings.Clipboard;
             advanced.RedirectDrives = settings.Drives;
@@ -111,7 +111,6 @@ internal sealed class EmbeddedRdp(Grid root)
             advanced.EnableAutoReconnect = false;
             advanced.singleConnectionTimeout = 30;
             advanced.overallConnectionTimeout = 45;
-            if (password.Length != 0) advanced.ClearTextPassword = password;
             if (settings.Gateway != "")
             {
                 dynamic transport = rdp.TransportSettings2;
@@ -119,6 +118,10 @@ internal sealed class EmbeddedRdp(Grid root)
                 transport.GatewayUsageMethod = (uint)1;
                 transport.GatewayProfileUsageMethod = (uint)1;
             }
+            // Fail closed before supplying a credential, including when the control rejected a setting.
+            if ((uint)advanced.AuthenticationLevel != Rdp.RequireAuthentication || !(bool)advanced.EnableCredSspSupport)
+                throw new InvalidOperationException();
+            if (password.Length != 0) advanced.ClearTextPassword = password;
             ComEventsHelper.Combine(instance,Events,2,onConnected);
             ComEventsHelper.Combine(instance,Events,10,fatal);
             ComEventsHelper.Combine(instance,Events,3,onLogin);

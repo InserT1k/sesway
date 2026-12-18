@@ -78,6 +78,30 @@ public class ExchangeTests
     }
 
     [Fact]
+    public void PortableProfilesCannotEnableRiskyOptionsEvenWhenReplacing()
+    {
+        var original = new Profile("Lab","localhost","tester",3389,Id:Guid.NewGuid(),
+            Rdp:new Rdp(Domain:"LAB",Drives:true,Clipboard:true,Admin:true));
+        var ssh = new Profile("SSH","localhost","tester",Legacy:true);
+        var reuse = new Profile("Login","localhost","tester",Sudo:"ssh");
+        var workspace = new Workspace { Profiles=[original] };
+        var incoming = new[] {original,ssh,reuse};
+        var untrusted = System.Text.Json.JsonSerializer.Serialize(new ProfileExchange(1,incoming),Store.Json);
+        var preview = ProfileExchange.Parse(untrusted);
+        var merged = ProfileExchange.Merge(workspace,incoming,["replace","add","add"]);
+        foreach (var profiles in new[]{preview.Profiles,merged.Profiles})
+        {
+            Assert.Equal(new Rdp(Domain:"LAB"),profiles.Single(p => p.Name=="Lab").Rdp);
+            Assert.False(profiles.Single(p => p.Name=="SSH").Legacy);
+            Assert.Equal("auto",profiles.Single(p => p.Name=="Login").Sudo);
+        }
+        Assert.Equal(original.Id,merged.Profiles.Single(p => p.Name=="Lab").Id);
+        Assert.True(workspace.Profiles.Single().Rdp!.Drives);
+        var exported = System.Text.Json.JsonSerializer.Deserialize<ProfileExchange>(ProfileExchange.Export(workspace),Store.Json)!;
+        Assert.Equal(new Rdp(Domain:"LAB"),exported.Profiles.Single().Rdp);
+    }
+
+    [Fact]
     public void PowerShellRestrictsSessionArguments()
     {
         var ps = new PowerShellOptions(Remote:true,Configuration:"Test.Endpoint");
@@ -93,6 +117,8 @@ public class ExchangeTests
     {
         var p = new Profile("test","example.test","engineer",3389,Rdp:new Rdp());
         var output = p.Rdp!.Render(p);
+        Assert.Contains("authentication level:i:1\r\n",output);
+        Assert.Contains("enablecredsspsupport:i:1\r\n",output);
         Assert.Contains("redirectclipboard:i:0",output);
         Assert.Contains("drivestoredirect:s:\r\n",output);
         Assert.DoesNotContain("password",output);

@@ -16,7 +16,7 @@ export async function exchange() {
         message.textContent = t('saved');
       } else {
         const preview = await call('preview',{ format });
-        message.textContent = t('importHint');
+        message.textContent = t('importHint')+(format === 'json' ? ' '+t('safeImport') : '');
         report.append(previewForm(preview));
       }
     } catch (error) {

@@ -334,12 +334,12 @@
   "rdpShort": "Windows desktop",
   "localPSShort": "Console on this PC",
   "sshHelp": "Server shell and file transfers over SFTP.",
-  "rdpHelp": "The desktop opens in a tab. The external client is available in advanced options.",
+  "rdpHelp": "A trusted server certificate is required. Use a server name on the certificate. The external client is available in advanced options.",
   "localPSHelp": "Run commands on this PC without connecting to a server.",
   "remotePSHelp": "Remote PowerShell using Windows Remote Management and your Windows account.",
   "external": "Open in a separate Windows window (mstsc)",
   "rdpSplit": "Close RDP tabs before splitting terminals.",
-  "rdpFailed": "RDP sign-in failed. Check the server, name and password. You can select mstsc in advanced settings.",
+  "rdpFailed": "RDP sign-in failed. Check reachability, the name on the server certificate, trust in the issuing CA and your credentials.",
   "keyPath": "Private key path",
   "browse": "Browse",
   "keyMissing": "Key file not found. Choose a local file in profile settings.",
@@ -625,5 +625,6 @@
   "connectionView": "Connection status",
   "readTerminal": "Show terminal",
   "sessionClosed": "Session ended",
-  "sessionFailed": "Connection failed"
+  "sessionFailed": "Connection failed",
+  "safeImport": "Import disables drive and clipboard redirection, administrative RDP sessions, legacy SSH and SSH password reuse for sudo."
 }
