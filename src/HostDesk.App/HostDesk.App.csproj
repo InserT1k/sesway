@@ -28,6 +28,8 @@
   </PropertyGroup>
   <ItemGroup Condition="'$(WindowsSmoke)' == 'true'">
     <Compile Include="../../tests/windows/Smoke.cs" />
+    <Compile Include="../../tests/RdpListener.cs" />
+    <Compile Include="../../tests/windows/RdpPrompt.cs" />
   </ItemGroup>
   <Target Name="HashInterface" BeforeTargets="PrepareForBuild">
     <ItemGroup>

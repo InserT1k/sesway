@@ -112,6 +112,8 @@ public partial class App
                 try { await connect; throw new InvalidOperationException("Unauthenticated desktop accepted."); }
                 catch (RdpFailure failure) when (!failure.Timeout) { }
             }
+            step = "ActiveX offers a choice for a private RDP certificate";
+            await RdpPrompt.Verify(rdp,Report);
             step = "New profile";
             await web.ExecuteScriptAsync("document.querySelector('#empty .primary').click()");
             await WaitFor("document.querySelector('dialog select')");
