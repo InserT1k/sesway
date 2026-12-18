@@ -18,7 +18,7 @@ public sealed record Policy(bool DisableProfiles = false, bool DisableRdp = fals
             DisablePasswordSaving && operation is "saveSecret" or "copySecret" ||
             DisableRdp && operation == "rdp" ||
             DisableTools && operation is "check" or "server" or "localResources" or "linuxScript" or "catalog" or "probe" or "alert" or "databasePorts" or "tunnel" or "podForward" ||
-            DisableUpdates && operation == "offlineUpdate" ||
+            DisableUpdates && operation is "offlineUpdate" or "releaseCheck" or "openRelease" ||
             DisableLegacy && operation == "connect" && profile?.Legacy == true ||
             DisableWsl && (operation == "wslList" || operation == "connect" && profile?.Wsl != null) ||
             DisablePowerShell && (operation == "elevate" || operation == "connect" && profile?.PowerShell != null))

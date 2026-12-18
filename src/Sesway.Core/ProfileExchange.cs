@@ -29,9 +29,10 @@ public sealed record ProfileExchange(int Version, Profile[] Profiles)
         return data with { Profiles = data.Profiles.Select(Portable).ToArray() };
     }
 
-    public static Workspace Merge(Workspace current, Profile[] incoming, string[] decisions)
+    public static Workspace Merge(Workspace current, Profile[] incoming, string[] decisions, string?[]? jumps = null)
     {
-        if (incoming.Length != decisions.Length || incoming.Length > 1000) throw new InvalidDataException();
+        if (incoming.Length != decisions.Length || incoming.Length > 1000 || jumps != null && jumps.Length != incoming.Length)
+            throw new InvalidDataException();
         for (var i = 0; i < incoming.Length; i++)
         {
             var profile = incoming[i];
@@ -46,6 +47,30 @@ public sealed record ProfileExchange(int Version, Profile[] Profiles)
             };
             current = current.Upsert(Portable(profile) with { Id = id });
         }
+        return jumps == null ? current : Link(current, incoming, decisions, jumps);
+    }
+
+    // Resolve ProxyJump aliases by name after every imported profile has an id.
+    private static Workspace Link(Workspace current, Profile[] incoming, string[] decisions, string?[] jumps)
+    {
+        Profile? Find(string name) => current.Profiles.FirstOrDefault(p => p.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+        for (var i = 0; i < incoming.Length; i++)
+        {
+            if (decisions[i] == "skip" || string.IsNullOrWhiteSpace(jumps[i])) continue;
+            var target = Find(incoming[i].Name);
+            var gateway = Find(jumps[i]!);
+            if (target == null || gateway == null || gateway.Id == target.Id || gateway.Rdp != null
+                || gateway.LocalShell || gateway.Legacy || target.Rdp != null || target.LocalShell) continue;
+            var seen = new HashSet<Guid> { target.Id };
+            var step = gateway;
+            var loop = false;
+            while (step != null)
+            {
+                if (!seen.Add(step.Id)) { loop = true; break; }
+                step = step.Via is Guid next ? current.Profiles.FirstOrDefault(p => p.Id == next) : null;
+            }
+            if (!loop) current = current.Upsert(target with { Via = gateway.Id });
+        }
         return current;
     }
 
@@ -58,7 +83,7 @@ public sealed record ProfileExchange(int Version, Profile[] Profiles)
     }
 }
 
-public sealed record SshPreview(Profile[] Profiles, string[] Warnings);
+public sealed record SshPreview(Profile[] Profiles, string[] Warnings, string?[]? Jumps = null);
 
 public static class OpenSshConfig
 {
@@ -108,7 +133,7 @@ public static class OpenSshConfig
                 continue;
             }
             if (key is "hostname" or "user" or "port" or "identityfile" or "identitiesonly"
-                or "serveraliveinterval" or "connecttimeout")
+                or "serveraliveinterval" or "connecttimeout" or "proxyjump")
             {
                 current.Values.TryAdd(key, value);
                 continue;
@@ -118,6 +143,8 @@ public static class OpenSshConfig
         }
 
         List<Profile> profiles = [];
+        List<string?> jumps = [];
+        Dictionary<string,string> chained = new(StringComparer.OrdinalIgnoreCase);
         foreach (var alias in aliases)
         {
             Dictionary<string,string> fields = [];
@@ -130,9 +157,26 @@ public static class OpenSshConfig
             var profile = new Profile(alias, Field("hostname",alias).Replace("%h",alias),Field("user",user),
                 Number("port",22), useKey ? "key" : "password",
                 KeepAlive:Number("serveraliveinterval",30),Timeout:Number("connecttimeout",20));
-            try { profile.Validate(); profiles.Add(profile); }
-            catch (InvalidDataException) { warnings.Add(alias + " · ⚠"); }
+            try { profile.Validate(); }
+            catch (InvalidDataException) { warnings.Add(alias + " · ⚠"); continue; }
+            profiles.Add(profile);
+            string? jump = null;
+            var proxy = Field("proxyjump","none");
+            if (!proxy.Equals("none",StringComparison.OrdinalIgnoreCase))
+            {
+                // ProxyJump a,b: connect a, then b through a, then this host through b.
+                var hops = proxy.Split(',',StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+                if (hops.Length > 0 && hops.All(aliases.Contains))
+                {
+                    jump = hops[^1];
+                    for (var i = 1; i < hops.Length; i++) chained.TryAdd(hops[i],hops[i-1]);
+                }
+                else warnings.Add(alias + " · ProxyJump " + proxy);
+            }
+            jumps.Add(jump);
         }
-        return new(profiles.ToArray(),warnings.ToArray());
+        for (var i = 0; i < profiles.Count; i++)
+            if (jumps[i] == null && chained.TryGetValue(profiles[i].Name,out var previous)) jumps[i] = previous;
+        return new(profiles.ToArray(),warnings.ToArray(),jumps.ToArray());
     }
 }

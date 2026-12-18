@@ -16,7 +16,8 @@ export async function exchange() {
         message.textContent = t('saved');
       } else {
         const preview = await call('preview',{ format });
-        message.textContent = t('importHint')+(format === 'json' ? ' '+t('safeImport') : '');
+        message.textContent = t('importHint')+(format === 'ssh' ? '' : ' '+t('safeImport'))+
+          (['ssh','json'].includes(format) ? '' : ' '+t('importPasswords'));
         report.append(previewForm(preview));
       }
     } catch (error) {
@@ -27,16 +28,17 @@ export async function exchange() {
     }
   };
   controls.style.flexWrap = 'wrap';
-  for (const [label,format] of [['importJson','json'],['importSSH','ssh'],['export','export']])
+  for (const [label,format] of [['importJson','json'],['importSSH','ssh'],['importPutty','putty'],
+    ['importMremoteng','mremoteng'],['importRdcman','rdcman'],['importRdp','rdp'],['export','export']])
     controls.append(button(label, () => run(format)));
   await modal('exchange',[controls,message,report],[['close','']]);
 }
 
-function previewForm({ profiles,warnings }) {
+function previewForm({ profiles,warnings,jumps }) {
   const panel = el('div','',el('h3','',t('preview')));
   if (warnings.length) panel.append(el('pre','warning',warnings.join('\n')));
-  if (!profiles.length) return el('div','',panel,el('p','hint',t('none')));
-  const rows = profiles.map(profile => {
+  if (!profiles.length) return el('div','',panel,el('p','hint',t('importEmpty')));
+  const rows = profiles.map((profile,index) => {
     const name = input('name',profile.name);
     name.className = 'grow';
     const decision = el('select');
@@ -49,17 +51,21 @@ function previewForm({ profiles,warnings }) {
     };
     name.oninput = choose;
     choose();
-    panel.append(el('p','mono',describe(profile)),
+    const jump = jumps?.[index];
+    panel.append(el('p','mono',describe(profile)+(jump ? ' · ProxyJump '+jump : '')),
       el('div','row',name,decision));
-    return { profile, name, decision };
+    return { profile, name, decision, jump };
   });
+  // A renamed bastion row keeps its link: map the original alias to the name being saved.
+  const renamed = () => new Map(rows.map(row => [row.profile.name.toLowerCase(),row.name.value.trim()]));
   const error = el('p','error');
   const submit = button('import',async () => {
     submit.disabled = true;
     try {
       await update('import',{
         profiles:rows.map(row => ({ ...row.profile,name:row.name.value.trim() })),
-        decisions:rows.map(row => row.decision.value)
+        decisions:rows.map(row => row.decision.value),
+        ...(jumps ? { jumps:rows.map(row => row.jump ? renamed().get(row.jump.toLowerCase()) ?? row.jump : null) } : {})
       });
       panel.closest('dialog').close();
     } catch (e) { error.textContent = t(e); }
