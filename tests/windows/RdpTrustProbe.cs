@@ -87,8 +87,9 @@ internal static class RdpTrustProbe
         var lines = new List<string>();
         async Task Case(string name,bool strict,params string[] keys)
         {
+            var wrong = name.Contains("wrong");
             string outcome;
-            try { outcome = await Attempt(rdp,strict,keys,[]); }
+            try { outcome = await Attempt(rdp,strict,keys,wrong ? RandomNumberGenerator.GetBytes(20) : []); }
             catch (Exception e) { outcome = "probe error " + e.GetType().Name + " " + e.Message; }
             lines.Add(name + ": " + outcome);
             File.WriteAllLines(Path.Combine(report,"rdp-trust.txt"),lines);
@@ -99,5 +100,8 @@ internal static class RdpTrustProbe
         await Case("L1 none",true);
         await Case("L1 host",true,"127.0.0.1");
         await Case("L1 host:port",true,"127.0.0.1:{port}");
+        await Case("L1 wrong host",true,"127.0.0.1");
+        await Case("L1 wrong host:port",true,"127.0.0.1:{port}");
+        await Case("L2 wrong host",false,"127.0.0.1");
     }
 }
