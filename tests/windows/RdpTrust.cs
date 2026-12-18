@@ -7,10 +7,11 @@ using Sesway.Tests;
 
 namespace Sesway.App;
 
-// Temporary Windows CI probe on a loopback fixture only. It finds out what the
-// ActiveX client records for "Don't ask me again", whether that record silences
-// the next warning, and what OnReceivedTSPublicKey delivers.
-internal static class RdpTrustProbe
+// Windows smoke build only, loopback fixture only. The Windows client honours a recorded
+// certificate (CertHash, SHA-256 under the host name) only at AuthenticationLevel 2.
+// A guarded connection must pass silently with the confirmed certificate and refuse any
+// other one itself, without ever leaving the Windows warning on screen.
+internal static class RdpTrust
 {
     private delegate bool Visitor(IntPtr window,IntPtr data);
     [DllImport("user32.dll")] private static extern bool EnumWindows(Visitor visit,IntPtr data);
@@ -128,15 +129,13 @@ internal static class RdpTrustProbe
         var right = Convert.FromHexString(original.Digest);
         var wrong = right.ToArray();
         wrong[0] ^= 0xff;
-        await Case("L2 sha256",false,right);
-        await Case("L1 sha256",true,right);
-        await Case("L2 wrong",false,wrong);
-        await Case("L1 wrong",true,wrong);
-        await Case("L1 none",true,null);
         await Case("guarded sha256",false,right,true);
         await Case("guarded wrong",false,wrong,true);
         await Case("guarded none",false,null,true);
         Registry.CurrentUser.DeleteSubKeyTree(Client+@"\Servers\127.0.0.1",false);
         Save();
+        if (!lines[1].StartsWith("guarded sha256: data dialog=none") && !lines[1].StartsWith("guarded sha256: IOException dialog=none")
+            || lines[1].Contains("failure") || !lines.Skip(2).All(l => l.Contains("dialog=none") && l.Contains("certificate=True")))
+            throw new InvalidOperationException("Guarded RDP certificate check: " + string.Join(" / ",lines.Skip(1)));
     }
 }
