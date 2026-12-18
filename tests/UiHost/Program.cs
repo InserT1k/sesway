@@ -2,6 +2,8 @@ using System.Text.Json;
 using HostDesk.App;
 using HostDesk.Core;
 
+if (args is ["--bastion",var gateway,var host]) { await Bastion.Verify(gateway,host); return; }
+
 var store = new Store(args[0]);
 store.Load(() => false);
 var controller = new Controller(store, args[0], value => Console.WriteLine(JsonSerializer.Serialize(value, Store.Json)), new TestDesktop(args[0]),new Policy());
