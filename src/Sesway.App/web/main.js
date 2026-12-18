@@ -11,6 +11,7 @@ import { securityPane, configure, lock } from './security.js';
 import { tools, logViewer } from './tools.js';
 import { keyManager } from './keys.js';
 import { exchange } from './exchange.js';
+import { releaseNotice, updateToggle } from './release.js';
 import { $, el, t, call, icon, logo, button, input, modal, confirmAction, notify, state, settings, update, post, init, date } from './ui.js';
 import { platform,environmentBadge,compactMode } from './appearance.js';
 import { detach,workspaces,gridView,sessions,home, active, openTab, restoreLayout, setSessionPolicy, renderTabs, split, switchPane, rename, saveBuffer, recordSession, closeTab, cycle, shortcut } from './sessions.js';
@@ -134,7 +135,7 @@ async function edit(profile = {},preset = '') {
     el('p','hint wide',t('legacyWarning')));
   const via = select({'':t('direct'),...Object.fromEntries(state.profiles.filter(p => p.id !== profile.id &&
     !p.legacy && !p.powerShell && !p.wsl && !p.rdp).map(p => [p.id,p.name]))},profile.via || '');
-  if (profile.via && !via.value) { via.add(new Option(t('openGateway'),profile.via)); via.value = profile.via; }
+  if (profile.via && !via.value) { via.add(new Option(t('gatewayMissing'),profile.via)); via.value = profile.via; }
   sshOptions.append(el('label','wide',t('bastion'),via));
   const sudo = select({auto:t('sudoAuto'),password:t('sudoSeparate'),ssh:t('sudoReuse'),nopass:t('sudoNoPassword'),off:t('sudoOff')},profile.sudo || 'auto');
   sudo.setAttribute('aria-label',t('sudoModeLabel'));
@@ -616,7 +617,7 @@ async function preferences(section = "general") {
     general:el('div','stack',el('label','',t('language'),language),
     button('theme',toggleTheme,'SunMoon'),button('bindings',editBindings,'Keyboard'),el('label','row',dark,t('darkTerminal')),
     el('label','row',pasteGuard,t('pasteProtection') + (pasteGuard.disabled ? ' · ' + t('managedPolicy') : '')),
-    ),
+    updateToggle(policy)),
     vault:await securityPane(policy),
     known:el('div','stack',el('h3','',t('known')),button('knownImport',async () => {
       if (!await confirmAction('knownImport',t('importWarning'),'import')) return;
@@ -904,3 +905,4 @@ window.addEventListener('activeTab',() => {
 await init();
 restoreLayout();
 document.body.hidden = false;
+releaseNotice(policy,build.version);

@@ -17,13 +17,14 @@ Sesway is an admin console for Windows. It keeps your server profiles in one win
 
 ## Features
 
-- **Sessions in tabs.** SSH with an xterm-256color terminal, WSL distributions, local PowerShell, remote PowerShell over WinRM and embedded RDP. Split two tabs side by side or arrange several terminals in a grid.
+- **Sessions in tabs.** SSH with an xterm-256color terminal, WSL distributions, local PowerShell, remote PowerShell over WinRM and embedded RDP. Split two tabs side by side or arrange several terminals in a grid. A profile can go through an SSH bastion, and Sesway opens the bastion on its own when it is not already open in a tab.
+- **Bring your servers.** Import from PuTTY, mRemoteNG (`confCons.xml`), Remote Desktop Connection Manager (`.rdg`), `.rdp` files, OpenSSH config (including `ProxyJump`) and `known_hosts`. Passwords are never imported, and drive and clipboard redirection stays off.
 - **Server trust.** Host keys are pinned per address and port. A first connection asks you to confirm the SHA-256 fingerprint, and a changed key needs a double confirmation. RDP server certificates can be pinned the same way.
 - **Password vault.** Saved passwords are encrypted with AES-256-GCM under a master password (PBKDF2-HMAC-SHA256, 600,000 iterations) and wrapped with Windows DPAPI. The window can lock manually, on Windows lock or after idle time.
 - **Files.** SFTP browser with a transfer queue, conflict handling and a built-in CodeMirror editor for remote text files.
 - **Server tools.** Resource monitor, systemd and file logs, processes, services, Nginx, Docker and Kubernetes views, database tunnels and a session overview with group diagnostics.
 - **Linux audit.** 22 technical checks mapped to CIS Controls 8.0 topics (not a certification), OSCAL XML import and JSON export. Optional SSH and UFW hardening with a rollback timer, meant for test machines first.
-- **Offline by design.** The editor, highlighting and icons work without internet access. There is no telemetry. Sesway connects only to the servers you open, plus the CIS catalogue download when you ask for it. The diagnostics archive is created locally and never uploaded.
+- **Offline by design.** The editor, highlighting and icons work without internet access. There is no telemetry. Sesway connects only to the servers you open, plus the CIS catalogue download when you ask for it and, if you agree on first start, one anonymous request to the GitHub releases API to see whether a newer version exists. The diagnostics archive is created locally and never uploaded.
 - **For administrators.** MSI for per-machine installs, ADMX policy templates and a guide for closed networks.
 
 ## Download
