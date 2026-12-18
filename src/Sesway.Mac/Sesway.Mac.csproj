@@ -6,7 +6,7 @@
   <PropertyGroup>
     <!-- The platform version picks the Apple SDK; it must match an Xcode the build machine has
          (GitHub macos-26 runners: Xcode 26.x). -->
-    <TargetFramework>net10.0-macos26.5</TargetFramework>
+    <TargetFramework>net10.0-macos26.0</TargetFramework>
     <OutputType>Exe</OutputType>
     <AssemblyName>Sesway</AssemblyName>
     <RootNamespace>Sesway.Mac</RootNamespace>

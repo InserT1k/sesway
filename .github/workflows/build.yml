@@ -268,8 +268,8 @@ jobs:
           node-version: '24'
       - name: Show Xcode and install the .NET macOS workload
         run: |
-          # Sesway.Mac targets net10.0-macos26.5, which needs Xcode 26.5.
-          sudo xcode-select -s /Applications/Xcode_26.5.app
+          # Sesway.Mac targets net10.0-macos26.0 (the older SDK this .NET release still supports), which needs Xcode 26.0.
+          sudo xcode-select -s /Applications/Xcode_26.0.1.app
           xcodebuild -version
           dotnet workload install macos
           dotnet workload list
