@@ -57,8 +57,9 @@ internal static class RdpPrompt
             PostMessage(dialog,0x10,IntPtr.Zero,IntPtr.Zero); // WM_CLOSE
             var labels = string.Join(" | ",buttons);
             File.WriteAllText(Path.Combine(report,"rdp-prompt.txt"),"ActiveX loopback dialog buttons: "+labels);
-            if (!buttons.Contains("Yes") || !buttons.Contains("No") ||
-                !buttons.Any(b => b.Contains("certificate",StringComparison.OrdinalIgnoreCase)))
+            // English CI image or a Ukrainian Windows client.
+            if (!(buttons.Contains("Yes") && buttons.Contains("No") || buttons.Contains("Так") && buttons.Contains("Ні")) ||
+                !buttons.Any(b => b.Contains("certificate",StringComparison.OrdinalIgnoreCase) || b.Contains("сертифіка",StringComparison.OrdinalIgnoreCase)))
                 throw new InvalidOperationException("Expected RDP certificate warning with Yes/No. Buttons "+labels);
             return;
         }
