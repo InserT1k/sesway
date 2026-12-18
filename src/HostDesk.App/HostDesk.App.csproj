@@ -42,6 +42,13 @@
       <EmbeddedResource Include="$(IntermediateOutputPath)interface.sha256" LogicalName="HostDesk.interface.sha256" />
     </ItemGroup>
   </Target>
+  <Target Name="VerifyPublishedInterface" AfterTargets="Publish">
+    <ReadLinesFromFile File="$(IntermediateOutputPath)interface.sha256">
+      <Output TaskParameter="Lines" ItemName="OriginalHashes" />
+    </ReadLinesFromFile>
+    <VerifyFileHash File="$(PublishDir)$([System.String]::Copy('%(OriginalHashes.Identity)').Substring(65))"
+                    Hash="$([System.String]::Copy('%(OriginalHashes.Identity)').Substring(0,64))" Algorithm="SHA256" />
+  </Target>
   <Target Name="ExcludeDeveloperFiles" AfterTargets="ComputeFilesToPublish">
     <ItemGroup>
       <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)" Condition="'%(ResolvedFileToPublish.Extension)' == '.pdb' Or '%(ResolvedFileToPublish.Extension)' == '.xml'" />
