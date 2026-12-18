@@ -36,9 +36,12 @@ export function parseMetrics(text) {
   return { cpu,memory,disks,users,sessions,uptime,swap,load,temp,network,io,at:new Date() };
 }
 
-async function refresh(source,signal) {
-  if (source.busyMetrics) return;
-  source.busyMetrics = true;
+function refresh(source,signal) {
+  // The footer and the dashboard share one sample. Both wait for its result.
+  return source.busyMetrics ??= sampleMetrics(source,signal).finally(() => { source.busyMetrics = null; });
+}
+
+async function sampleMetrics(source,signal) {
   const generation = source.started;
   try {
     const text = source === local ? await call('localResources') : (await remote(source,{ action:'metrics' },signal)).text;
@@ -61,12 +64,12 @@ async function refresh(source,signal) {
     source.metricsError = '';
     source.trend = [...(source.trend || []),sample.cpu].slice(-60);
   } catch (err) {
-    if (signal?.aborted) return;
-    source.metricsError = typeof err === 'string' ? err : 'metricsUnavailable';
+    if (signal?.aborted || generation !== source.started) return;
+    source.metricsError = source !== local && ['metricsUnavailable','serviceFailed','cliMissing'].includes(err)
+      ? 'metricsLinux' : typeof err === 'string' ? err : 'metricsUnavailable';
     source.metrics = null;
   } finally {
-    source.lastPoll = Date.now();
-    source.busyMetrics = false;
+    if (generation === source.started && !signal?.aborted) source.lastPoll = Date.now();
     if (shown === source && panel) draw(source);
     if (source === current) paint(source);
   }

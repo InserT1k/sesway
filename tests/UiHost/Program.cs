@@ -3,6 +3,7 @@ using HostDesk.App;
 using HostDesk.Core;
 
 if (args is ["--bastion",var gateway,var host]) { await Bastion.Verify(gateway,host); return; }
+if (args is ["--sudo",var pin]) { await SudoFixture.Verify(pin); return; }
 
 var store = new Store(args[0]);
 store.Load(() => false);
@@ -22,6 +23,15 @@ internal sealed class TestDesktop(string folder) : IDesktop
     public string ReadClipboard() => "line1\nline2";
     public HostDesk.Ssh.ITerminal StartShell(Profile profile, uint cols, uint rows) =>
         profile.Wsl != null ? new TestWsl(profile.Wsl) : throw new NotSupportedException();
+    public async Task Embed(string id,Profile profile,string password,Action connected,CancellationToken token,
+        Func<Task> loggedIn,Action<string> phase)
+    {
+        phase("rdpOpening");
+        await Task.Delay(50,token);
+        phase("rdpSigningIn");
+        await Task.Delay(300,token);
+        throw new RdpFailure(516,0,"Fixture connection closed");
+    }
     public void LaunchRdp(string content) => throw new NotSupportedException();
     public void Copy(string text) { }
 }

@@ -55,3 +55,37 @@ docker cp qa "$id:/qa"
 docker cp runtime "$id:/runtime"
 pin() { ssh-keygen -lf "$1/fixture/host.pub" | cut -d' ' -f2; }
 docker exec -w /qa -e DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1 "$id" /runtime/dotnet UiHost.dll --bastion "$(pin gateway)" "$(pin inside)"
+
+# Optional test using a trusted, locally cached Debian 13 sudo package.
+if [[ -n "${HOSTDESK_SUDO_DEB:-}" ]]; then
+    dpkg-deb -x "$HOSTDESK_SUDO_DEB" sudo-payload
+    mkdir -p sudo-payload/usr/lib/x86_64-linux-gnu
+    cp -L /usr/lib/x86_64-linux-gnu/libapparmor.so.1 sudo-payload/usr/lib/x86_64-linux-gnu/
+    cp -L /usr/bin/python3 sudo-payload/usr/bin/python3
+    cp -r /usr/lib/python3.13 sudo-payload/usr/lib/
+    cp /usr/bin/ps sudo-payload/usr/bin/
+    ldd /usr/bin/python3 /usr/bin/ps | awk '/=> \//{print $3}' | sort -u | xargs cp -L -t sudo-payload/usr/lib/x86_64-linux-gnu/
+    docker cp sudo-payload/. "$id:/"
+    docker exec "$id" sh -ec '
+        chown 0:0 /etc /usr /usr/bin /usr/lib /usr/libexec
+        chown -R 0:0 /usr/bin/sudo /usr/libexec/sudo /etc/sudo* /etc/pam.d/sudo
+        chmod 4755 /usr/bin/sudo
+        chmod 755 /fixture
+        chmod 644 /fixture/authorized
+        useradd -m -g users operator
+        head -c 16 /dev/urandom | od -An -tx1 | tr -d " \n" > /qa/credential
+        chmod 600 /qa/credential
+        printf "operator:%s\n" "$(cat /qa/credential)" | chpasswd
+        echo "operator ALL=(root) /usr/bin/id -u, /usr/bin/python3" > /etc/sudoers.d/qa
+        echo "operator ALL=(root) NOPASSWD: /usr/bin/ps" >>/etc/sudoers.d/qa
+        chmod 440 /etc/sudoers.d/qa
+        mkdir -p /srv/qa
+        echo example >/srv/qa/data.txt
+        chmod 600 /srv/qa/data.txt
+        ln -s /etc/hostdesk.conf /srv/qa/alias
+        chmod 755 /srv/qa
+        echo value=1 >/etc/hostdesk.conf
+        chmod 600 /etc/hostdesk.conf'
+    docker exec "$id" /usr/bin/python3 -I -c 'import hashlib,json,os,shutil,stat,subprocess,sys,tempfile,zipfile'
+    docker exec -w /qa -e DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1 "$id" /runtime/dotnet UiHost.dll --sudo "$(pin gateway)"
+fi

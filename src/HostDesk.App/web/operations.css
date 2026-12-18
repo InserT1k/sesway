@@ -166,3 +166,9 @@ body.focusMode :is(#bar,#side,#left,footer,#sessionTools) { display:none; }
 .compactMode #tree .item,.compactMode #tree summary,.compactMode #sessionTools button { min-height:25px; height:25px; padding-block:2px; font-size:12px; }
 .compactMode .serviceRow { padding-block:7px; }
 .compactMode .workTools { padding-block:6px; }
+#sessionTools button.sudoActive, #sessionTools button.sudoActive svg { color:var(--warning); font-variant-numeric:tabular-nums; }
+#sessionTools button.sudoActive { background:color-mix(in srgb,var(--warning) 11%,transparent); }
+.sudoDescription { overflow-wrap:anywhere; max-height:20vh; overflow:auto; }
+.rdpDetail { max-width:min(560px,90%); padding:12px; white-space:pre-wrap; overflow-wrap:anywhere; overflow:auto; text-align:center; }
+.pane:has(.remoteDesktop) > .row { flex-wrap:wrap; }
+.pane:has(.remoteDesktop) > .row .grow { min-width:90px; }

@@ -12,6 +12,29 @@ module.exports = (accept,reject,{ command }) => {
     channel.exit(status);
     channel.end();
   };
+  if (command === 'id -u') return send('1000\n');
+  if (command.startsWith('/usr/bin/sudo -k -S -p ')) {
+    const marker = command.split(' ')[4];
+    channel.stderr.write(marker.slice(0,8));
+    setTimeout(() => channel.stderr.write(marker.slice(8)),10);
+    let received = '';
+    let authenticated = false;
+    channel.on('data',chunk => {
+      if (authenticated) return;
+      received += chunk;
+      if (received.includes('\n')) {
+        authenticated = true;
+        received = '';
+        if (command.endsWith('/usr/bin/id -u')) send('0\n');
+        else channel.stderr.write('HOSTDESK_INPUT_READY\n');
+      }
+    });
+    channel.on('end',() => {
+      if (command.includes('python3') && authenticated)
+        send([{name:'demo.conf',mode:'640',uid:0,gid:0,editable:true}]);
+    });
+    return;
+  }
   if (command.includes('kubectl process alive')) {
     channel.on('data',() => {});
     channel.on('end',() => send(''));

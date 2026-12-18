@@ -1,3 +1,5 @@
+import { systemFiles } from './files.js';
+import { available as canElevate,sudoButton,manageSudo } from './privileges.js';
 import { tunnels,snippets } from './automation.js';
 import { database,admin,securityCheck,guard,databasePorts } from './linux.js';
 import { describe,launchWsl,wslFields } from './wsl.js';
@@ -135,6 +137,17 @@ async function edit(profile = {},preset = '') {
     !p.legacy && !p.powerShell && !p.wsl && !p.rdp).map(p => [p.id,p.name]))},profile.via || '');
   if (profile.via && !via.value) { via.add(new Option(t('openGateway'),profile.via)); via.value = profile.via; }
   sshOptions.append(el('label','wide',t('bastion'),via));
+  const sudo = select({auto:t('sudoAuto'),password:t('sudoSeparate'),ssh:t('sudoReuse'),nopass:t('sudoNoPassword'),off:t('sudoOff')},profile.sudo || 'auto');
+  sudo.setAttribute('aria-label',t('sudoModeLabel'));
+  const checkSudo = () => {
+    sudo.disabled = legacy.checked || policy.disableTools;
+    sudo.querySelector('[value=ssh]').disabled = controls.auth.value !== 'password';
+    if (controls.auth.value !== 'password' && sudo.value === 'ssh') sudo.value = 'auto';
+  };
+  legacy.addEventListener('change',checkSudo);
+  controls.auth.addEventListener('change',checkSudo);
+  checkSudo();
+  sshOptions.append(el('label','wide',t('sudoModeLabel'),sudo),el('small','hint wide',t('sudoProfileHint')));
   advanced.append(sshOptions);
   const ps = profile.powerShell;
   const linux = wslFields(profile.wsl);
@@ -218,6 +231,7 @@ async function edit(profile = {},preset = '') {
       next.via = sshOptions.hidden ? null : via.value || null;
       next.retryAuto = !sshOptions.hidden && retry.checked;
       next.legacy = !sshOptions.hidden && legacy.checked;
+      next.sudo = sshOptions.hidden ? 'auto' : next.legacy ? 'off' : sudo.value;
       next.terminalType = terminal.value;
       if (!keyField.hidden) {
         if (!managed.value) { errors.auth.textContent = t('keyAbsent'); return false; }
@@ -287,13 +301,33 @@ const saveProfile = profile => update('save',{ profile });
 let dragged;
 let homeView = 'all';
 
+// Terminal mouse handlers and blank areas can retain focus. Listen before
+// a widget gets a chance to consume the pointer or keyboard event.
+function dismissMenu(event) {
+  const menu = $('.context');
+  if (menu && !menu.contains(event.target)) menu.remove();
+}
+document.addEventListener('pointerdown',dismissMenu,true);
+document.addEventListener('contextmenu',dismissMenu,true);
+window.addEventListener('blur',() => $('.context')?.remove());
+window.addEventListener('resize',() => $('.context')?.remove());
+document.addEventListener('keydown',e => {
+  if (e.key !== 'Escape') return;
+  const menu = $('.context');
+  if (!menu) return;
+  e.preventDefault();
+  e.stopImmediatePropagation();
+  menu.remove();
+  menu.anchor?.focus();
+},true);
+
 function context(event,items) {
   event.preventDefault();
   event.stopPropagation();
   $('.context')?.remove();
   const menu = el('div','context');
   menu.setAttribute('role','menu');
-  const anchor = event.currentTarget;
+  const anchor = menu.anchor = event.currentTarget;
   for (const [label,action,glyph] of items) {
     const item = button(label,() => { menu.remove(); anchor.focus(); return action(); },glyph,label === 'remove' ? 'error' : '');
     item.setAttribute('role','menuitem');
@@ -634,6 +668,7 @@ function render() {
   strip.replaceChildren();
   if (!strip.hidden) {
     const tab = active;
+    if (!policy.disableTools && canElevate(tab.profile)) strip.append(sudoButton(tab));
     if (active.files) {
       files.className = '';
       if (tab.queue) files.append(tab.queue.badge);
@@ -729,6 +764,10 @@ function commands() {
   });
   if (active?.term && active.status === 'connected') {
     if (!active.profile.powerShell && !policy.disableTools) actions.library = () => library(active);
+    if (!policy.disableTools && canElevate(active.profile)) {
+      actions.sudoManage = () => manageSudo(active);
+      actions.sudoList = () => systemFiles(active);
+    }
     actions.compose = () => compose(active);
     if (!active.profile.powerShell && !policy.disableTools) Object.assign(actions,{
       resources:() => monitor(active),liveLogs:() => logs(active,'systemd',{ action:'journal' }),

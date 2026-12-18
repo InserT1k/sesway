@@ -28,7 +28,7 @@ export async function lock() {
 export async function securityPane(policy) {
   const pane = el('div','stack');
   async function draw() {
-    const { configured,saved } = await call('security');
+    const { configured,saved,sudo = [] } = await call('security');
     const setup = button(configured ? 'changeMaster' : 'setupMaster',async () => {
       if (await configure(configured)) await draw();
     },'ShieldCheck',configured ? '' : 'primary');
@@ -80,7 +80,15 @@ export async function securityPane(policy) {
     minutes.onchange = () => settings({ lockMinutes:Number(minutes.value) });
     pane.append(el('label','',t('idle'),minutes),button('lock',lock,'LockKeyhole'),el('h3','',t('stored')));
     if (policy.disablePasswordSaving) pane.append(el('p','warning',t('managedPolicy')));
-    if (!saved.length) pane.append(el('p','hint',t('noSecrets')));
+    for (const profileId of sudo) {
+      const name = state.profiles.find(p => p.id === profileId)?.name || profileId;
+      pane.append(el('div','row',el('strong','cut grow','sudo · '+name),button('forgetSecret',async () => {
+        if (!await confirmAction('forgetSecret','sudo · '+name,'remove')) return;
+        await call('forgetSudo',{profileId});
+        await draw();
+      },'Trash2','icon error')));
+    }
+    if (!saved.length && !sudo.length) pane.append(el('p','hint',t('noSecrets')));
     for (const profileId of saved) {
       const p = state.profiles.find(p => p.id === profileId);
       const name = p?.name ?? profileId;

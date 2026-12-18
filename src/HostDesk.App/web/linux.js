@@ -63,7 +63,7 @@ export function securityCheck(tab) {
     try { await call('saveText',{format:'json',text:JSON.stringify(report(tab),null,2)}); }
     catch(e) { if (e !== 'cancelled') ui.message(t(e)); }
   },'Download');
-  ui.toolbar.append(kind,filter,level,row(admin,'sudo -n'),run,button(L('Скрипт аудиту','Audit script'),async () => {
+  ui.toolbar.append(kind,filter,level,row(admin,'sudo'),run,button(L('Скрипт аудиту','Audit script'),async () => {
     const view = sheet(tab,'linuxAudit','FileCode2');
     view.content.append(el('pre','scriptPreview',await call('linuxScript',{kind:'check'})));
   },'FileCode2','icon'));
@@ -129,7 +129,7 @@ export function securityCheck(tab) {
   }
   async function scan() {
     const elevated = admin.checked;
-    if (elevated && !await confirmAction('sudo -n',target(tab)+'\n'+L('Аудит буде виконано від root. Права ~/.ssh стосуватимуться його домашньої теки.','Run audit as root. SSH files will refer to its home directory.'),'continue')) return;
+    if (elevated && !await confirmAction('sudo',target(tab)+'\n'+L('Аудит буде виконано від root. Права ~/.ssh стосуватимуться його домашньої теки.','Run audit as root. SSH files will refer to its home directory.'),'continue')) return;
     await perform(async signal => {
       const {text} = await remote(tab,{action:elevated ? 'linuxRootCheck' : 'linuxCheck'},signal);
       if (signal.aborted) return;
@@ -179,7 +179,7 @@ export function guard(tab) {
     preview.hidden = !preview.hidden;
     if (!preview.hidden) preview.textContent = await call('linuxScript',{kind:'harden'});
   },'FileCode2'));
-  const warning = L('Для SSH та UFW потрібен окремий адміністратор з ключем, sudo -n, systemd і резервна консоль. Не закривайте поточну сесію. За 5 хвилин сервер запустить відкат, якщо не підтвердити зміни з нового SSH-з’єднання.','SSH and UFW require a non-root admin using a key, sudo -n, systemd and recovery console access. Keep this session open. Automatic rollback starts in five minutes unless confirmed via a fresh SSH connection.');
+  const warning = L('Для SSH та UFW потрібен окремий адміністратор з ключем, sudo, systemd і резервна консоль. Не закривайте поточну сесію. За 5 хвилин сервер запустить відкат, якщо не підтвердити зміни з нового SSH-з’єднання.','SSH and UFW require a non-root admin using a key, sudo, systemd and recovery console access. Keep this session open. Automatic rollback starts in five minutes unless confirmed via a fresh SSH connection.');
   function change() {
     const selected = kind.value;
     host.value = status.textContent = '';

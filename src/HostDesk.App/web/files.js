@@ -1,4 +1,5 @@
-import { sessions } from './sessions.js';
+import { available } from './privileges.js';
+import { sessions,sessionPolicy } from './sessions.js';
 import { sheet,choice,target,task,remote,approveProduction } from './workbench.js';
 import { documentEditor, editRemote, tailFile } from './editor.js';
 import { $, el, button, input, icon, t, date, state, call, notify, modal, confirmAction } from './ui.js';
@@ -139,19 +140,9 @@ async function fileMenu(tab,file) {
   }
   if (!file.link && (file.directory || file.regular)) actions.push(['zip','zip']);
   if (file.regular && !file.link && /\.zip$/i.test(file.name)) actions.push(['unzip','unzip']);
-  if (file.regular && !file.link && /^\/etc\/.+\.(conf|ini|cfg|properties)$/.test(path)) actions.push(['sudoEdit','sudo']);
+  if (!sessionPolicy.disableTools && available(tab.profile) && file.regular && !file.link && /^\/etc\/.+\.(conf|ini|cfg|properties)$/.test(path)) actions.push(['sudoEdit','sudo']);
   const choice = await modal('more',[el('pre','',path)],actions);
-  if (choice === 'sudo') {
-    if (!await confirmAction('sudoEdit',target(tab)+' · '+path+' · sudo -n','continue')) return;
-    return documentEditor(tab,{name:file.name,title:'sudo · '+path,config:true,
-      load:async signal => JSON.parse((await remote(tab,{action:'sudoRead',name:path},signal)).text),
-      write:async (value,snapshot) => {
-        await approveProduction(tab);
-        const result = await remote(tab,{action:'sudoWrite',name:path,value,revision:snapshot.revision});
-        refreshFiles(tab);
-        return JSON.parse(result.text);
-      }});
-  }
+  if (choice === 'sudo') return editSystemFile(tab,path,file.name,() => refreshFiles(tab));
   if (choice === 'zip' || choice === 'unzip') {
     if (!await confirmAction(choice,target(tab)+' · '+path,'continue')) return;
     const ui = sheet(tab,choice,'Archive',path);
@@ -199,7 +190,7 @@ function render(tab) {
   const table = el('table');
   const scroll = el('div','scroll',table);
   panel.replaceChildren(
-    el('div','row',el('h3','grow',t('files')),button('close', () => toggleFiles(tab),'X','icon')),
+    el('div','row',el('h3','grow',t('files')),...(available(tab.profile) && !sessionPolicy.disableTools ? [button('sudoList',() => systemFiles(tab),'Shield','icon')] : []),button('close', () => toggleFiles(tab),'X','icon')),
     el('div','row',button('up', () => list('..'),'ArrowUp','icon'),path,
       button('refresh', () => list(path.value),'RefreshCw','icon')),
     el('div','row',filter,el('label','row',hidden,t('hidden'))),
@@ -385,4 +376,86 @@ export function commander(tab) {
   ui.bottom.append(button('relay',() => copy(tab,other()),'ArrowRight'),button('relay',() => copy(other(),tab),'ArrowLeft'),
     button('mirror',() => copy(tab,other(),true),'FolderSync'),button('compareEdits',compare,'GitCompare'));
   load();
+}
+
+async function editSystemFile(tab,path,name,refresh) {
+  if (!await confirmAction('sudoEdit',target(tab)+' · '+path+' · sudo','continue')) return;
+  return documentEditor(tab,{name,title:'sudo · '+path,config:true,
+    load:async signal => JSON.parse((await remote(tab,{action:'sudoRead',name:path},signal)).text),
+    write:async (value,snapshot) => {
+      await approveProduction(tab);
+      const result = await remote(tab,{action:'sudoWrite',name:path,value,revision:snapshot.revision});
+      refresh();
+      return JSON.parse(result.text);
+    }});
+}
+
+export function systemFiles(tab) {
+  const ui = sheet(tab,'sudoList','Shield');
+  const run = task(ui);
+  const folder = input('directory','/etc');
+  const filter = input('filename');
+  const list = el('div','serviceList');
+  const up = button('up',() => load(path.slice(0,path.lastIndexOf('/'))),'ArrowUp','icon');
+  const more = button('showMore',() => {limit += 100; draw();},'ChevronDown');
+  let path = '',rows = [],limit = 100;
+  folder.className = 'grow mono';
+  folder.onkeydown = e => { if (e.key === 'Enter') load(folder.value); };
+  filter.oninput = () => { limit = 100; draw(); };
+  ui.toolbar.append(up,folder,button('refresh',() => load(folder.value),'RefreshCw','icon'),filter);
+  ui.content.append(el('p','auditNote hint',t('sudoFilesHint')),list);
+  for (const root of ['/etc','/srv','/opt']) ui.bottom.append(button(root,() => load(root),'Folder'));
+  function load(next) {
+    const destination = next.trim().replace(/\/+$/,'');
+    if (!/^\/(etc|opt|srv)(\/|$)/.test(destination) || destination.split('/').includes('..'))
+      return ui.message(t('invalid'));
+    return run(async signal => {
+      const result = await remote(tab,{action:'sudoList',name:destination},signal);
+      if (signal.aborted) return;
+      rows = JSON.parse(result.text);
+      path = folder.value = destination;
+      filter.value = '';
+      limit = 100;
+      draw();
+    });
+  }
+  function draw() {
+    up.disabled = path.lastIndexOf('/') <= 0;
+    list.replaceChildren();
+    const matches = rows.filter(row => row.name.toLowerCase().includes(filter.value.toLowerCase()));
+    for (const row of matches.slice(0,limit)) {
+      const full = path+'/'+row.name;
+      const item = el('div','serviceRow',icon(row.directory ? 'Folder' : 'File'),
+        el('strong','cut grow',row.name),el('small','mono',row.mode+' · '+row.uid+':'+row.gid));
+      item.title = full;
+      if (row.directory) item.append(button('open',() => load(full),'ChevronRight','icon'));
+      if (row.editable) item.append(button('sudoEdit',() => editSystemFile(tab,full,row.name,() => load(path)),'Pencil','icon'));
+      if (row.change) item.append(button('sudoMode',() => permissions(full,row),'Shield','icon'));
+      list.append(item);
+    }
+    if (matches.length > limit) list.append(more);
+    if (!matches.length) list.append(el('p','hint',t('nothing')));
+  }
+  async function permissions(name,row) {
+    const uid = input('owner',row.uid);
+    const gid = input('sudoGroup',row.gid);
+    const mode = input('mode',row.mode);
+    uid.required = gid.required = mode.required = true;
+    uid.pattern = gid.pattern = '[0-9]{1,10}';
+    mode.pattern = '[46][0246][04]';
+    const form = [uid,gid,mode].map(node => el('label','',node.placeholder,node));
+    if (!await modal('sudoMode',[el('pre','mono',name),...form,el('small','hint',t('sudoModeHint'))],
+      [['cancel',''],['continue','ok','primary']],mode,() => [uid,gid,mode].every(n => n.reportValidity()))) return;
+    const change = {uid:Number(uid.value),gid:Number(gid.value),mode:mode.value};
+    const text = [target(tab),name,row.mode+' '+row.uid+':'+row.gid+' → '+change.mode+' '+change.uid+':'+change.gid].join('\n');
+    if (!await confirmAction('sudoMode',text,'execute')) return;
+    let changed = false;
+    await run(async signal => {
+      await approveProduction(tab);
+      await remote(tab,{action:'sudoMode',name,value:JSON.stringify(change),revision:row.revision},signal);
+      changed = true;
+    },true);
+    if (changed) load(path);
+  }
+  load('/etc');
 }

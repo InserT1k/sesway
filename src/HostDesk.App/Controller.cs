@@ -15,8 +15,18 @@ using Session = HostDesk.Ssh.Session;
 
 namespace HostDesk.App;
 
+internal sealed class RdpFailure(int reason,int extended,string description,bool timeout = false) : IOException("rdpFailed")
+{
+    public int Reason { get; } = reason;
+    public int Extended { get; } = extended;
+    public string Detail { get; } = description[..Math.Min(512,description.Length)];
+    public bool Timeout { get; } = timeout;
+}
+
 internal interface IDesktop
 {
+    byte[] ProtectSession(byte[] value) => value.ToArray();
+    byte[] UnprotectSession(byte[] value) => value.ToArray();
     WslCatalog WslList();
     Task<string> Resources() => throw new NotSupportedException();
     string OpenFile();
@@ -32,7 +42,7 @@ internal interface IDesktop
     Task Generate(string path, string algorithm, string comment) => throw new NotSupportedException();
     Task NativeAction(string action, string? file) => throw new NotSupportedException();
     void LaunchRdp(string content);
-    Task Embed(string id, Profile profile, string password, Action connected, CancellationToken token, Func<Task> loggedIn) => throw new NotSupportedException();
+    Task Embed(string id, Profile profile, string password, Action connected, CancellationToken token, Func<Task> loggedIn, Action<string> phase) => throw new NotSupportedException();
     void Position(string id, int x, int y, int width, int height) { }
     PasswordSafe Passwords { get; }
     bool IsLocked => Passwords.Locked;
@@ -45,7 +55,7 @@ internal interface IDesktop
 
 internal sealed class Controller(Store store, string local, Action<object> send, IDesktop desktop, Policy policy, Profile[]? shared = null)
 {
-    private sealed class Tab
+    private sealed class Tab(IDesktop owner)
     {
         public readonly CancellationTokenSource Lifetime = new();
         public readonly SemaphoreSlim Input = new(1);
@@ -54,6 +64,7 @@ internal sealed class Controller(Store store, string local, Action<object> send,
         public CancellationTokenSource? Transfer;
         public readonly ConcurrentDictionary<string,CancellationTokenSource> Tools = new();
         public Transfers Queue = new();
+        public readonly Privileges Privileges = new(owner.ProtectSession,owner.UnprotectSession);
         public readonly SessionCapture Capture = new();
     }
 
@@ -83,7 +94,10 @@ internal sealed class Controller(Store store, string local, Action<object> send,
     public void StopForwards()
     {
         foreach (var tab in tabs.Values)
+        {
+            tab.Privileges.Revoke();
             if (tab.Connection is Session session) session.StopForwards();
+        }
         send(new { kind="portsClosed" });
     }
 
@@ -107,7 +121,11 @@ internal sealed class Controller(Store store, string local, Action<object> send,
             send(new { id, kind, key, data });
             return await reply.Task.WaitAsync(token);
         }
-        finally { requests.TryRemove(key, out _); }
+        finally
+        {
+            requests.TryRemove(key, out _);
+            if (kind == "sudoPassword") send(new {id,kind="sudoEnd"});
+        }
     }
 
     private static string Error(Exception e) => e switch
@@ -202,7 +220,7 @@ internal sealed class Controller(Store store, string local, Action<object> send,
             var profile = ProfileValue();
             return sharedProfiles.GetValueOrDefault(profile.Id,profile);
         }
-        bool audit = op is "hello" or "backupSettings" or "restoreSettings" or "copySecret" or "relay" or "writeDocument" or "folder" or "master" or "forgetSecret" or "saveSecret" or "lock" or "offlineUpdate" or "connect" or "transfer" or "manage" or "save" or "remove" or "settings" or "import"
+        bool audit = op is "sudoRevoke" or "forgetSudo" or "hello" or "backupSettings" or "restoreSettings" or "copySecret" or "relay" or "writeDocument" or "folder" or "master" or "forgetSecret" or "saveSecret" or "lock" or "offlineUpdate" or "connect" or "transfer" or "manage" or "save" or "remove" or "settings" or "import"
             or "installKey" or "renameKey" or "addAgent" or "changePhrase" or "elevate" or "export" or "importKey" or "generateKey" or "removeKey" or "rdp" or "forget" or "bundle";
         string auditName = op == "connect" ? "disconnect" : op;
         try
@@ -298,11 +316,22 @@ internal sealed class Controller(Store store, string local, Action<object> send,
                 case "linuxScript":
                     data = Get("kind") == "check" ? LinuxTools.Check : LinuxTools.Harden;
                     break;
+                case "sudoRevoke":
+                    current?.Privileges.Revoke();
+                    break;
                 case "server":
                     if (current?.Connection is not { } toolSession || current.Profile?.PowerShell != null) throw new IOException();
                     var request = message.GetProperty("request").Deserialize<ServerRequest>(Store.Json)!;
-                    var plan = request.Action == "linuxPolicy" ? LinuxTools.Policy(current.Profile!,request) : ServerPlan.Build(request);
-                    audit = plan.Changes;
+                    var ownerProfile = current.Profile!;
+                    var managed = toolSession is Session && Privileges.Requires(request.Action,current.Privileges.Active);
+                    if (ownerProfile.Sudo == "off" || ownerProfile.Legacy)
+                    {
+                        if (request.Action is "sudoProbe" or "sudoRead" or "sudoWrite" or "sudoList" or "sudoMode"
+                            or "linuxRootCheck" or "linuxMembership" or "linuxPolicy") throw new ServerError("sudoDisabled");
+                        managed = false;
+                    }
+                    var plan = managed ? null : request.Action == "linuxPolicy" ? LinuxTools.Policy(ownerProfile,request) : ServerPlan.Build(request);
+                    audit = managed || plan!.Changes;
                     auditName = request.Action == "linuxPolicy" ? "linux-" + request.Kind : request.Action;
                     var requestId = Get("requestId");
                     using (var lifetime = CancellationTokenSource.CreateLinkedTokenSource(current.Lifetime.Token))
@@ -310,13 +339,67 @@ internal sealed class Controller(Store store, string local, Action<object> send,
                         if (current.Tools.Count >= 4 || !current.Tools.TryAdd(requestId,lifetime)) throw new ServerError("busy");
                         try
                         {
-                            data = await Task.Run(() => toolSession.Execute(plan,lifetime.Token),lifetime.Token);
+                            var stop = lifetime.Token;
+                            if (managed && toolSession is Session privilegedSsh)
+                            {
+                                var pin = privilegedSsh.HostPin;
+                                bool Pinned() => ownerProfile.Id != Guid.Empty && !policy.DisablePasswordSaving &&
+                                    !sharedProfiles.ContainsKey(ownerProfile.Id) &&
+                                    store.Current.Profiles.Contains(ownerProfile) &&
+                                    store.Current.Hosts.GetValueOrDefault(ownerProfile.Endpoint)?.Sha256 == pin;
+                                async Task<SudoAnswer> Authorize(CancellationToken ct)
+                                {
+                                    ct.ThrowIfCancellationRequested();
+                                    var safe = desktop.Passwords;
+                                    var saved = Pinned() && safe.SavedSudo().Contains(ownerProfile.Id);
+                                    var reuse = Pinned() && ownerProfile.Sudo == "ssh" && ownerProfile.Auth == "password"
+                                        && safe.Saved().Contains(ownerProfile.Id);
+                                    var json = await Ask(id,"sudoPassword",new
+                                    {
+                                        action=request.Action, name=request.Name,
+                                        verb=request.Action == "linuxService" ? request.Value : "",
+                                        canSave=Pinned(),saved,reuse,mode=ownerProfile.Sudo
+                                    },ct);
+                                    ct.ThrowIfCancellationRequested();
+                                    if (json == "") throw new OperationCanceledException();
+                                    using var reply = JsonDocument.Parse(json);
+                                    var form = reply.RootElement;
+                                    var source = form.GetProperty("source").GetString();
+                                    var password = source switch
+                                    {
+                                        "saved" when saved && Pinned() => safe.ReadSudo(ownerProfile,pin),
+                                        "ssh" when reuse && Pinned() && Saved(ownerProfile,pin) is {} login =>
+                                            System.Text.Encoding.UTF8.GetBytes(login),
+                                        "manual" => System.Text.Encoding.UTF8.GetBytes(form.GetProperty("password").GetString()!),
+                                        _ => null
+                                    };
+                                    return new SudoAnswer(password ?? throw new ServerError("sudoUnavailable"),
+                                        form.GetProperty("remember").GetBoolean(),
+                                        source=="manual" && Pinned() && form.GetProperty("save").GetBoolean());
+                                }
+                                void Save(byte[] bytes)
+                                {
+                                    try
+                                    {
+                                        if (!Pinned()) throw new UnauthorizedAccessException();
+                                        desktop.Passwords.SaveSudo(ownerProfile,pin,bytes);
+                                    }
+                                    catch { send(new {kind="secretFailed"}); }
+                                }
+                                auditName = "sudo-"+auditName;
+                                data = await Task.Run(() =>
+                                {
+                                    if (desktop.IsLocked) throw new OperationCanceledException();
+                                    return current.Privileges.Execute(privilegedSsh,ownerProfile,request,Authorize,Save,stop);
+                                },stop);
+                            }
+                            else data = await Task.Run(() => toolSession.Execute(plan!,stop),stop);
                         }
                         finally { current.Tools.TryRemove(requestId,out _); }
                     }
                     break;
                 case "security":
-                    data = new { configured = desktop.Passwords.Configured, saved = desktop.Passwords.Saved() };
+                    data = new { configured = desktop.Passwords.Configured, saved = desktop.Passwords.Saved(), sudo = desktop.Passwords.SavedSudo() };
                     break;
                 case "hello":
                     var enableHello = message.GetProperty("enable").GetBoolean();
@@ -373,8 +456,11 @@ internal sealed class Controller(Store store, string local, Action<object> send,
                     await Task.Run(() => desktop.Passwords.Save(owner,Get("secret"),store.Current.Hosts.GetValueOrDefault(owner.Endpoint)?.Sha256));
                     rejected.TryRemove(targetId,out _);
                     break;
+                case "forgetSudo":
                 case "forgetSecret":
-                    await Task.Run(() => desktop.Passwords.Remove(message.GetProperty("profileId").GetGuid()));
+                    var forgotten = message.GetProperty("profileId").GetGuid();
+                    foreach (var open in tabs.Values.Where(t => t.Profile?.Id == forgotten)) open.Privileges.Revoke();
+                    await Task.Run(() => desktop.Passwords.Remove(forgotten,op=="forgetSudo",op=="forgetSecret"));
                     break;
                 case "pickKey":
                     var choice = desktop.OpenFile();
@@ -539,9 +625,11 @@ internal sealed class Controller(Store store, string local, Action<object> send,
                     var profile = LaunchProfile();
                     var rdp = profile.Rdp ?? throw new InvalidDataException();
                     profile.Validate();
+                    try { rdp.Identity(profile.User); }
+                    catch (InvalidDataException) { throw new ServerError("rdpAccount"); }
                     if (!rdp.External)
                     {
-                        var remoteTab = new Tab { Profile = profile };
+                        var remoteTab = new Tab(desktop) { Profile = profile };
                         if (!tabs.TryAdd(id,remoteTab)) throw new InvalidOperationException();
                         try
                         {
@@ -565,8 +653,14 @@ internal sealed class Controller(Store store, string local, Action<object> send,
                                 if (save) RememberSecret(profile,password);
                                 await Task.Run(() => store.Update(w => w.Remember(profile.Id)));
                                 await Log("rdp","success",profile.Id);
-                            });
+                            },phase => send(new { kind="rdpStage",id,data=phase }));
                             if (!online) throw new IOException("rdpFailed");
+                        }
+                        catch (RdpFailure failure)
+                        {
+                            rejected[profile.Id] = 0;
+                            send(new {kind="rdpFailure",id,data=new {failure.Reason,failure.Extended,failure.Detail,failure.Timeout}});
+                            throw;
                         }
                         catch
                         {
@@ -666,7 +760,7 @@ internal sealed class Controller(Store store, string local, Action<object> send,
                     break;
                 case "connect":
                     if (LaunchProfile().Rdp != null) throw new InvalidDataException();
-                    var tab = new Tab();
+                    var tab = new Tab(desktop);
                     if (!tabs.TryAdd(id, tab)) throw new InvalidOperationException();
                     var launched = LaunchProfile();
                     if (resume.TryGetValue(id,out var saved) && saved.Profile == launched) tab.Queue = saved.Queue;
@@ -745,6 +839,7 @@ internal sealed class Controller(Store store, string local, Action<object> send,
                 token.ThrowIfCancellationRequested();
             }
             tab.Profile = profile;
+            tab.Privileges.Changed += seconds => send(new {id,kind="sudoStatus",data=seconds});
             string? file = null;
             if (!profile.LocalShell && profile.Auth == "key")
             {
@@ -797,6 +892,7 @@ internal sealed class Controller(Store store, string local, Action<object> send,
         finally
         {
             tab.Lifetime.Cancel();
+            tab.Privileges.Dispose();
             try
             {
                 await Task.Run(() => tab.Connection?.Dispose());
