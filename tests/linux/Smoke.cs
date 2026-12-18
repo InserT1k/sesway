@@ -54,6 +54,31 @@ internal static class Smoke
         await reading;
         Check(output.ToString().Contains("term=xterm-256color") && output.ToString().Contains("/dev/pts/"),"pty (" + output.ToString().Trim().Replace('\n',' ') + ")");
         Check(status >> 8 == 3,"pty exit status");
+        // 6. The user's own shell for the local profile.
+        var localProfile = new Profile("local","localhost","shell",PowerShell: new PowerShellOptions(Shell: "system"));
+        using (var shell = Pty.Shell(localProfile,80,24))
+        {
+            var seen = new StringBuilder();
+            using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            var echo = shell.Read(chunk => { seen.Append(Encoding.UTF8.GetString(chunk)); return Task.CompletedTask; },stop.Token);
+            shell.Write("echo smoke-$((6*7))\nexit\n");
+            await shell.Exited.WaitAsync(stop.Token);
+            await echo;
+            Check(seen.ToString().Contains("smoke-42"),"user shell (" + shell.Algorithms + ")");
+        }
+
+        // 7. A file dropped on the window reaches the page as a drop event at that point.
+        await Eval(view,"window.addEventListener('drop', e => window.smokeDrop = e.dataTransfer.files.length + ':' + e.dataTransfer.files[0].name, { capture: true, once: true }); window.__seswayDropAt(20, 20, ['report.txt']); 'ok'");
+        Check(await Eval(view,"String(window.smokeDrop)") == "1:report.txt","file drop forwarded to the page");
+
+        // 8. The desktop locking its screen locks Sesway.
+        await Task.Run(() => host.Safe.Configure("",Guid.NewGuid().ToString()));
+        using (var emit = System.Diagnostics.Process.Start("gdbus",["emit","--session","--object-path","/org/freedesktop/ScreenSaver",
+            "--signal","org.freedesktop.ScreenSaver.ActiveChanged","true"])!)
+            await emit.WaitForExitAsync(timeout.Token);
+        for (var i = 0; i < 40 && !host.Locker.IsLocked; i++) await Task.Delay(100);
+        Check(host.Locker.IsLocked && host.Safe.Locked && !view.GetVisible(),"locks with the desktop screen lock");
+
         Console.WriteLine("SMOKE PASS");
         Environment.Exit(0);
     }

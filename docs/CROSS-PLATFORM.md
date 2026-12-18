@@ -41,9 +41,9 @@ Sesway вже поділено на дві частини:
 
 ## Етап 2. Linux: довести до рівня Windows
 
-1. Блокування разом із сеансом системи: сигнали `org.freedesktop.login1.Session.Lock` і `org.freedesktop.ScreenSaver`, системний простій через `org.gnome.Mutter.IdleMonitor` або `ext-idle-notify` на Wayland.
-2. Перетягування файлів у SFTP: GTK `DropTarget` над вебпереглядачем передає шляхи так само, як WebView2.
-3. Профіль «Локальний термінал» з оболонкою користувача (bash, zsh, fish), бо на Linux PowerShell рідкість. PowerShell через WinRM з Linux майже не працює (немає WSMan): для віддаленого PowerShell пропонувати SSH remoting.
+1. ✅ Блокування разом із сеансом системи: сигнали `org.freedesktop.login1.Session.Lock`, `PrepareForSleep` і `ActiveChanged` від ScreenSaver (freedesktop, GNOME, MATE, Cinnamon). Ще не зроблено: системний простій через `org.gnome.Mutter.IdleMonitor` або `ext-idle-notify` на Wayland (зараз рахується простій лише у вікні Sesway).
+2. ✅ Перетягування файлів у SFTP: GTK `DropTarget` над вебпереглядачем передає шляхи так само, як WebView2.
+3. ✅ Профіль «Локальний термінал» з оболонкою користувача (`$SHELL`: bash, zsh, fish), бо на Linux PowerShell рідкість. pwsh лишається вибором у профілі. PowerShell через WinRM з Linux майже не працює (немає WSMan): для віддаленого PowerShell пропонувати SSH remoting.
 4. Написи, що згадують Windows (`mstsc`, «цей ПК»), — окремі тексти для Linux.
 5. Менший пакет: обрізання (trimming) .NET, мета приблизно 40 МБ замість 86 МБ.
 6. Flatpak (Flathub) і AppImage для дистрибутивів без .deb; збірка arm64.
