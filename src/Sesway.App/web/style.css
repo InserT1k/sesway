@@ -113,6 +113,7 @@ progress::-webkit-progress-value { background:var(--accent); }
 footer,#notice { background:var(--surface-2); padding:0 12px; border-top:1px solid var(--border-subtle); }
 footer { height:24px; font-size:12px; color:var(--text-secondary); flex:none; white-space:nowrap; overflow:hidden; }
 #notice { justify-content:space-between; min-height:32px; color:var(--error); }
+#release { display:flex; align-items:center; gap:8px; min-height:36px; padding:0 12px; background:var(--surface-2); border-top:1px solid var(--accent); flex-wrap:wrap; }
 dialog {
   background:var(--field); color:var(--text-primary); padding:20px; width:min(504px,96vw);
   max-width:96vw; max-height:94vh; border:1px solid var(--border-strong); border-radius:4px; overflow:auto;

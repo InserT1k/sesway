@@ -32,6 +32,9 @@ internal interface IDesktop
     string OpenFile();
     string[] OpenFiles() => [OpenFile()];
     string SaveFile(string name);
+    IReadOnlyList<(string Key, IReadOnlyDictionary<string,object> Values)> PuttySessions() => [];
+    void OpenRelease(string url) => throw new NotSupportedException();
+    Task<string?> LatestRelease(CancellationToken token) => Task.FromResult<string?>(null);
     string ReadClipboard();
     void Alert(string text) { }
     void Copy(string text);
@@ -160,6 +163,7 @@ internal sealed class Controller(Store store, string local, Action<object> send,
         InvalidOperationException { Message: "updateOpenSessions" } => "updateOpenSessions",
         InvalidOperationException { Message: "agent" } => "agentError",
         InvalidOperationException { Message: "duplicate" } => "duplicateName",
+        InvalidOperationException { Message: "importEncrypted" } => "importEncrypted",
         SshConnectionException { DisconnectReason: DisconnectReason.KeyExchangeFailed } => "algorithms",
         SshException => "connectionError",
         _ => "failed"
@@ -479,6 +483,15 @@ internal sealed class Controller(Store store, string local, Action<object> send,
                     data = text;
                     break;
                 case "copy": desktop.Copy(Get("text")); break;
+                case "releaseCheck":
+                    using (var limit = new CancellationTokenSource(TimeSpan.FromSeconds(15)))
+                        data = await desktop.LatestRelease(limit.Token) is { } latest ? Release.Parse(latest) : null;
+                    break;
+                case "openRelease":
+                    var page = Get("url");
+                    if (!Release.IsPage(page)) throw new InvalidDataException();
+                    desktop.OpenRelease(page);
+                    break;
                 case "policy": data = policy; break;
                 case "sharedProfiles": data = sharedProfiles.Values.ToArray(); break;
                 case "load": data = store.Current; break;
@@ -695,18 +708,36 @@ internal sealed class Controller(Store store, string local, Action<object> send,
                     data = await Task.Run(() => store.Update(w => w.Remember(profile.Id)));
                     break;
                 case "preview":
-                    var file = desktop.OpenFile();
-                    data = await Task.Run(() =>
+                    var importFormat = Get("format");
+                    if (importFormat == "putty")
                     {
-                        return Get("format") == "ssh"
-                            ? OpenSshConfig.Parse(OpenSshFiles.Expand(file), Environment.UserName)
-                            : new SshPreview(ProfileExchange.Parse(ProfileExchange.Read(file)).Profiles, []);
+                        data = await Task.Run(() => ForeignImport.Putty(desktop.PuttySessions(), Environment.UserName));
+                        break;
+                    }
+                    if (importFormat == "rdp")
+                    {
+                        var rdpFiles = desktop.OpenFiles();
+                        if (rdpFiles.Length > 1000) throw new InvalidDataException();
+                        data = await Task.Run(() => ForeignImport.RdpFiles(rdpFiles.Select(f =>
+                            (Path.GetFileNameWithoutExtension(f), ForeignImport.ReadText(f))).ToArray(), Environment.UserName));
+                        break;
+                    }
+                    var file = desktop.OpenFile();
+                    data = await Task.Run(() => importFormat switch
+                    {
+                        "ssh" => OpenSshConfig.Parse(OpenSshFiles.Expand(file), Environment.UserName),
+                        "mremoteng" => ForeignImport.MRemoteNg(ForeignImport.ReadText(file), Environment.UserName),
+                        "rdcman" => ForeignImport.Rdcman(ForeignImport.ReadText(file), Environment.UserName),
+                        "json" => new SshPreview(ProfileExchange.Parse(ProfileExchange.Read(file)).Profiles, []),
+                        _ => throw new InvalidDataException()
                     });
                     break;
                 case "import":
                     var incoming = message.GetProperty("profiles").Deserialize<Profile[]>(Store.Json)!;
                     var decisions = message.GetProperty("decisions").Deserialize<string[]>()!;
-                    data = await Task.Run(() => store.Update(w => ProfileExchange.Merge(w, incoming, decisions)));
+                    var jumps = message.TryGetProperty("jumps",out var jumpList) && jumpList.ValueKind == JsonValueKind.Array
+                        ? jumpList.Deserialize<string?[]>() : null;
+                    data = await Task.Run(() => store.Update(w => ProfileExchange.Merge(w, incoming, decisions, jumps)));
                     break;
                 case "export":
                     var output = desktop.SaveFile("Sesway.json");
@@ -763,7 +794,7 @@ internal sealed class Controller(Store store, string local, Action<object> send,
                     break;
                 case "preference":
                     var preference = Get("name");
-                    if (preference is not ("commands" or "history" or "tunnels" or "sets" or "display" or "endpoints"))
+                    if (preference is not ("commands" or "history" or "tunnels" or "sets" or "display" or "endpoints" or "updates"))
                         throw new InvalidDataException();
                     var content = Get("value");
                     await Task.Run(() => store.Update(w => w with { Preferences = new(w.Preferences){[preference]=content} }));
@@ -855,6 +886,7 @@ internal sealed class Controller(Store store, string local, Action<object> send,
     private async Task Run(string id, Tab tab, Profile profile, JsonElement message)
     {
         var token = tab.Lifetime.Token;
+        List<IDisposable> gateways = [];
         try
         {
             profile.Validate();
@@ -887,7 +919,7 @@ internal sealed class Controller(Store store, string local, Action<object> send,
             {
                 tab.Connection = profile.LocalShell
                     ? desktop.StartShell(profile, message.GetProperty("cols").GetUInt32(), message.GetProperty("rows").GetUInt32())
-                    : await Connect(id, profile, file, message, token);
+                    : await Connect(id, profile, file, message, token, gateways);
                 if (profile.Id != Guid.Empty) store.Update(w => w.Remember(profile.Id));
                 await Log("connect","success",profile.Id);
                 send(new { id, kind = "connected", data = new { tab.Connection.Algorithms, files = tab.Connection.Files != null,distribution = profile.Wsl?.Distribution } });
@@ -921,7 +953,12 @@ internal sealed class Controller(Store store, string local, Action<object> send,
             tab.Privileges.Dispose();
             try
             {
-                await Task.Run(() => tab.Connection?.Dispose());
+                await Task.Run(() =>
+                {
+                    tab.Connection?.Dispose();
+                    lock (gateways)
+                        for (var i = gateways.Count - 1; i >= 0; i--) gateways[i].Dispose();
+                });
                 await tab.Capture.Stop();
             }
             finally { tabs.TryRemove(id, out _); }
@@ -989,7 +1026,28 @@ internal sealed class Controller(Store store, string local, Action<object> send,
         catch { send(new { kind = "secretFailed" }); }
     }
 
-    private async Task<Session> Connect(string id, Profile profile, string? file, JsonElement message, CancellationToken token)
+    // A bastion that is not open in a tab is connected on demand without a shell and closed with the tab.
+    private async Task<Session> OpenGateway(string id, Guid via, JsonElement message, CancellationToken token,
+        List<IDisposable> owned, int depth)
+    {
+        var hop = store.Current.Profiles.FirstOrDefault(p => p.Id == via) ?? sharedProfiles.GetValueOrDefault(via);
+        if (hop == null) throw new ServerError("gatewayMissing");
+        if (depth >= 4 || hop.LocalShell || hop.Rdp != null || hop.Legacy) throw new ServerError("openGateway");
+        policy.Check("connect",hop);
+        string? key = null;
+        if (hop.Auth == "key")
+        {
+            if (hop.KeyPath == "" || !File.Exists(hop.KeyPath)) throw new ServerError("gatewayKey");
+            key = hop.KeyPath;
+        }
+        var session = await Connect(id, hop, key, message, token, owned, depth + 1);
+        lock (owned) owned.Add(session);
+        await Log("gateway","success",hop.Id);
+        return session;
+    }
+
+    private async Task<Session> Connect(string id, Profile profile, string? file, JsonElement message, CancellationToken token,
+        List<IDisposable> owned, int depth = 0)
     {
         string? pendingSecret = null, verifiedKey = null, savedKey = null;
         bool approveBinding = false;
@@ -1069,13 +1127,12 @@ internal sealed class Controller(Store store, string local, Action<object> send,
             if (profile.Via is Guid via)
             {
                 policy.Check("tunnel");
-                var hops = tabs.Values.Where(t => t.Profile?.Id == via && t.Profile.Legacy == false &&
-                    t.Connection is Session && !t.Lifetime.IsCancellationRequested).ToArray();
-                if (hops.Length != 1) throw new ServerError("openGateway");
-                gateway = (Session)hops[0].Connection!;
+                gateway = tabs.Values.Where(t => t.Profile?.Id == via && t.Profile.Legacy == false &&
+                    t.Connection is Session && !t.Lifetime.IsCancellationRequested).Select(t => (Session)t.Connection!).FirstOrDefault()
+                    ?? await OpenGateway(id, via, message, token, owned, depth);
             }
             var session = await Session.Open(profile, auth, Verify, message.GetProperty("cols").GetUInt32(),
-                message.GetProperty("rows").GetUInt32(), token,gateway);
+                message.GetProperty("rows").GetUInt32(), token,gateway,depth > 0);
             if (pendingSecret != null) RememberSecret(profile,pendingSecret,verifiedKey);
             return session;
         }

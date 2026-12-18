@@ -286,6 +286,7 @@ web/liveLogs.js
 web/main.js
 web/operations.css
 web/privileges.js
+web/release.js
 web/resources.js
 web/security.js
 web/services.js

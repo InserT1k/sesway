@@ -49,6 +49,10 @@ try {
   const [line] = await once(createInterface({ input:server.stdout }), 'line');
   const { port, password, key } = JSON.parse(line);
   let page = await launch('empty');
+  // The release check is asked once and stays off until the operator agrees.
+  await page.locator('#release').getByText(/Перевіряти нові версії Sesway на GitHub/).waitFor();
+  await page.locator('#release').getByRole('button',{ name:'Не перевіряти',exact:true }).click();
+  assert.equal(await page.locator('#release').count(),0);
   await page.locator('.wslLauncher .launcher').click();
   await page.getByText(/Дистрибутивів Linux/).waitFor();
   assert.equal(await page.locator('.tab').count(),0);
@@ -56,6 +60,7 @@ try {
   host.stdin.end();
   await once(host,'exit');
   page = await launch();
+  assert.equal(await page.locator('#release').count(),0);
   const click = text => page.getByRole('button',{ name:text,exact:true }).first().click();
   const wait = text => page.getByText(text,{ exact:true }).first().waitFor();
   async function capture(name) {
@@ -562,10 +567,39 @@ try {
   const rdp = sanitized.find(p => p.name === 'Desktop import').rdp;
   assert.deepEqual([rdp.drives,rdp.clipboard,rdp.admin,sanitized.find(p=>p.name==='SSH import').legacy],[false,false,false,false]);
   await click('Імпорт і експорт');
-  writeFileSync(join(work,'payload.bin'),'Host lab-01\n User test\n HostName lab.example.test\n');
+  writeFileSync(join(work,'payload.bin'),'Host lab-01\n User test\n HostName lab.example.test\nHost lab-02\n User test\n HostName lab2.internal\n ProxyJump lab-01\n');
   await click('Імпортувати SSH config');
+  await page.getByText(/ProxyJump lab-01/).waitFor();
   await click('Імпортувати');
-  await page.locator('#tree').getByText('lab-01').waitFor();
+  await page.locator('#tree').getByText('lab-02').waitFor();
+  const linked = JSON.parse(readFileSync(join(work,'workspace.json'),'utf8')).profiles;
+  assert.equal(linked.find(p => p.name === 'lab-02').via,linked.find(p => p.name === 'lab-01').id);
+  await click('Імпорт і експорт');
+  writeFileSync(join(work,'payload.bin'),'<Connections FullFileEncryption="false"><Node Name="Ops" Type="Container" Username="ops">'+
+    '<Node Name="dc-01" Type="Connection" Protocol="RDP" Hostname="dc.example.test" Port="3389" InheritUsername="true" RedirectDiskDrives="true" /></Node></Connections>');
+  await click('Імпортувати mRemoteNG');
+  await page.getByText(/Паролі ніколи не імпортуються/).waitFor();
+  await click('Імпортувати');
+  await page.locator('#tree').getByText('dc-01').waitFor();
+  const foreign = JSON.parse(readFileSync(join(work,'workspace.json'),'utf8')).profiles.find(p => p.name === 'dc-01');
+  assert.deepEqual([foreign.user,foreign.group,foreign.rdp.drives],['ops','Ops',false]);
+  // The bastion is not open in a tab: Sesway connects it on its own, asks for its password and closes it with the tab.
+  const openTabs = await page.locator('.tab').count();
+  const gatewayId = JSON.parse(readFileSync(join(work,'workspace.json'),'utf8')).profiles.find(p => p.name === 'web-01').id;
+  await page.evaluate(async ({port,gatewayId}) => {
+    const {openTab} = await import('/sessions.js');
+    openTab({name:'behind bastion',host:'127.0.0.1',port,user:'fixture',auth:'password',via:gatewayId});
+  },{port,gatewayId});
+  for (let i = 0; i < 2; i++) {
+    await page.locator('dialog[open] input[type=password]').fill(password);
+    await page.locator('dialog[open] button.primary').click();
+    await page.locator('dialog[open] input[type=password]').waitFor({state:'detached'});
+  }
+  await wait('Активна');
+  await page.locator('.pane.current .xterm-rows').getByText('ready',{ exact:false }).first().waitFor();
+  await page.locator('.tab.active button.icon').first().click();
+  await page.locator('dialog .danger').click();
+  await page.waitForFunction(count => document.querySelectorAll('.tab').length === count,openTabs);
   await page.keyboard.press('Control+Comma');
   await page.getByRole('combobox',{ name:'Мова' }).selectOption('en');
   await page.locator('dialog[open]').getByText('Settings',{ exact:true }).waitFor();
@@ -714,7 +748,7 @@ try {
   const linux = JSON.parse(readFileSync(join(work,'workspace.json'))).profiles.find(p => p.name === 'Debian work');
   assert.deepEqual(linux.wsl,{ distribution:'Debian',user:'alice',directory:'/srv/work area' });
   assert.deepEqual(errors,[]);
-  console.log('PASS · RDP trust, rotation, login, vault and cancellation → WSL discovery, default, explicit and saved profiles → SSH → monitor → logs → Docker → Kubernetes → commands → SFTP queue and editor → restart, 3 widths × 2 themes, split sessions, bindings, session recording, diagnostics, exchange and languages');
+  console.log('PASS · RDP trust, rotation, login, vault and cancellation → WSL discovery, default, explicit and saved profiles → SSH → monitor → logs → Docker → Kubernetes → commands → SFTP queue and editor → restart, 3 widths × 2 themes, split sessions, bindings, session recording, diagnostics, exchange, foreign import, automatic bastion and languages');
 } catch (error) {
   if (process.env.GITHUB_ACTIONS) {
     const location = error.stack.split('\n').find(line => line.includes('/tests/ui.mjs:'));
