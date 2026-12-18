@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+# Builds the Linux packages from a `dotnet publish src/Sesway.Linux` folder:
+#   sesway-VERSION-linux-x64.tar.gz  portable folder, run ./sesway
+#   sesway_VERSION_amd64.deb          installs to /opt/sesway with a menu entry
+# Usage: scripts/package-linux.sh VERSION PUBLISH_DIR OUTPUT_DIR
+set -euo pipefail
+version=$1 publish=$(realpath "$2") output=$(realpath -m "$3")
+root=$(cd "$(dirname "$0")/.." && pwd)
+[[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Expected MAJOR.MINOR.PATCH" >&2; exit 1; }
+[[ -x $publish/sesway && -f $publish/web/index.html && -f $publish/licenses/LICENSE.txt ]] || { echo "Incomplete publish folder" >&2; exit 1; }
+mkdir -p "$output"
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+
+# Portable archive: the published folder plus the desktop file and icons.
+portable=$work/sesway-$version-linux-x64
+cp -a "$publish" "$portable"
+mkdir -p "$portable/share"
+cp "$root/packaging/linux/com.sesway.Sesway.desktop" "$portable/share/"
+cp "$root/docs/brand/sesway-mark.svg" "$portable/share/com.sesway.Sesway.svg"
+tar --owner=0 --group=0 --sort=name --mtime='2026-01-01' -C "$work" -czf "$output/sesway-$version-linux-x64.tar.gz" "sesway-$version-linux-x64"
+
+# Debian package.
+deb=$work/deb
+install -d "$deb/DEBIAN" "$deb/opt/sesway" "$deb/usr/bin" "$deb/usr/share/applications" \
+  "$deb/usr/share/icons/hicolor/scalable/apps" "$deb/usr/share/icons/hicolor/256x256/apps" "$deb/usr/share/doc/sesway"
+cp -a "$publish/." "$deb/opt/sesway/"
+ln -s /opt/sesway/sesway "$deb/usr/bin/sesway"
+install -m 644 "$root/packaging/linux/com.sesway.Sesway.desktop" "$deb/usr/share/applications/"
+install -m 644 "$root/docs/brand/sesway-mark.svg" "$deb/usr/share/icons/hicolor/scalable/apps/com.sesway.Sesway.svg"
+install -m 644 "$root/docs/brand/sesway-256.png" "$deb/usr/share/icons/hicolor/256x256/apps/com.sesway.Sesway.png"
+install -m 644 "$root/LICENSE" "$deb/usr/share/doc/sesway/copyright"
+find "$deb/opt/sesway" -type d -exec chmod 755 {} + ; find "$deb/opt/sesway" -type f -exec chmod 644 {} + ; chmod 755 "$deb/opt/sesway/sesway"
+size=$(du -sk "$deb" | cut -f1)
+cat > "$deb/DEBIAN/control" <<CONTROL
+Package: sesway
+Version: $version
+Architecture: amd64
+Maintainer: Dmytro Kulish <64252942+InserT1k@users.noreply.github.com>
+Installed-Size: $size
+Depends: libc6 (>= 2.35), libgtk-4-1 (>= 4.10), libwebkitgtk-6.0-4, libsecret-1-0, libssl3 | libssl3t64, libicu74 | libicu76 | libicu72
+Recommends: openssh-client, gnome-keyring | kwalletmanager, freerdp3-x11 | remmina
+Section: net
+Priority: optional
+Homepage: https://sesway.com
+Description: SSH, SFTP, RDP and PowerShell sessions in one window
+ Sesway keeps server profiles, opens SSH terminals with SFTP, Docker and
+ Kubernetes tools, and starts RDP sessions in the system RDP client.
+CONTROL
+dpkg-deb --root-owner-group --build "$deb" "$output/sesway_${version}_amd64.deb" >/dev/null
+(cd "$output" && sha256sum "sesway-$version-linux-x64.tar.gz" "sesway_${version}_amd64.deb" > SHA256SUMS-linux.txt)
+echo "$output/sesway-$version-linux-x64.tar.gz"
+echo "$output/sesway_${version}_amd64.deb"
