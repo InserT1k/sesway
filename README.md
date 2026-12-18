@@ -124,3 +124,13 @@ node tests/ui.mjs
 [Початковий екран](docs/screenshots/home.png) · [Меню профілю](docs/screenshots/context.png) · [Редактор](docs/screenshots/editor.png) · [Темна тема](docs/screenshots/dark.png) · [Світла тема](docs/screenshots/light.png)
 
 [Архітектура](docs/ARCHITECTURE.md) · [Рішення](docs/DECISIONS.md) · [Дизайн](docs/DESIGN.md) · [Безпека](docs/SECURITY.md) · [Реліз](docs/RELEASE.md)
+
+## Ліцензія
+
+Sesway поширюється за [GNU General Public License v3.0 або новішою](LICENSE) (SPDX: `GPL-3.0-or-later`). Програмою можна вільно користуватися, змінювати й поширювати її. Хто поширює змінену версію, має відкрити її код на тих самих умовах.
+
+Сторонні компоненти мають власні ліцензії, сумісні з GPL 3.0. Їх перелік і тексти наведено в [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+
+Windows-пакети містять Microsoft Edge WebView2 Runtime, який не є вільним програмним забезпеченням. Тому до GPL додано такий виняток:
+
+> Additional permission under GNU GPL version 3 section 7: If you modify this Program, or any covered work, by linking or combining it with the Microsoft Edge WebView2 Runtime (or a modified version of that library), containing parts covered by the terms of the Microsoft Edge WebView2 Runtime license, the licensors of this Program grant you additional permission to convey the resulting work. Corresponding Source for a non-source form of such a combination shall not include the source code for the parts of the Microsoft Edge WebView2 Runtime used as well as that of the covered work.

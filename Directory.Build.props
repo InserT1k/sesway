@@ -6,5 +6,10 @@
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
     <NuGetAuditMode>all</NuGetAuditMode>
+    <Product>Sesway</Product>
+    <Authors>Dmytro Kulish</Authors>
+    <Copyright>Copyright © 2026 Dmytro Kulish</Copyright>
+    <PackageLicenseExpression>GPL-3.0-or-later</PackageLicenseExpression>
+    <RepositoryUrl>https://github.com/InserT1k/sesway</RepositoryUrl>
   </PropertyGroup>
 </Project>

@@ -239,6 +239,7 @@ System.Xml.XmlDocument.dll
 System.Xml.XmlSerializer.dll
 System.Xml.dll
 System.dll
+LICENSE.txt
 THIRD-PARTY-NOTICES.md
 UIAutomationClient.dll
 UIAutomationClientSideProviders.dll
