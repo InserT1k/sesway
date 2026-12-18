@@ -1,0 +1,64 @@
+using HostDesk.Core;
+using HostDesk.Ssh;
+using System.Xml;
+using Xunit;
+
+namespace HostDesk.Tests;
+public class LinuxTests
+{
+    private static readonly Profile Admin = new("Host","test","admin",Auth:"key");
+    [Fact]
+    public void PolicyRequiresLocalValidationAndKeyBasedAdmin()
+    {
+        ServerRequest r = new("linuxPolicy",Kind:"ssh");
+        Assert.Throws<InvalidDataException>(() => ServerPlan.Build(r));
+        Assert.Throws<ServerError>(() => LinuxTools.Policy(Admin with { User="root" },r));
+        Assert.Throws<ServerError>(() => LinuxTools.Policy(Admin with { Auth="password" },r));
+        Assert.Throws<ServerError>(() => LinuxTools.Policy(Admin with { Legacy=true },r));
+        Assert.Throws<InvalidDataException>(() => LinuxTools.Policy(Admin,r with { Kind="create",Name="root" }));
+        Assert.Throws<ServerError>(() => LinuxTools.Policy(Admin,r with { Kind="create",Name="newuser",Value="PRIVATE KEY" }));
+        Assert.Throws<UnauthorizedAccessException>(() => new Policy(DisableTools:true).Check("catalog"));
+        var plan = LinuxTools.Policy(Admin,r);
+        Assert.True(plan.Changes);
+        Assert.StartsWith("sudo -n -- /bin/bash",plan.Command);
+        Assert.Contains("OnActiveSec=300s",plan.Input);
+        Assert.Contains("sshd -t",plan.Input);
+        Assert.False(ServerPlan.Build(new("linuxCheck")).Changes);
+        Assert.Contains("rootLogin",LinuxTools.Check);
+    }
+
+    [Theory]
+    [InlineData("name;id")]
+    [InlineData("-option")]
+    [InlineData("/a")]
+    [InlineData("x\n")]
+    public void NoShellExpansion(string name)
+    {
+        Assert.Throws<InvalidDataException>(() => LinuxTools.Policy(Admin,new("linuxPolicy",Kind:"create",Name:name)));
+        Assert.Throws<InvalidDataException>(() => ServerPlan.Build(new("linuxService",Name:name+".service",Value:"start")));
+        Assert.Throws<InvalidDataException>(() => ServerPlan.Build(new("linuxStopProcess",Name:"11",Value:name)));
+        Assert.Throws<InvalidDataException>(() => ServerPlan.Build(new("linuxStopProcess",Name:"1",Value:"init")));
+    }
+
+    [Fact]
+    public async Task CatalogIsBoundedInertData()
+    {
+        const string valid = """
+            <catalog xmlns="http://csrc.nist.gov/ns/oscal/1.0">
+              <metadata><version>8.1</version></metadata>
+              <control id="cisc-4.6"><title>  Example   title </title></control>
+            </catalog>
+            """;
+        static ControlCatalog Read(string xml) => ControlCatalog.Parse(System.Text.Encoding.UTF8.GetBytes(xml));
+        Assert.Equal(new Safeguard("4.6","Example title"),Assert.Single(Read(valid).Items));
+        Assert.Throws<XmlException>(() => Read("<!DOCTYPE catalog SYSTEM 'file:///x'>"+valid));
+        Assert.Throws<InvalidDataException>(() => Read(valid.Replace("4.6","19.1")));
+        Assert.Throws<InvalidDataException>(() => ControlCatalog.Parse(new byte[2097153]));
+        if (Environment.GetEnvironmentVariable("HOSTDESK_TEST_OSCAL") is {} path)
+        {
+            var archive = await ControlCatalog.Read(path,CancellationToken.None);
+            Assert.Equal(171,archive.Items.Count);
+            Assert.Equal("cb16b528cb9e3df19496314d6c732ddc0697462df4a9835feb2aef7feac777a1",archive.Hash.ToLowerInvariant());
+        }
+    }
+}

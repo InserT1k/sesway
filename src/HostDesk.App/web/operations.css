@@ -136,3 +136,19 @@ button.mini:hover { background:var(--surface-3); border-color:currentColor; }
   .transfers summary { padding:6px 0; }
   #files button { height:28px; }
 }
+.auditSummary { display:flex; align-items:center; flex-wrap:wrap; gap:16px; padding:16px 16px 6px; }
+.auditSummary small { margin-left:auto; }
+.auditNote { padding:6px 16px; overflow-wrap:anywhere; }
+.scriptPreview { max-height:38vh; user-select:text; }
+.serviceRow .grow { overflow-wrap:anywhere; user-select:text; }
+.serviceRow select { max-width:45%; }
+.resourceBody .stack { display:grid; gap:10px; }
+.resourceBody label input { margin-top:6px; display:block; width:100%; }
+.fleet { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(295px,100%),1fr)); gap:14px; padding:16px; }
+.fleetCard { border:1px solid var(--border-subtle); border-radius:12px; padding:16px; background:var(--surface-2); min-width:0; }
+.fleetData { display:grid; gap:12px; margin-top:12px; }
+.fleetData .trend { height:38px; }
+.resourceBody pre,.scriptPreview { user-select:text; }
+#panes.quad { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); grid-template-rows:repeat(2,minmax(0,1fr)); gap:3px; }
+#panes.quad .current { outline:1px solid var(--accent); outline-offset:-1px; }
+body.focusMode :is(#bar,#side,#left,footer,#sessionTools) { display:none; }

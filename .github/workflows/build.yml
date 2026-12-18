@@ -26,6 +26,7 @@ jobs:
       - run: npm audit --audit-level=high
       - run: npm run assets
       - run: npm test
+      - run: python3 tests/linux-policy.py
       - run: dotnet restore --locked-mode
       - run: dotnet build -c Release --no-restore
       - name: Linux unit and integration tests

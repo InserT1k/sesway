@@ -53,9 +53,20 @@ public sealed record ServerPlan(string Command,string? Input = null,bool Changes
             case "dockerContexts": return new("docker context ls --format '{{json .}}'");
             case "contexts": return new("kubectl config get-contexts -o name && printf '\\n' && (kubectl config current-context 2>/dev/null || :)");
         }
+        if (r.Action.StartsWith("linux",StringComparison.Ordinal) || r.Action.StartsWith("nginx",StringComparison.Ordinal))
+            return LinuxTools.Build(r);
         if (r.Action.StartsWith("docker",StringComparison.Ordinal))
         {
             var docker = "docker --context " + Context(r.Context);
+            if (r.Action == "dockerInventory") return new(docker + (r.Kind switch
+            {
+                "images" => " image ls",
+                "volumes" => " volume ls",
+                "networks" => " network ls",
+                "disk" => " system df",
+                "compose" => " compose ls --all",
+                _ => throw new InvalidDataException()
+            }));
             if (r.Action == "dockerList") return new(docker + " ps -a --no-trunc --format '{{.ID}}\\t{{.Names}}\\t{{.Image}}\\t{{.State}}\\t{{.Status}}\\t{{.Ports}}'");
             if (r.Action == "dockerStats") return new(docker + " stats --no-stream --format '{{json .}}'");
             if (!Regex.IsMatch(r.Name,@"\A[a-f0-9]{64}\z")) throw new InvalidDataException();
@@ -78,6 +89,12 @@ public sealed record ServerPlan(string Command,string? Input = null,bool Changes
         var workloads = r.Kind is "deployments" or "statefulsets" or "daemonsets";
         switch (r.Action)
         {
+            case "resources" when r.Kind is "ingresses" or "nodes" or "pvc" or "cronjobs" or "jobs" or "replicasets":
+                return new($"{kube} get {r.Kind}");
+            case "resources" when r.Kind == "helm":
+                return new($"helm list --kube-context={Context(r.Context)} --namespace={Name(r.Namespace)} --max 500");
+            case "history" when workloads:
+                return new($"{kube} rollout history {r.Kind}/{Name(r.Name)}");
             case "resources" when workloads || r.Kind is "pods" or "services" or "events" or "configmaps":
                 // Avoid returning ConfigMap values, Pod environment variables or annotations in list calls.
                 if (r.Kind == "configmaps") return new(kube + " get configmaps -o name");
@@ -196,12 +213,21 @@ internal static class ServerTools
             bool Has(string needle) => error.Contains(needle,StringComparison.OrdinalIgnoreCase);
             throw new ServerError(status switch
             {
+                _ when Has("hostdesk:newSession") => "linuxNewSession",
+                _ when Has("hostdesk:noTrial") => "linuxNoTrial",
+                _ when Has("hostdesk:pending") => "linuxPending",
+                _ when Has("hostdesk:account") => "linuxAccountError",
+                _ when Has("hostdesk:firewall") => "linuxFirewallError",
+                _ when Has("hostdesk:dropin") => "linuxDropin",
+                _ when Has("sudo:") || Has("password is required") => "linuxPrivilege",
                 127 => "cliMissing",
                 _ when Has("freezer not supported") => "noFreezer",
                 125 when plan.Command == ServerPlan.Snapshot => "metricsUnavailable",
                 _ when Has("forbidden") || Has("permission denied") || Has("unauthorized") => "denied",
                 _ when Has("conflict") || Has("test failed") || Has("test operation") => "remoteChanged",
                 _ when Has("notfound") || Has("no such container") => "resourceGone",
+                _ when plan.Input == LinuxTools.Harden => "linuxGuardError",
+                _ when plan.Input == LinuxTools.Check => "metricsUnavailable",
                 _ when plan.Input != null => "patchFailed",
                 _ => "serviceFailed"
             });

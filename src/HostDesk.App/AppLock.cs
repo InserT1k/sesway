@@ -55,6 +55,7 @@ internal sealed class AppLock(Grid root, FrameworkElement browser, EmbeddedRdp r
             root.Dispatcher.InvokeAsync(Lock);
     }
 
+    public event Action? Locking;
     public void Lock()
     {
         generation++;
@@ -63,6 +64,7 @@ internal sealed class AppLock(Grid root, FrameworkElement browser, EmbeddedRdp r
         rdp.Locked = true;
         rdp.Refresh();
         safe.Dispose();
+        Locking?.Invoke();
         var field = new PasswordBox { Height = 36, Padding = new Thickness(8), MaxLength = 1024 };
         var submit = new Button { Content = translate("unlock"), Height = 36, Margin = new Thickness(0,12,0,0), IsDefault = true };
         var error = new TextBlock { Foreground = Brushes.LightCoral, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0,8,0,0) };

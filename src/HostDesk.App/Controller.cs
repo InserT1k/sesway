@@ -24,6 +24,7 @@ internal interface IDesktop
     string SaveFile(string name);
     string ReadClipboard();
     void Copy(string text);
+    bool CapturePrivacy(bool? enabled) => false;
     KeyVault? Vault => null;
     Task Generate(string path, string algorithm, string comment) => throw new NotSupportedException();
     Task NativeAction(string action, string? file) => throw new NotSupportedException();
@@ -74,6 +75,13 @@ internal sealed class Controller(Store store, string local, Action<object> send,
             send(new { kind = "logError" });
         }
     });
+
+    public void StopForwards()
+    {
+        foreach (var tab in tabs.Values)
+            if (tab.Connection is Session session) session.StopForwards();
+        send(new { kind="portsClosed" });
+    }
 
     public async Task Stop()
     {
@@ -173,7 +181,7 @@ internal sealed class Controller(Store store, string local, Action<object> send,
             var profile = ProfileValue();
             return sharedProfiles.GetValueOrDefault(profile.Id,profile);
         }
-        bool audit = op is "writeDocument" or "folder" or "master" or "forgetSecret" or "saveSecret" or "lock" or "offlineUpdate" or "connect" or "transfer" or "manage" or "save" or "remove" or "settings" or "import"
+        bool audit = op is "relay" or "writeDocument" or "folder" or "master" or "forgetSecret" or "saveSecret" or "lock" or "offlineUpdate" or "connect" or "transfer" or "manage" or "save" or "remove" or "settings" or "import"
             or "installKey" or "renameKey" or "addAgent" or "changePhrase" or "elevate" or "export" or "importKey" or "generateKey" or "removeKey" or "rdp" or "forget" or "bundle";
         string auditName = op == "connect" ? "disconnect" : op;
         try
@@ -199,12 +207,36 @@ internal sealed class Controller(Store store, string local, Action<object> send,
                 case "stopTool":
                     if (current != null && current.Tools.TryGetValue(Get("requestId"),out var running)) running.Cancel();
                     break;
+                case "capturePrivacy":
+                    data = desktop.CapturePrivacy(message.TryGetProperty("enabled",out var enabled) ? enabled.GetBoolean() : null);
+                    break;
+                case "databasePorts":
+                    if (current?.Connection is not Session portSession || current.Profile?.Legacy != false)
+                        throw new InvalidDataException();
+                    var verb = Get("action");
+                    audit = verb != "list";
+                    data = portSession.DatabasePorts(verb,message.GetProperty("port").GetUInt32())
+                        .Select(item => new { local=item.Local, remote=item.Remote });
+                    break;
+                case "catalog":
+                    var catalogPath = message.GetProperty("download").GetBoolean() ? null : desktop.OpenFile();
+                    if (operation != null) throw new ServerError("busy");
+                    using (var fetching = new CancellationTokenSource())
+                    {
+                        operation = fetching;
+                        try { data = await Task.Run(() => ControlCatalog.Read(catalogPath,fetching.Token)); }
+                        finally { operation = null; }
+                    }
+                    break;
+                case "linuxScript":
+                    data = Get("kind") == "check" ? LinuxTools.Check : LinuxTools.Harden;
+                    break;
                 case "server":
                     if (current?.Connection is not { } toolSession || current.Profile?.PowerShell != null) throw new IOException();
                     var request = message.GetProperty("request").Deserialize<ServerRequest>(Store.Json)!;
-                    var plan = ServerPlan.Build(request);
+                    var plan = request.Action == "linuxPolicy" ? LinuxTools.Policy(current.Profile!,request) : ServerPlan.Build(request);
                     audit = plan.Changes;
-                    auditName = request.Action;
+                    auditName = request.Action == "linuxPolicy" ? "linux-" + request.Kind : request.Action;
                     var requestId = Get("requestId");
                     using (var lifetime = CancellationTokenSource.CreateLinkedTokenSource(current.Lifetime.Token))
                     {
@@ -562,6 +594,7 @@ internal sealed class Controller(Store store, string local, Action<object> send,
                         (done,total) => send(new { id, kind = "progress", data = new { job,done,total } }),current.Lifetime.Token);
                     break;
                 case "readDocument":
+                case "relay":
                 case "writeDocument":
                 case "list":
                 case "manage":
@@ -771,7 +804,25 @@ internal sealed class Controller(Store store, string local, Action<object> send,
                 if (op == "readDocument")
                     return await Task.Run(() => files.ReadDocument(Field("name"),message.GetProperty("tail").GetBoolean(),token),token);
                 return await Task.Run(() => files.SaveDocument(Field("name"),Field("revision"),Field("text"),
-                    message.GetProperty("bom").GetBoolean(),token),token);
+                    message.GetProperty("bom").GetBoolean(),token,
+                    message.TryGetProperty("backup",out var backup) && backup.GetBoolean()),token);
+            }
+            if (op == "relay")
+            {
+                string Field(string name) => message.GetProperty(name).GetString()!;
+                if (!tabs.TryGetValue(Field("destination"),out var other) || other == tab ||
+                    other.Connection?.Files is not {} output || other.Transfer != null) throw new IOException();
+                if (files.Directory != Field("folder") || output.Directory != Field("targetFolder"))
+                    throw new IOException("remoteChanged");
+                other.Transfer = cancel;
+                try
+                {
+                    using var link = other.Lifetime.Token.Register(cancel.Cancel);
+                    await Task.Run(() => files.RelayTo(output,Field("name"),Field("newName"),
+                        (done,total) => send(new { kind="relayProgress",id,done,total }),token),token);
+                    return null;
+                }
+                finally { other.Transfer = null; }
             }
             if (op == "list")
             {

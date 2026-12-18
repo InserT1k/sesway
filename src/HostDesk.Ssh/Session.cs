@@ -127,9 +127,60 @@ public sealed class Session : ITerminal
     public void Resize(uint columns, uint rows) =>
         shell.ChangeWindowSize(Math.Clamp(columns, 2, 1000), Math.Clamp(rows, 1, 500), 0, 0);
 
+    private readonly Dictionary<uint,ForwardedPortLocal> forwards = new();
+
+    // Never expose listeners to the LAN or open an arbitrary third-party target.
+    public (uint Local,uint Remote)[] DatabasePorts(string action,uint port)
+    {
+        lock (forwards)
+        {
+            ObjectDisposedException.ThrowIf(disposed != 0,this);
+            if (action == "open")
+            {
+                if (port is not (5432 or 3306 or 6379) || forwards.Values.Any(p => p.Port == port))
+                    throw new InvalidDataException();
+                var forward = new ForwardedPortLocal("127.0.0.1",0,"127.0.0.1",port);
+                try
+                {
+                    ssh.AddForwardedPort(forward);
+                    forward.Start();
+                    forwards.Add(forward.BoundPort,forward);
+                }
+                catch
+                {
+                    ssh.RemoveForwardedPort(forward);
+                    forward.Dispose();
+                    throw;
+                }
+            }
+            else if (action == "close" && forwards.Remove(port,out var current))
+            {
+                ssh.RemoveForwardedPort(current);
+                current.Dispose();
+            }
+            else if (action != "list") throw new InvalidDataException();
+            return forwards.Values.Where(p => p.IsStarted).Select(p => (p.BoundPort,p.Port)).ToArray();
+        }
+    }
+
+    public void StopForwards()
+    {
+        lock (forwards)
+        {
+            foreach (var current in forwards.Values)
+            {
+                try { ssh.RemoveForwardedPort(current); }
+                catch (Exception) { /* The session may have already disconnected. */ }
+                finally { current.Dispose(); }
+            }
+            forwards.Clear();
+        }
+    }
+
     public void Dispose()
     {
         if (Interlocked.Exchange(ref disposed, 1) != 0) return;
+        StopForwards();
         shell?.Dispose();
         ssh.Dispose();
         sftp.Dispose();

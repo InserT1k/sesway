@@ -1,6 +1,6 @@
 import { el,input,icon,button,t,confirmAction,modal } from './ui.js';
 import { sheet,choice,remote,task,target } from './workbench.js';
-import { documentEditor } from './editor.js';
+import { compose,documentEditor } from './editor.js';
 import { logs } from './liveLogs.js';
 
 const lines = text => text.trimEnd().split(/\r?\n/).filter(Boolean);
@@ -60,6 +60,29 @@ function control(tab,ui,perform,refresh) {
   };
 }
 
+function shell(tab,context,command) {
+  if (!/^[A-Za-z0-9_./:@+-]{1,256}$/.test(context) || !/^[A-Za-z0-9_./:@=+ -]+$/.test(command)) return;
+  compose(tab,command);
+}
+
+function inventory(tab,context) {
+  const ui = sheet(tab,'dockerInventory','Boxes',context);
+  const perform = task(ui);
+  const kind = choice('dockerInventory',[['images','Images'],['volumes','Volumes'],['networks','Networks'],['disk','Disk'],['compose','Compose']]);
+  const data = collection(ui,'filterResources');
+  ui.toolbar.append(kind,data.query,button('refresh',load,'RefreshCw'));
+  function load() {
+    data.clear();
+    perform(async signal => {
+      const result = await remote(tab,{action:'dockerInventory',context,kind:kind.value},signal);
+      if (signal.aborted) return;
+      data.show(lines(result.text).map(line => ({text:line,view:() => el('div','serviceRow mono',line)})));
+    });
+  }
+  kind.onchange = load;
+  load();
+}
+
 export function docker(tab) {
   const ui = sheet(tab,'Docker','Boxes');
   const perform = task(ui);
@@ -68,7 +91,7 @@ export function docker(tab) {
   const stats = button('dockerStats',() => { showStats = !showStats; stats.classList.toggle('chosen',showStats); refresh(); },'Activity');
   let showStats = false;
   const change = control(tab,ui,perform,refresh);
-  ui.toolbar.append(context,data.query,stats,button('refresh',() => refresh(true),'RefreshCw','icon'));
+  ui.toolbar.append(context,data.query,stats,button('dockerInventory',() => inventory(tab,context.value),'Layers'),button('refresh',() => refresh(true),'RefreshCw','icon'));
   context.onchange = () => refresh();
   function refresh(reset = false) {
     data.clear();
@@ -96,6 +119,8 @@ export function docker(tab) {
         return { text:name+' '+id+' '+detail,view:() => row(name,detail,
           badge(state,running ? 'accent' : paused ? 'warning' : 'error'),[
             action('liveLogs',() => logs(tab,selected+' / '+name,{ ...request,action:'dockerLogs' }),'ScrollText'),
+            ...(running && /^[a-f0-9]{64}$/.test(id) && /^[A-Za-z0-9_./:@+-]+$/.test(selected) ?
+              [action('compose',() => shell(tab,selected,'docker --context='+selected+' exec -it '+id+' /bin/sh'),'Terminal')] : []),
             ...(running ? [run('dockerRestart','RotateCw'),run('dockerPause','Pause'),run('dockerStop','Square','error')] :
               [paused ? run('dockerResume','Play') : run('dockerStart','Play')]),
             action('dockerPolicy',async () => {
@@ -152,7 +177,8 @@ export function kube(tab) {
   const perform = task(ui);
   const context = choice('context',[]);
   const namespace = choice('namespace',[]);
-  const kind = choice('resourceKind',['pods','deployments','statefulsets','daemonsets','services','configmaps','events']);
+  const extras = ['ingresses','nodes','pvc','cronjobs','jobs','replicasets','helm'];
+  const kind = choice('resourceKind',['pods','deployments','statefulsets','daemonsets','services','configmaps','events',...extras.map(s => [s,s === 'helm' ? 'Helm' : s])]);
   const data = collection(ui,'filterResources');
   const change = control(tab,ui,perform,refresh);
   const warnings = input('warningsOnly','','checkbox');
@@ -198,6 +224,10 @@ export function kube(tab) {
       const scope = { context:context.value,namespace:namespace.value,kind:kind.value };
       const response = await remote(tab,{ ...scope,action:'resources' },signal);
       if (signal.aborted) return;
+      if (extras.includes(scope.kind)) {
+        data.show(lines(response.text).map(line => ({text:line,view:() => el('div','serviceRow mono',line)})));
+        return;
+      }
       if (scope.kind === 'configmaps') {
         data.show(lines(response.text).map(item => {
           const name = item.split('/').pop();
@@ -239,6 +269,14 @@ export function kube(tab) {
             if (container) logs(tab,[scope.context,scope.namespace,name,container].join(' / '),
               { ...request,container,action:previous ? 'oldLogs' : 'podLogs' });
           }
+          if (/^[A-Za-z0-9_./:@+-]+$/.test(scope.context) && /^[a-z0-9][a-z0-9.-]*$/.test(name)) {
+            actions.push(action('compose',async () => {
+              const names = spec.containers.map(c => [c.name,c.name]);
+              const container = names.length === 1 ? names[0][0] : await chooseValue('container',name,choice('container',names));
+              if (/^[a-z0-9][a-z0-9.-]*$/.test(container || ''))
+                shell(tab,scope.context,'kubectl --context='+scope.context+' -n '+scope.namespace+' exec -it '+name+' -c '+container+' -- /bin/sh');
+            },'Terminal'));
+          }
           actions.unshift(action('liveLogs',() => showLog(false),'ScrollText'),action('oldLogs',() => showLog(true),'History'));
         } else if (scope.kind === 'services') {
           state = spec.type;
@@ -250,6 +288,13 @@ export function kube(tab) {
           state = ready+'/'+desired;
           ok = ready === desired;
           detail.push(spec.template.spec.containers.map(c => c.image).join(', '));
+          actions.push(action('rolloutHistory',() => {
+            const view = sheet(tab,'rolloutHistory','History',name);
+            task(view)(async signal => {
+              const result = await remote(tab,{...request,action:'history'},signal);
+              view.content.append(el('div','resourceBody',el('pre','',result.text || t('nothing'))));
+            });
+          },'History'));
           actions.unshift(action('rollout',() => change({ ...request,action:'rollout' },name),'RotateCw'));
           if (scope.kind !== 'daemonsets') actions.unshift(action('scale',async () => {
             const amount = input('replicas',desired,'number');

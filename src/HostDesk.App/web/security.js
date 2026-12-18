@@ -33,6 +33,17 @@ export async function securityPane(policy) {
       if (await configure(configured)) await draw();
     },'ShieldCheck',configured ? '' : 'primary');
     pane.replaceChildren(el('p','hint',t('vaultHint')),setup);
+    const privacy = input('capturePrivacy','','checkbox');
+    privacy.checked = await call('capturePrivacy');
+    const error = el('p','error');
+    privacy.onchange = async () => {
+      privacy.disabled = true;
+      error.textContent = '';
+      try { privacy.checked = await call('capturePrivacy',{enabled:privacy.checked}); }
+      catch (e) { privacy.checked = !privacy.checked; error.textContent = t(e); }
+      finally { privacy.disabled = false; }
+    };
+    pane.append(el('label','row',privacy,t('capturePrivacy')),el('p','hint',t('privacyHint')),error);
     if (!configured) return;
     const minutes = el('select');
     for (const n of [0,1,5,10,15,30,60]) minutes.add(new Option(n ? n+' '+t('minutes') : t('manual'),n));

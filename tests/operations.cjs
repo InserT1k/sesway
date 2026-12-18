@@ -12,6 +12,13 @@ module.exports = (accept,reject,{ command }) => {
     channel.exit(status);
     channel.end();
   };
+  if (command === '/bin/sh -s') {
+    let script = '';
+    channel.on('data',chunk => script += chunk);
+    channel.on('end',() => send(script.includes('sshd -T') ? 'rootLogin\tpass\nfirewall\treview\ntimeSync\tunknown\n' : ''));
+    return;
+  }
+  if (command.startsWith('LC_ALL=C ps ')) return send('1001 web 1.2 4.1 12:30 nginx\n');
   if (command.includes('/proc/meminfo')) return send([
     'cpu 1000 400','mem 16777216 2400000','disk 104857600 101000000 97% /var',
     'disk 52428800 20480000 40% /','user admin pts/0 2026-01-04 12:00 (10.10.0.2)',
@@ -20,6 +27,8 @@ module.exports = (accept,reject,{ command }) => {
   if (command.startsWith('journalctl ') || command.includes(' logs ')) return send(
     '2026-01-04 12:02:22 INFO ready\n2026-01-04 12:04:02 WARN retry\n2026-01-04 12:05:00 ERROR timeout\n');
   if (command.startsWith('docker context ls')) return send({ Name:'default',Current:true });
+  if (command.endsWith(' image ls')) return send('REPOSITORY TAG\nnginx alpine\n');
+  if (command.endsWith(' get nodes')) return send('NAME STATUS\nnode-01 Ready\n');
   if (command.includes("docker --context 'default' ps ")) return send(id+'\tweb-01\tnginx:alpine\trunning\tUp 2 days\t80/tcp\n');
   if (command.includes(' stats ')) return send({ ID:id.slice(0,12),CPUPerc:'12%',MemUsage:'64 MiB' });
   if (command === "docker --context 'default' restart "+id) return send(id);

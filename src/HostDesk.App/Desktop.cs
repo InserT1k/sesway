@@ -129,5 +129,20 @@ internal sealed class Desktop(Window window, EmbeddedRdp rdp, PasswordSafe passw
         });
     }
 
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern bool SetWindowDisplayAffinity(IntPtr hwnd,uint affinity);
+    private bool privacy;
+    public bool CapturePrivacy(bool? enabled)
+    {
+        if (enabled is bool value)
+        {
+            if (!OperatingSystem.IsWindowsVersionAtLeast(10,0,19041) ||
+                !SetWindowDisplayAffinity(new System.Windows.Interop.WindowInteropHelper(window).Handle,value ? 0x11u : 0u))
+                throw new NotSupportedException();
+            privacy = value;
+        }
+        return privacy;
+    }
+
     public void Copy(string text) => Clipboard.SetText(text);
 }

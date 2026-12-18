@@ -1,3 +1,4 @@
+import { production } from './workbench.js';
 import { describe } from './wsl.js';
 import { footer } from './resources.js';
 import { highlight } from './highlight.js';
@@ -7,6 +8,17 @@ import { $, el, t, button, input, icon, call, post, modal, confirmAction, notify
 import { showFiles, hideFiles, toggleFiles, refreshFiles } from './files.js';
 
 const tabs = new Map();
+export const sessions = () => [...tabs.values()];
+let grid = false;
+export function gridView() {
+  if (!active?.term || tabs.size < 2) return notify('splitHint');
+  if (sessions().some(s => s.profile.rdp)) return notify('rdpSplit');
+  grid = !grid;
+  companion = null;
+  orientation = '';
+  renderTabs();
+  persist();
+}
 export let sessionPolicy = {};
 export function setSessionPolicy(policy) { sessionPolicy = policy; }
 export let active;
@@ -71,6 +83,7 @@ separator.onlostpointercapture = persist;
 export function split(direction) {
   if (direction && (active?.profile.rdp || [...tabs.values()].some(t => t.profile.rdp))) return notify('rdpSplit');
   if (direction && tabs.size < 2) return notify('splitHint');
+  grid = false;
   orientation = direction;
   companion = direction ? [...tabs.values()].reverse().find(t => t !== active) : null;
   renderTabs();
@@ -78,6 +91,12 @@ export function split(direction) {
 }
 
 export function switchPane() {
+  if (grid && innerWidth > 768) {
+    const panes = sessions().filter(t => !t.pane.hidden);
+    if (!panes.length) return false;
+    activate(panes[(panes.indexOf(active)+1)%panes.length]);
+    return true;
+  }
   if (!companion || innerWidth <= 768) return false;
   activate(companion);
   return true;
@@ -174,8 +193,10 @@ new MutationObserver(() => {
 window.addEventListener('resize',placeRdp);
 export function renderTabs() {
   $('#tabs').replaceChildren();
-  const divided = companion && innerWidth > 768;
-  $('#panes').className = divided ? orientation : '';
+  const tiled = grid && active?.term && innerWidth > 768 && tabs.size > 1;
+  const visible = tiled ? sessions().filter(t => t.term && t !== active).slice(0,3) : [];
+  const divided = !tiled && companion && innerWidth > 768;
+  $('#panes').className = tiled ? 'quad' : divided ? orientation : '';
   separator.hidden = !divided;
   separator.setAttribute('aria-label',t('paneSize'));
   separator.setAttribute('aria-orientation',orientation === 'vertical' ? 'vertical' : 'horizontal');
@@ -196,6 +217,7 @@ export function renderTabs() {
     const select = button(tab.label || tab.profile.name, () => activate(tab), 'Terminal', '');
     select.replaceChildren(icon(tab.profile.wsl ? 'PanelTopDashed' : tab.profile.rdp ? 'Monitor' : tab.profile.powerShell ? 'SquareTerminal' : 'Terminal'), el('span','cut',tab.label || tab.profile.name),
       el('small', '', t(tab.status)));
+    if (production(tab)) select.append(el('small','error','PROD'));
     if (tab.recording) select.append(el('small','error',t('recording')));
     const group = el('div', current ? 'tab active' : 'tab', select,
       button('close', () => closeTab(tab), 'X', 'icon','Ctrl+W'));
@@ -213,7 +235,8 @@ export function renderTabs() {
     group.ondragend = () => { grabbed = null; };
     $('#tabs').append(group);
     if (current) group.scrollIntoView({ block:'nearest', inline:'nearest' });
-    tab.pane.hidden = !current && !(divided && tab === companion);
+    if (tiled) tab.pane.style.order = 0;
+    tab.pane.hidden = !current && !visible.includes(tab) && !(divided && tab === companion);
     tab.pane.classList.toggle('current',current);
     if (tab.term) tab.term.options.theme = theme();
     tab.banner.replaceChildren();
@@ -242,7 +265,7 @@ export function home() {
 
 function activate(tab, save = true) {
   if (tab && tab === companion) companion = active;
-  if (tab?.profile.rdp) companion = null;
+  if (tab?.profile.rdp) { grid = false; companion = null; }
   active = tab;
   hideFiles();
   renderTabs();
@@ -381,6 +404,8 @@ async function connect(tab, auto = false) {
 }
 
 async function start(tab,auto) {
+  delete tab.audit;
+  tab.samples = [];
   tab.queue?.dispose();
   tab.queue = null;
   tab.status = 'connecting';
@@ -497,7 +522,7 @@ export function openTab(profile, label = "", now = true) {
   };
   tabs.set(id,tab);
   screen.addEventListener('focusin', () => {
-    if (active !== tab && companion === tab) activate(tab);
+    if (active !== tab && (companion === tab || grid && !tab.pane.hidden)) activate(tab);
   });
   tab.observer = new ResizeObserver(() => { if (screen.clientWidth && screen.clientHeight) fit.fit(); });
   tab.observer.observe(screen);
@@ -550,4 +575,57 @@ export function shortcut(code) {
     case 'KeyV': { const tab = active; call('clipboard').then(text => paste(tab,text)); break; }
     case 'KeyF': search(active); break;
   }
+}
+
+export async function workspaces() {
+  const key = 'profileSets';
+  let sets = [];
+  try {
+    const items = JSON.parse(localStorage.getItem(key) || '[]');
+    sets = items.filter(s => typeof s.name === 'string' && Array.isArray(s.ids)).slice(0,30);
+  } catch { return notify('invalid'); }
+  const holder = el('div','stack');
+  const name = input('name');
+  name.maxLength = 55;
+  const error = el('small','error');
+  const stored = sessions().filter(s => state.profiles.some(p => p.id === s.profile.id && !p.shared && !p.rdp?.external));
+  const persistSets = () => {
+    try { localStorage.setItem(key,JSON.stringify(sets)); draw(); }
+    catch { error.textContent = t('denied'); }
+  };
+  function draw() {
+    holder.replaceChildren();
+    for (const set of sets) {
+      const profiles = set.ids.map(id => state.profiles.find(p => p.id === id && !p.rdp?.external && !p.shared)).filter(Boolean);
+      const launch = button('resumeTab',() => {
+        if (profiles.length + tabs.size > 20) { error.textContent = t('workspaceLimit'); return; }
+        holder.closest('dialog').close();
+        const opened = profiles.map(profile => openTab(profile,'',false));
+        grid = false;
+        orientation = opened.length > 1 && !opened.some(s => s.profile.rdp) && ['horizontal','vertical'].includes(set.direction) ? set.direction : '';
+        companion = orientation ? opened[1] : null;
+        activate(opened[0]);
+      },'PanelsTopLeft','icon');
+      launch.disabled = !profiles.length;
+      holder.append(el('div','serviceRow',el('div','grow',el('strong','',set.name),
+        el('small','',profiles.map(p => p.name).join(' · ') || t('nothing'))),launch,
+        button('remove',async () => {
+          if (!await confirmAction('remove',set.name,'remove')) return;
+          sets = sets.filter(other => other !== set);
+          persistSets();
+        },'Trash2','icon')));
+    }
+  }
+  draw();
+  const save = button('save',() => {
+    const label = name.value.trim();
+    if (!label || sets.some(s => s.name === label)) { error.textContent = t('invalid'); return; }
+    if (sets.length >= 30 || stored.length > 20) { error.textContent = t('workspaceLimit'); return; }
+    const ids = [...new Set([active,companion,...stored])].filter(s => stored.includes(s)).map(s => s.profile.id);
+    sets.push({name:label,ids,direction:orientation});
+    error.textContent = name.value = '';
+    persistSets();
+  },'Save');
+  save.disabled = !stored.length;
+  await modal('workspaces',[el('p','hint',t('workspaceHint')),holder,error,el('div','row',name,save)],[['close','']]);
 }

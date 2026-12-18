@@ -115,6 +115,7 @@ public partial class App : Application
                 var json = JsonSerializer.Serialize(message, Store.Json);
                 Dispatcher.InvokeAsync(() => { if (!exiting) web.PostWebMessageAsJson(json); });
             }, new Desktop(MainWindow,rdp,passwords,appLock), policy, shared);
+            appLock.Locking += controller.StopForwards;
             web.WebMessageReceived += (_, args) =>
             {
                 if (args.Source != Address || exiting) return;

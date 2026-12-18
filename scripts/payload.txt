@@ -275,6 +275,7 @@ web/files.js
 web/highlight.js
 web/index.html
 web/keys.js
+web/linux.js
 web/liveLogs.js
 web/main.js
 web/operations.css
@@ -298,6 +299,8 @@ web/vendor/cascadia-mono-latin-400-normal.woff2
 web/vendor/codemirror-LICENSE.txt
 web/vendor/codemirror.css
 web/vendor/editor-lib.js
+web/vendor/js-yaml-LICENSE.txt
+web/vendor/js-yaml.min.js
 web/vendor/lucide-LICENSE.txt
 web/vendor/lucide.min.js
 web/vendor/xterm-LICENSE.txt

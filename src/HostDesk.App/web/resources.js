@@ -31,18 +31,22 @@ export function parseMetrics(text) {
   return { cpu,memory,disks,users,sessions,uptime,at:new Date() };
 }
 
-async function refresh(source) {
+async function refresh(source,signal) {
   if (source.busyMetrics) return;
   source.busyMetrics = true;
   const generation = source.started;
   try {
-    const text = source === local ? await call('localResources') : (await remote(source,{ action:'metrics' })).text;
+    const text = source === local ? await call('localResources') : (await remote(source,{ action:'metrics' },signal)).text;
     if (generation !== source.started) return;
     const sample = parseMetrics(text);
     source.metrics = sample;
+    source.samples ??= [];
+    source.samples.push({at:Date.now(),cpu:sample.cpu});
+    if (source.samples.length > 17280) source.samples.shift();
     source.metricsError = '';
     source.trend = [...(source.trend || []),sample.cpu].slice(-60);
   } catch (err) {
+    if (signal?.aborted) return;
     source.metricsError = typeof err === 'string' ? err : 'metricsUnavailable';
     source.metrics = null;
   } finally {
@@ -166,4 +170,105 @@ export function footer(tab,text,disabled) {
   if (!source.metrics) paint(source);
   if (options.seconds && !document.hidden && Date.now()-(source.lastPoll || 0) >=
       1000*(source.metricsError ? Math.max(30,options.seconds) : options.seconds)) refresh(source);
+}
+
+export function dashboard(getSessions) {
+  const ui = sheet(null,'dashboard','ChartNoAxesCombined');
+  const interval = choice('refreshRate',[[0,t('manualRefresh')],[10,'10 s'],[30,'30 s'],[60,'60 s']],30);
+  const span = choice('history',[[300,'5 min'],[3600,'1 h'],[86400,'24 h']],3600);
+  const sources = [local,...getSessions().filter(s => s.status === 'connected' && s.term && !s.profile.powerShell)];
+  const cards = new Map();
+  const selected = new Set();
+  const grid = el('div','fleet');
+  const actions = choice('diagnostics',[
+    ['linuxStats',t('loadStats')],['linuxProcesses',t('processes')],['linuxServices','systemd'],
+    ['linuxTimers','Cron · timers'],['linuxNet','TCP · UDP'],['nginxCheck','nginx -t'],['linuxCheck',t('linuxAudit')]
+  ]);
+  const run = button('checkSelected',diagnose,'Play');
+  run.disabled = true;
+  const alert = el('span','warning');
+  const reload = button('refresh',poll,'RefreshCw','icon');
+  ui.toolbar.append(el('label','row',t('refreshRate'),interval),span,el('span','grow'),alert,reload);
+  ui.content.append(grid);
+  ui.bottom.append(el('span','grow hint',t('readOnlyGroup')),actions,run);
+  let timer;
+  for (const source of sources) {
+    const name = target(source === local ? null : source);
+    const pick = el('input');
+    pick.type = 'checkbox';
+    pick.hidden = source === local;
+    pick.setAttribute('aria-label',name);
+    pick.onchange = () => {
+      if (pick.checked) selected.add(source);
+      else selected.delete(source);
+      run.disabled = selected.size === 0;
+    };
+    const detail = el('div','fleetData');
+    grid.append(el('div','fleetCard',el('div','row',pick,
+      el('strong','grow cut',name),button('resources',() => monitor(source === local ? null : source),'Activity','icon')),detail));
+    cards.set(source,detail);
+  }
+  function show() {
+    let count = 0;
+    for (const [s,card] of cards) {
+      card.replaceChildren();
+      if (s !== local && s.status !== 'connected') { card.append(t('disconnected')); continue; }
+      const m = s.metrics;
+      if (!m) { card.append(t(s.metricsError || 'busy')); continue; }
+      const d = m.disks[0];
+      if ([m.cpu,m.memory?.usage,d?.usage].some(v => v >= options.warn)) count++;
+      const trend = el('div','trend');
+      const samples = (s.samples || []).filter(item => Date.now()-item.at <= Number(span.value)*1000);
+      const step = Math.ceil(samples.length/100);
+      for (let i = 0; i < samples.length; i += step) {
+        const bucket = samples.slice(i,i+step);
+        const peak = Math.max(...bucket.map(o => o.cpu ?? -1));
+        const bar = el('i',peak < 0 ? 'hint' : tone(peak));
+        bar.title = new Date(bucket[0].at).toLocaleTimeString()+' · CPU '+percent(peak < 0 ? null : peak);
+        bar.style.height = Math.max(2,peak)+'%';
+        trend.append(bar);
+      }
+      card.append(gauge('CPU',m.cpu,m.uptime || ''),trend,gauge('RAM',m.memory?.usage,capacity(m.memory)),
+        gauge(d?.name || t('volumes'),d?.usage,capacity(d)),el('small','hint',t('sessions')+' '+m.users.length+' · '+m.at.toLocaleTimeString()));
+    }
+    alert.textContent = count ? '≥ '+options.warn+'% · '+count : '';
+  }
+  async function poll() {
+    clearTimeout(timer);
+    if (reload.disabled || ui.signal.aborted) return;
+    reload.disabled = true;
+    const queue = [...sources];
+    async function worker() {
+      while (queue.length && !ui.signal.aborted) {
+        const s = queue.shift();
+        if (s === local || s.status === 'connected') await refresh(s,ui.signal);
+        show();
+      }
+    }
+    await Promise.all([worker(),worker(),worker()]);
+    reload.disabled = false;
+    if (+interval.value && !ui.signal.aborted) timer = setTimeout(poll,1000*Number(interval.value));
+  }
+  async function diagnose() {
+    const view = sheet(null,actions.selectedOptions[0].text,'ListChecks');
+    const action = actions.value;
+    const queue = [...selected];
+    const list = el('div','resourceBody');
+    view.content.append(list);
+    async function worker() {
+      while (queue.length && !view.signal.aborted) {
+        const tab = queue.shift();
+        const out = el('pre','',t('busy'));
+        list.append(el('h3','',target(tab)),out);
+        try { out.textContent = (await remote(tab,{action},view.signal)).text || t('nothing'); }
+        catch(e) { out.textContent = t(e); out.classList.add('error'); }
+      }
+    }
+    await Promise.all([worker(),worker(),worker()]);
+  }
+  ui.signal.addEventListener('abort',() => clearTimeout(timer));
+  interval.onchange = poll;
+  span.onchange = show;
+  show();
+  poll();
 }

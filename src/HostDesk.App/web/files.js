@@ -1,3 +1,5 @@
+import { sessions } from './sessions.js';
+import { sheet,choice,target,task,approveProduction } from './workbench.js';
 import { editRemote, tailFile } from './editor.js';
 import { $, el, button, input, icon, t, date, state, call, notify, modal, confirmAction } from './ui.js';
 
@@ -72,17 +74,65 @@ async function manage(tab,action,file) {
     if (action === 'newFolder') name = field.value;
     else value = field.value;
   }
+  try { await approveProduction(tab); } catch { return; }
   await operate(tab,'manage',{ action,name,value });
+}
+
+export async function openConfig(tab,path,name) {
+  if (tab.busy) throw 'busy';
+  await operate(tab,'list',{path});
+  if (tab.error) throw tab.error;
+  return editRemote(tab,name,() => refreshFiles(tab));
+}
+
+function relay(tab,file) {
+  const ui = sheet(tab,'relay','ArrowLeftRight',file.name);
+  const perform = task(ui);
+  const others = sessions().filter(s => s !== tab && s.files && s.status === 'connected' && s.entries && s.path);
+  const select = choice('relay',others.map(s => [s.id,target(s)+' · '+s.path]));
+  const name = input('name',file.name);
+  const progress = el('progress');
+  progress.hidden = true;
+  const info = el('div','resourceBody',el('p','hint',t('relayHint')),select,name,progress);
+  ui.content.append(info);
+  window.addEventListener('session',({detail}) => {
+    if (detail.kind === 'relayProgress' && detail.id === tab.id)
+      progress.value = detail.total ? detail.done/detail.total : 1;
+  },{signal:ui.signal});
+  const go = button('relay',async () => {
+    const dest = others.find(s => s.id === select.value);
+    const newName = name.value;
+    if (!dest || !newName || /[\/\\]/.test(newName)) return ui.message(t('invalid'));
+    if (!await confirmAction('relay',target(dest)+'   '+dest.path+'/'+newName,'continue')) return;
+    try { await approveProduction(dest); } catch { return; }
+    progress.hidden = false;
+    progress.value = 0;
+    await perform(async signal => {
+      const cancel = () => call('cancel',{id:tab.id});
+      signal.addEventListener('abort',cancel,{once:true});
+      try {
+        await call('relay',{id:tab.id,profileId:tab.profile.id,folder:tab.path,name:file.name,
+          destination:dest.id,targetFolder:dest.path,newName});
+        refreshFiles(dest);
+        progress.value = 1;
+        go.disabled = true;
+        info.append(el('strong','accent',t('saved')));
+      } finally { signal.removeEventListener('abort',cancel); }
+    },true);
+  },'ArrowRight','primary');
+  go.disabled = !others.length;
+  ui.bottom.append(go);
 }
 
 async function fileMenu(tab,file) {
   const path = tab.path.replace(/\/$/,'') + '/' + file.name;
   const actions = [['close',''],['copyPath','copy']];
   if (!file.link && (file.regular || file.directory)) {
-    if (file.regular) actions.push(['editFile','editor'],['liveLogs','tail'],['viewFile','viewFile']);
+    if (file.regular) actions.push(['relay','relay'],['editFile','editor'],['liveLogs','tail'],['viewFile','viewFile']);
     actions.push(['renameFile','renameFile'],['permissions','permissions'],['remove','removeFile']);
   }
   const choice = await modal('more',[el('pre','',path)],actions);
+  if (choice === 'relay') return relay(tab,file);
   if (choice === 'editor') return editRemote(tab,file.name,() => refreshFiles(tab));
   if (choice === 'tail') return tailFile(tab,file.name);
   if (choice === 'copy') return call('copy',{ text:path });

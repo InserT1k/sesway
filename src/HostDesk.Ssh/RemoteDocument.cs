@@ -41,7 +41,7 @@ public sealed partial class RemoteFiles
         catch (DecoderFallbackException) { throw new IOException("tooLarge"); }
     }
 
-    public async Task<RemoteDocument> SaveDocument(string name,string expected,string text,bool bom,CancellationToken token)
+    public async Task<RemoteDocument> SaveDocument(string name,string expected,string text,bool bom,CancellationToken token,bool backup = false)
     {
         var folder = Directory;
         var path = Child(folder,name);
@@ -60,7 +60,13 @@ public sealed partial class RemoteFiles
             Regular(original);
             if (original.Attributes.IsUIDBitSet || original.Attributes.IsGroupIDBitSet || original.Attributes.IsStickyBitSet)
                 throw new IOException("ownerMismatch");
-            if ((await ReadDocument(name,false,token)).Revision != expected) throw new IOException("remoteChanged");
+            var previous = await ReadDocument(name,false,token);
+            if (previous.Revision != expected) throw new IOException("remoteChanged");
+            if (backup)
+            {
+                var suffix = $".{DateTime.UtcNow:yyyyMMdd-HHmmss}-{Guid.NewGuid():N}.bak";
+                await SaveDocument("."+name+suffix,"",previous.Text,previous.Bom,token);
+            }
         }
 
         // Stage privately in the same directory. Never delete the original as a fallback.

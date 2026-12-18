@@ -1,5 +1,5 @@
 import { el,button,input,t,call,confirmAction,modal } from './ui.js';
-import { sheet,choice,target } from './workbench.js';
+import { sheet,choice,target,approveProduction } from './workbench.js';
 import { logs } from './liveLogs.js';
 
 const syntax = {
@@ -39,6 +39,7 @@ export async function documentEditor(tab,{ name,title,load,write,create = false,
   const replacement = input('replaceText');
   const count = el('small','hint');
   const exact = input('case','','checkbox');
+  const backup = input('backupBeforeSave','','checkbox');
   const save = button(composer ? 'sendCommand' : 'save',commit,composer ? 'Send' : 'Save','primary','Ctrl+S');
   const local = button('saveLocal',async () => {
     try { await call('saveText',{ text:value() }); }
@@ -135,7 +136,8 @@ export async function documentEditor(tab,{ name,title,load,write,create = false,
     busy(true);
     ui.message(t('busy'),'hint');
     try {
-      const result = await write(content,snapshot);
+      if (!config) await approveProduction(tab);
+      const result = await write(content,snapshot,backup.checked);
       if (composer) { changed(false); ui.dialog.close(); return; }
       snapshot = { ...result,eol:eol.value };
       baseline = editor.changeGeneration(true);
@@ -223,6 +225,36 @@ export async function documentEditor(tab,{ name,title,load,write,create = false,
   reload.hidden = create || composer;
   box.append(tools,find,host);
   ui.content.append(box);
+  if (!composer) {
+    ui.toolbar.append(button('compareEdits',() => {
+      if (!snapshot) return;
+      const view = sheet(tab,'compareEdits','GitCompare',title);
+      const before = snapshot.text.split('\n'),after = value().split('\n');
+      let start = 0,tail = 0;
+      while (start < Math.min(before.length,after.length) && before[start] === after[start]) start++;
+      while (tail < Math.min(before.length,after.length)-start && before.at(-1-tail) === after.at(-1-tail)) tail++;
+      const body = el('div','resourceBody');
+      view.content.append(body);
+      for (const [label,lines,style] of [['−',before,'error'],['+',after,'accent']]) {
+        const range = lines.slice(start,lines.length-tail);
+        body.append(el('h3',style,label+' '+range.length+' · '+t('lines')+' · '+(label === '−' ? snapshot.eol : eol.value)),
+          el('pre','',range.map((line,i) => (start+i+1)+'  '+line.replace(/\r$/,'')).join('\n')));
+      }
+    },'GitCompare','icon'));
+    ui.toolbar.append(button('validateSyntax',() => {
+      if (!snapshot) return;
+      try {
+        const text = value();
+        if (mode.value === 'application/json') JSON.parse(text);
+        else if (mode.value === 'yaml') jsyaml.loadAll(text,() => {},{ schema:jsyaml.JSON_SCHEMA,maxDepth:64 });
+        else if (mode.value === 'xml' && !/<!DOCTYPE/i.test(text)) {
+          if (new DOMParser().parseFromString(text,'application/xml').querySelector('parsererror')) throw Error();
+        } else return ui.message(t('syntaxFormats'),'hint');
+        ui.message(t('syntaxOK'),'accent');
+      } catch (e) { ui.message(t('invalid')+(e.mark ? ' · '+(e.mark.line+1)+':'+(e.mark.column+1) : '')); }
+    },'ListChecks','icon'));
+  }
+  if (!config && !composer) ui.bottom.append(el('label','row',backup,t('backupBeforeSave')));
   ui.bottom.append(status,eol);
   const observer = new ResizeObserver(() => editor.refresh());
   observer.observe(host);
@@ -237,8 +269,8 @@ export function editRemote(tab,name,refresh,create = false) {
       if (create) return { text:'',revision:'',bom:false };
       return readFile(args,false,signal);
     },
-    write:async (text,file) => {
-      const result = await call('writeDocument',{ ...args,text,bom:file.bom,revision:file.revision });
+    write:async (text,file,backup) => {
+      const result = await call('writeDocument',{ ...args,text,backup,bom:file.bom,revision:file.revision });
       create = false;
       refresh();
       return result;
@@ -258,14 +290,52 @@ export function tailFile(tab,name) {
   logs(tab,name,{ read:signal => readFile(args,true,signal) });
 }
 
-export function compose(tab) {
+export function compose(tab,initial) {
   const title = target(tab);
   documentEditor(tab,{ name:tab.profile.powerShell ? 'command.ps1' : 'command.sh',title,composer:true,
-    load:() => ({ text:tab.term.getSelection() }),
+    load:() => ({ text:initial ?? tab.term.getSelection() }),
     write:async text => {
       if (tab.status !== 'connected') throw 'disconnected';
       if (/[\x00-\x09\x0b\x0c\x0e-\x1f\x7f-\x9f]/.test(text)) throw 'invalid';
       await call('input',{ id:tab.id,text:text.replace(/\r?\n/g,'\r').replace(/\r+$/,'')+'\r' });
     }
   });
+}
+
+export function library(tab) {
+  const ui = sheet(tab,'library','BookOpen');
+  const filter = input('filterResources');
+  filter.className = 'grow';
+  const list = el('div','serviceList');
+  const examples = [
+    ['CPU · RAM','uptime && free -h'],
+    ['Disk · inodes','df -hT && df -i'],
+    ['Network','ip -br address && ip route'],
+    ['SSH','sshd -t'],
+    ['systemd','systemctl --failed --no-pager'],
+    ['systemd · errors','journalctl -p err -b --no-pager -n 100'],
+    ['Cron','crontab -l'],
+    ['TLS','openssl version -a'],
+    ['Nginx','nginx -t'],
+    ['Docker Compose','docker compose config --quiet && docker compose ps'],
+    ['Docker · disk','docker system df -v'],
+    ['Kubernetes','kubectl get events --sort-by=.lastTimestamp'],
+    ['PostgreSQL','psql -h 127.0.0.1 -U postgres -W'],
+    ['MySQL','mysql --host=127.0.0.1 --user=root --password'],
+    ['Redis','redis-cli -h 127.0.0.1 --askpass']
+  ];
+  function draw() {
+    list.replaceChildren();
+    for (const [title,command] of examples) {
+      if (!(title+' '+command).toLowerCase().includes(filter.value.toLowerCase())) continue;
+      const preview = button('compose',() => compose(tab,command),'CodeXml');
+      list.append(el('div','serviceRow',el('div','grow',el('strong','',title),el('small','mono',command)),preview));
+    }
+    if (!list.childElementCount) list.append(el('p','hint',t('nothing')));
+  }
+  filter.oninput = draw;
+  ui.toolbar.append(filter);
+  ui.content.append(list);
+  ui.bottom.append(el('small','hint',t('reviewShell')));
+  draw();
 }

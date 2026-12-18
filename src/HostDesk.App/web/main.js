@@ -1,14 +1,15 @@
+import { admin,securityCheck,guard,databasePorts } from './linux.js';
 import { describe,launchWsl,wslFields } from './wsl.js';
-import { monitor,highlightOn,toggleHighlight } from './resources.js';
+import { dashboard,monitor,highlightOn,toggleHighlight } from './resources.js';
 import { logs } from './liveLogs.js';
-import { compose } from './editor.js';
+import { library,compose } from './editor.js';
 import { docker,kube } from './services.js';
 import { securityPane, configure, lock } from './security.js';
 import { tools, logViewer } from './tools.js';
 import { keyManager } from './keys.js';
 import { exchange } from './exchange.js';
 import { $, el, t, call, icon, button, input, modal, confirmAction, notify, state, settings, update, post, init, date } from './ui.js';
-import { home, active, openTab, restoreLayout, setSessionPolicy, renderTabs, split, switchPane, rename, saveBuffer, recordSession, closeTab, cycle, shortcut } from './sessions.js';
+import { workspaces,gridView,sessions,home, active, openTab, restoreLayout, setSessionPolicy, renderTabs, split, switchPane, rename, saveBuffer, recordSession, closeTab, cycle, shortcut } from './sessions.js';
 import { toggleFiles, showFiles } from './files.js';
 
 const policy = await call('policy');
@@ -624,6 +625,7 @@ function render() {
     if (!tab.profile.powerShell && !policy.disableTools) strip.append(
       button('resources',() => monitor(tab),'Activity'),
       button('liveLogs',() => logs(tab,'systemd',{ action:'journal' }),'ScrollText'),
+      button('linuxAdmin',() => admin(tab),'ServerCog'),button('linuxAudit',() => securityCheck(tab),'ShieldCheck'),
       button('Docker',() => docker(tab),'Boxes'),button('Kubernetes',() => kube(tab),'Network'));
     const color = button('highlight',() => {
       toggleHighlight();
@@ -632,6 +634,7 @@ function render() {
     },'Highlighter','icon');
     color.classList.toggle('accent',highlightOn());
     color.setAttribute('aria-pressed',highlightOn());
+    if (!tab.profile.powerShell && !policy.disableTools) strip.append(button('library',() => library(tab),'BookOpen','icon'));
     strip.append(el('span','grow'),button('compose',() => compose(tab),'CodeXml'),color,
       button('search',() => shortcut('KeyF'),'Search','icon','Ctrl+Shift+F'));
   }
@@ -641,6 +644,8 @@ function render() {
 
   const nav = $('nav');
   nav.replaceChildren(button('connections',home,'LayoutGrid','icon'));
+  if (!policy.disableTools) nav.append(button('dashboard',() => dashboard(sessions),'ChartNoAxesCombined','icon'));
+  nav.append(button('workspaces',workspaces,'PanelsTopLeft','icon'));
   nav.append(button('keys',keyManager,'KeyRound','icon'));
   const toolButton = button('tools',tools,'Wrench','icon');
   if (policy.disableTools) { toolButton.disabled = true; toolButton.title = t('managedPolicy'); }
@@ -686,10 +691,10 @@ const defaults = {
 
 function commands() {
   const actions = {
-    lock,commands:palette,quick:() => quick.focus(),profiles:toggleSide,theme:toggleTheme,
+    workspaces,lock,commands:palette,quick:() => quick.focus(),profiles:toggleSide,theme:toggleTheme,
     settings:preferences,keys:keyManager,log:logViewer,bindings:editBindings
   };
-  if (!policy.disableTools) actions.tools = tools;
+  if (!policy.disableTools) Object.assign(actions,{tools,dashboard:() => dashboard(sessions)});
   if (!policy.disableWsl) Object.assign(actions,{ wsl:() => launchWsl(launch),wslChoose:() => launchWsl(launch,true) });
   if (!policy.disablePowerShell) actions.elevate = () => call('elevate');
   if (!policy.disableProfiles) Object.assign(actions,{ new:() => edit(),exchange });
@@ -698,14 +703,19 @@ function commands() {
     copy:() => launch(active.profile)
   });
   if (active?.term) Object.assign(actions,{
+    gridView,focusMode,
     vertical:() => split('vertical'),horizontal:() => split('horizontal'),single:() => split(''),
     copyText:() => shortcut('KeyC'),insert:() => shortcut('KeyV'),search:() => shortcut('KeyF'),
     saveBuffer,rename
   });
   if (active?.term && active.status === 'connected') {
+    if (!active.profile.powerShell && !policy.disableTools) actions.library = () => library(active);
     actions.compose = () => compose(active);
     if (!active.profile.powerShell && !policy.disableTools) Object.assign(actions,{
       resources:() => monitor(active),liveLogs:() => logs(active,'systemd',{ action:'journal' }),
+      linuxAdmin:() => admin(active),linuxAudit:() => securityCheck(active),
+      ...(!active.profile.wsl && !active.profile.legacy ? {databasePorts:() => databasePorts(active)} : {}),
+      ...(!active.profile.wsl ? {harden:() => guard(active)} : {}),
       Docker:() => docker(active),Kubernetes:() => kube(active)
     });
   }
@@ -777,7 +787,17 @@ async function palette() {
   execute?.();
 }
 
+function focusMode() {
+  document.body.classList.toggle('focusMode');
+  window.dispatchEvent(new Event('resize'));
+}
 document.addEventListener('keydown', event => {
+  if (event.code === 'F11' && (active?.term || document.body.classList.contains('focusMode'))) {
+    event.preventDefault();
+    event.stopPropagation();
+    focusMode();
+    return;
+  }
   if (event.ctrlKey && event.shiftKey && event.code === 'KeyK') {
     event.preventDefault();
     event.stopPropagation();
@@ -806,6 +826,7 @@ splitter('#left','sidebar',200,420);
 splitter('#right','files',240,800);
 window.addEventListener('workspace',render);
 window.addEventListener('activeTab',() => {
+  if (!active?.term) document.body.classList.remove('focusMode');
   selected = active?.profile;
   render();
 });

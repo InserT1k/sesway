@@ -13,6 +13,12 @@ const user = utils.generateKeyPairSync('ed25519');
 const key = utils.parseKey(user.public);
 const server = new Server({ hostKeys: [utils.generateKeyPairSync('ed25519').private] }, client => {
   client.on('error', () => {});
+  client.on('tcpip',(accept,reject,info) => {
+    if (info.destIP !== '127.0.0.1' || info.destPort !== 5432) return reject();
+    const stream = accept();
+    stream.on('error',() => {});
+    stream.on('data',data => stream.write(data));
+  });
   client.on('authentication', auth => {
     if (auth.username === 'fixture') {
       if (auth.method === 'password' && auth.password === password) return auth.accept();

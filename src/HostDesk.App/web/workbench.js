@@ -1,5 +1,5 @@
 import { describe } from './wsl.js';
-import { el,button,t,call,icon } from './ui.js';
+import { el,button,t,call,icon,modal,input } from './ui.js';
 
 export function choice(label,entries,current) {
   const field = el('select');
@@ -15,12 +15,33 @@ export function choice(label,entries,current) {
 
 export const target = tab => tab ? describe(tab.profile,tab.distribution) : t('thisPC');
 
+export function production(tab) {
+  return /(^|[,\s/._-])(prod|production|live|прод)($|[,\s/._-])/i.test([tab?.profile.environment,tab?.profile.tags].join(' '));
+}
+
+export async function approveProduction(tab) {
+  if (!production(tab)) return;
+  const field = input('confirmProduction');
+  const host = tab.profile.host;
+  const error = el('span','error');
+  field.required = true;
+  const result = await modal('production',[el('p','warning',target(tab)),el('p','hint',t('confirmProduction')),field,error],
+    [['cancel',''],['continue','yes','primary']],field,async () => {
+      if (field.value.trim() === host) return true;
+      error.textContent = t('invalid');
+      field.select();
+      return false;
+    });
+  if (result !== 'yes') throw 'cancelled';
+}
+
 export function sheet(tab,title,glyph,subtitle = '') {
   const dialog = el('dialog','workbench');
   const toolbar = el('div','workTools');
   const content = el('section','workContent');
   const bottom = el('div','workBottom');
   const feedback = el('div','workFeedback');
+  if (production(tab)) subtitle = 'PROD · '+subtitle;
   const heading = el('h2','cut',t(title));
   const info = el('small','cut mono',[target(tab),subtitle].filter(Boolean).join('   /   '));
   info.title = info.textContent;
@@ -48,7 +69,10 @@ export function sheet(tab,title,glyph,subtitle = '') {
 
 export async function remote(tab,request,signal) {
   if (tab.status !== 'connected') throw 'disconnected';
+  if (/^(linuxStopProcess|linuxService|nginxReload|docker(Start|Stop|Restart|Pause|Resume|Policy)|patch|rollout|scale)$/.test(request.action))
+    await approveProduction(tab);
   if (signal?.aborted) throw 'cancelled';
+  if (tab.status !== 'connected') throw 'disconnected';
   const requestId = crypto.randomUUID();
   const stop = () => call('stopTool',{ id:tab.id,requestId }).catch(() => {});
   signal?.addEventListener('abort',stop,{ once:true });

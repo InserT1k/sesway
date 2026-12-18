@@ -123,6 +123,18 @@ public class ConnectionTests
             session.Resize(112, 36);
             await Expect("size=112x36");
 
+            Assert.Throws<InvalidDataException>(() => session.DatabasePorts("open",1234));
+            var port = Assert.Single(session.DatabasePorts("open",5432));
+            using (var socket = new System.Net.Sockets.TcpClient())
+            {
+                await socket.ConnectAsync("127.0.0.1",(int)port.Local,token);
+                await socket.GetStream().WriteAsync(new byte[]{42},token);
+                byte[] reply = new byte[1];
+                await socket.GetStream().ReadExactlyAsync(reply,token);
+                Assert.Equal(42,reply[0]);
+            }
+            session.StopForwards();
+            Assert.Empty(session.DatabasePorts("list",0));
             var snapshot = await session.Execute(ServerPlan.Build(new("metrics")),token);
             Assert.Contains("disk ",snapshot.Text);
             var pods = await session.Execute(ServerPlan.Build(new("resources","staging","default",Kind:"pods")),token);
@@ -138,7 +150,14 @@ public class ConnectionTests
             Assert.Equal("ключ: 1\r\n",document.Text);
             await files.Manage("permissions","config.yml","640",token);
             document = await files.ReadDocument("config.yml",false,token);
-            var next = await files.SaveDocument("config.yml",document.Revision,"key: 2",true,token);
+            var next = await files.SaveDocument("config.yml",document.Revision,"key: 2",true,token,backup:true);
+            var backup = Assert.Single(root.GetFiles("*.bak"));
+            Assert.Equal("ключ: 1\r\n",await File.ReadAllTextAsync(backup.FullName,token));
+            await files.RelayTo(files,"config.yml","replica.yml",(_,_) => {},token);
+            var replica = await files.ReadDocument("replica.yml",false,token);
+            Assert.Equal("600",replica.Mode);
+            Assert.Equal("key: 2",replica.Text);
+            await Assert.ThrowsAsync<IOException>(() => files.RelayTo(files,"config.yml","replica.yml",(_,_) => {},token));
             Assert.Equal("640",next.Mode);
             Assert.Equal("key: 2",next.Text);
             await File.WriteAllTextAsync(Path.Combine(root.FullName,"config.yml"),"key: 3",token);

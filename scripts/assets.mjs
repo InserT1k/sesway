@@ -6,6 +6,7 @@ const files = {
   '@xterm/xterm': ['lib/xterm.js', 'css/xterm.css'],
   '@xterm/addon-fit': ['lib/addon-fit.js'],
   '@xterm/addon-search': ['lib/addon-search.js'],
+  'js-yaml': ['dist/js-yaml.min.js'],
   'lucide': ['dist/umd/lucide.min.js'],
   '@fontsource/cascadia-mono': ['latin', 'cyrillic'].map(part => `files/cascadia-mono-${part}-400-normal.woff2`)
 };
