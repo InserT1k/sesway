@@ -106,7 +106,7 @@ export function monitor(tab) {
   interval.onchange = threshold.onchange = adjust;
   ui.toolbar.append(el('label','row',t('refreshRate'),interval),el('label','row',t('threshold'),threshold),
     button('refresh',() => refresh(source),'RefreshCw','icon'));
-  ui.bottom.append(el('p','hint',t(tab ? 'linuxMetrics' : 'localMetrics')));
+  ui.bottom.append(el('p','hint',t(tab?.profile.wsl ? 'wslMetrics' : tab ? 'linuxMetrics' : 'localMetrics')));
   ui.signal.addEventListener('abort',() => { panel = shown = null; });
   draw(source);
   refresh(source);

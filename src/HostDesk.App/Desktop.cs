@@ -11,8 +11,10 @@ namespace HostDesk.App;
 
 internal sealed class Desktop(Window window, EmbeddedRdp rdp, PasswordSafe passwords, AppLock appLock) : IDesktop
 {
+    public WslCatalog WslList() => WslDiscovery.Read();
     public Task<string> Resources() => LocalResources.Read();
     public PasswordSafe Passwords => passwords;
+    public bool IsLocked => appLock.IsLocked;
     public void Lock() => appLock.Lock();
     public void Position(string id,int x,int y,int width,int height) => rdp.Position(id,x,y,width,height);
     public Task Embed(string id, HostDesk.Core.Profile profile, string password, Action connected, CancellationToken token, Func<Task> loggedIn)

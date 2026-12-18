@@ -126,22 +126,27 @@ public sealed class PasswordSafe(string directory, Func<byte[],byte[]> protect, 
         }
     }
 
-    private static byte[] Binding(Profile p) => SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new
+    private static byte[] Binding(Profile p,string? hostKey)
     {
-        p.Id, p.Endpoint, p.User, p.Auth, p.KeyId, p.KeyPath, Rdp = p.Rdp != null, p.Rdp?.Domain, p.Rdp?.Gateway
-    }));
+        var profile = SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new
+    {
+            p.Id, p.Endpoint, p.User, p.Auth, p.KeyId, p.KeyPath, Rdp = p.Rdp != null, p.Rdp?.Domain, p.Rdp?.Gateway
+        }));
+        if (hostKey == null || p.Rdp != null || p.Auth != "password") return profile;
+        return SHA256.HashData([..profile,..Encoding.UTF8.GetBytes(hostKey)]);
+    }
 
-    public void Save(Profile profile,string secret)
+    public void Save(Profile profile,string secret,string? hostKey = null)
     {
         lock (gate)
         {
             if (key == null || envelope == null) throw new UnauthorizedAccessException();
-            if (profile.Id == Guid.Empty || secret.Length is 0 or > 1024 || profile.PowerShell != null ||
+            if (profile.Id == Guid.Empty || secret.Length is 0 or > 1024 || profile.LocalShell ||
                 profile.Auth is not ("password" or "key" or "managed")) throw new InvalidDataException();
             var raw = new byte[32 + Encoding.UTF8.GetByteCount(secret)];
             try
             {
-                Binding(profile).CopyTo(raw,0);
+                Binding(profile,hostKey).CopyTo(raw,0);
                 Encoding.UTF8.GetBytes(secret,raw.AsSpan(32));
                 Write(new(envelope.Salt,new(envelope.Entries) { [profile.Id] = Seal(key,raw,profile.Id) }),true);
             }
@@ -149,14 +154,14 @@ public sealed class PasswordSafe(string directory, Func<byte[],byte[]> protect, 
         }
     }
 
-    public string? Read(Profile profile)
+    public string? Read(Profile profile,string? hostKey = null)
     {
         lock (gate)
         {
-            if (profile.Id == Guid.Empty || key == null || envelope == null ||
+            if (profile.LocalShell || profile.Id == Guid.Empty || key == null || envelope == null ||
                 !envelope.Entries.TryGetValue(profile.Id,out var blob)) return null;
             var raw = Open(key,blob,profile.Id);
-            try { return raw.AsSpan(0,32).SequenceEqual(Binding(profile)) ? Encoding.UTF8.GetString(raw,32,raw.Length-32) : null; }
+            try { return raw.Length >= 32 && CryptographicOperations.FixedTimeEquals(raw.AsSpan(0,32),Binding(profile,hostKey)) ? Encoding.UTF8.GetString(raw,32,raw.Length-32) : null; }
             finally { CryptographicOperations.ZeroMemory(raw); }
         }
     }

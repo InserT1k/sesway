@@ -18,6 +18,7 @@ internal sealed class AppLock(Grid root, FrameworkElement browser, EmbeddedRdp r
     private static extern bool GetLastInputInfo(ref InputInfo input);
     private readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromSeconds(5) };
     private Grid? overlay;
+    private int generation;
     public bool IsLocked => overlay != null;
 #if WINDOWS_SMOKE
     public async Task VerifyLock()
@@ -56,6 +57,7 @@ internal sealed class AppLock(Grid root, FrameworkElement browser, EmbeddedRdp r
 
     public void Lock()
     {
+        generation++;
         if (IsLocked || !safe.Configured) return;
         browser.Visibility = Visibility.Hidden;
         rdp.Locked = true;
@@ -82,11 +84,19 @@ internal sealed class AppLock(Grid root, FrameworkElement browser, EmbeddedRdp r
             if (!submit.IsEnabled) return;
             submit.IsEnabled = field.IsEnabled = false;
             error.Text = translate("busy");
+            var attempt = generation;
             var value = field.Password;
             field.Clear();
             try
             {
                 await Task.Run(() => safe.Unlock(value));
+                if (attempt != generation)
+                {
+                    safe.Dispose();
+                    error.Text = "";
+                    field.IsEnabled = submit.IsEnabled = true;
+                    return;
+                }
                 root.Children.Remove(overlay);
                 overlay = null;
                 browser.Visibility = Visibility.Visible;

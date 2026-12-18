@@ -17,6 +17,7 @@ namespace HostDesk.App;
 
 internal interface IDesktop
 {
+    WslCatalog WslList();
     Task<string> Resources() => throw new NotSupportedException();
     string OpenFile();
     string[] OpenFiles() => [OpenFile()];
@@ -30,6 +31,7 @@ internal interface IDesktop
     Task Embed(string id, Profile profile, string password, Action connected, CancellationToken token, Func<Task> loggedIn) => throw new NotSupportedException();
     void Position(string id, int x, int y, int width, int height) { }
     PasswordSafe Passwords { get; }
+    bool IsLocked => Passwords.Locked;
     void Lock() => Passwords.Dispose();
     void Reveal(string path) => throw new NotSupportedException();
     Task<bool> PrepareUpdate(string file, string local, Func<string,string,Task<bool>> confirm, CancellationToken token)
@@ -52,7 +54,8 @@ internal sealed class Controller(Store store, string local, Action<object> send,
     }
 
     private readonly ConcurrentDictionary<string, Tab> tabs = new();
-    private readonly ConcurrentDictionary<Guid, TaskCompletionSource<string>> requests = new();
+    private sealed record Pending(bool Output,TaskCompletionSource<string> Completion);
+    private readonly ConcurrentDictionary<Guid, Pending> requests = new();
     private readonly List<Task> jobs = [];
     private readonly Journal journal = new(local);
     private readonly Dictionary<Guid,Profile> sharedProfiles = (shared ?? []).ToDictionary(p => p.Id);
@@ -76,7 +79,7 @@ internal sealed class Controller(Store store, string local, Action<object> send,
     {
         operation?.Cancel();
         foreach (var tab in tabs.Values) tab.Lifetime.Cancel();
-        foreach (var pending in requests.Values) pending.TrySetCanceled();
+        foreach (var pending in requests.Values) pending.Completion.TrySetCanceled();
         await Task.WhenAny(Task.WhenAll(jobs), Task.Delay(5000));
         desktop.Passwords.Dispose();
     }
@@ -85,7 +88,7 @@ internal sealed class Controller(Store store, string local, Action<object> send,
     {
         var key = Guid.NewGuid();
         var reply = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
-        requests[key] = reply;
+        requests[key] = new(kind == "output",reply);
         try
         {
             send(new { id, kind, key, data });
@@ -98,6 +101,7 @@ internal sealed class Controller(Store store, string local, Action<object> send,
     {
         OperationCanceledException => "cancelled",
         ServerError error => error.Message,
+        IOException { Message: "noWsl" or "noDistro" or "missingDistro" } => e.Message,
         IOException { Message: "remoteChanged" or "ownerMismatch" } => e.Message,
         System.Security.Cryptography.CryptographicException => "wrongMaster",
         IOException { Message: "rdpFailed" } => "rdpFailed",
@@ -131,14 +135,21 @@ internal sealed class Controller(Store store, string local, Action<object> send,
 
     public void Receive(JsonElement message)
     {
-        var op = message.GetProperty("op").GetString()!;
-        var id = message.TryGetProperty("id", out var value) ? value.GetString()! : "";
+        if (message.ValueKind != JsonValueKind.Object || !message.TryGetProperty("op",out var operation)
+            || operation.ValueKind != JsonValueKind.String) return;
+        var op = operation.GetString()!;
+        var id = message.TryGetProperty("id",out var value) && value.ValueKind == JsonValueKind.String ? value.GetString()! : "";
         if (op == "reply")
         {
-            if (requests.TryGetValue(message.GetProperty("key").GetGuid(), out var request))
-                request.TrySetResult(message.GetProperty("value").GetString()!);
+            if (!message.TryGetProperty("key",out var key) || key.ValueKind != JsonValueKind.String ||
+                !key.TryGetGuid(out var guid) || !requests.TryGetValue(guid,out var request)) return;
+            if (request.Output) request.Completion.TrySetResult("");
+            else if (desktop.IsLocked || desktop.Passwords.Locked) request.Completion.TrySetCanceled();
+            else if (message.TryGetProperty("value",out var answer)
+                && answer.ValueKind == JsonValueKind.String) request.Completion.TrySetResult(answer.GetString()!);
             return;
         }
+        if (!message.TryGetProperty("seq",out var seq) || seq.ValueKind != JsonValueKind.Number || !seq.TryGetInt64(out _)) return;
         jobs.RemoveAll(job => job.IsCompleted);
         jobs.Add(Handle(op, id, message));
     }
@@ -171,13 +182,16 @@ internal sealed class Controller(Store store, string local, Action<object> send,
             tabs.TryGetValue(id, out var current);
             if (updating && op is "connect" or "rdp" or "elevate" or "bundle" or "check")
                 throw new InvalidOperationException("updateOpenSessions");
-            if (desktop.Passwords.Locked && op is not ("close" or "cancel" or "rdpBounds" or "stopOperation"))
+            if ((desktop.IsLocked || desktop.Passwords.Locked) && op is not ("close" or "cancel" or "rdpBounds" or "stopOperation"))
                 throw new UnauthorizedAccessException();
             policy.Check(op, op == "connect" ? LaunchProfile() : null);
             switch (op)
             {
                 case "dirty":
                     Unsaved = message.GetProperty("value").GetBoolean();
+                    break;
+                case "wslList":
+                    data = await Task.Run(desktop.WslList);
                     break;
                 case "localResources":
                     data = await Task.Run(desktop.Resources);
@@ -186,7 +200,7 @@ internal sealed class Controller(Store store, string local, Action<object> send,
                     if (current != null && current.Tools.TryGetValue(Get("requestId"),out var running)) running.Cancel();
                     break;
                 case "server":
-                    if (current?.Connection is not Session toolSession) throw new IOException();
+                    if (current?.Connection is not { } toolSession || current.Profile?.PowerShell != null) throw new IOException();
                     var request = message.GetProperty("request").Deserialize<ServerRequest>(Store.Json)!;
                     var plan = ServerPlan.Build(request);
                     audit = plan.Changes;
@@ -215,7 +229,7 @@ internal sealed class Controller(Store store, string local, Action<object> send,
                 case "saveSecret":
                     var targetId = message.GetProperty("profileId").GetGuid();
                     var owner = store.Current.Profiles.Single(p => p.Id == targetId);
-                    await Task.Run(() => desktop.Passwords.Save(owner,Get("secret")));
+                    await Task.Run(() => desktop.Passwords.Save(owner,Get("secret"),store.Current.Hosts.GetValueOrDefault(owner.Endpoint)?.Sha256));
                     rejected.TryRemove(targetId,out _);
                     break;
                 case "forgetSecret":
@@ -572,9 +586,15 @@ internal sealed class Controller(Store store, string local, Action<object> send,
         try
         {
             profile.Validate();
+            if (profile.Wsl != null)
+            {
+                var catalog = await Task.Run(desktop.WslList,token);
+                profile = profile with { Wsl = catalog.Resolve(profile.Wsl) };
+                token.ThrowIfCancellationRequested();
+            }
             tab.Profile = profile;
             string? file = null;
-            if (profile.PowerShell == null && profile.Auth == "key")
+            if (!profile.LocalShell && profile.Auth == "key")
             {
                 file = profile.KeyPath == "" ? desktop.OpenFile() : profile.KeyPath;
                 if (!File.Exists(file)) throw new FileNotFoundException(null,"sshKey");
@@ -592,13 +612,13 @@ internal sealed class Controller(Store store, string local, Action<object> send,
             }
             await Task.Run(async () =>
             {
-                tab.Connection = profile.PowerShell != null
+                tab.Connection = profile.LocalShell
                     ? desktop.StartShell(profile, message.GetProperty("cols").GetUInt32(), message.GetProperty("rows").GetUInt32())
                     : await Connect(id, profile, file, message, token);
                 if (profile.Id != Guid.Empty) store.Update(w => w.Remember(profile.Id));
                 await Log("connect","success",profile.Id);
-                send(new { id, kind = "connected", data = new { tab.Connection.Algorithms, files = tab.Connection.Files != null } });
-                if (profile.PowerShell == null && profile.StartupCommand.Length > 0
+                send(new { id, kind = "connected", data = new { tab.Connection.Algorithms, files = tab.Connection.Files != null,distribution = profile.Wsl?.Distribution } });
+                if (!profile.LocalShell && profile.StartupCommand.Length > 0
                     && await Ask(id,"startupReview",profile.StartupCommand,token) == "yes")
                 {
                     await tab.Input.WaitAsync(token);
@@ -634,17 +654,17 @@ internal sealed class Controller(Store store, string local, Action<object> send,
         }
     }
 
-    private string? Saved(Profile profile)
+    private string? Saved(Profile profile,string? hostKey = null)
         => policy.DisablePasswordSaving || rejected.ContainsKey(profile.Id) || sharedProfiles.ContainsKey(profile.Id)
-            ? null : desktop.Passwords.Read(profile);
+            ? null : desktop.Passwords.Read(profile,hostKey);
 
-    private void RememberSecret(Profile profile,string secret)
+    private void RememberSecret(Profile profile,string secret,string? hostKey = null)
     {
         if (policy.DisablePasswordSaving || secret.Length == 0 || !store.Current.Profiles.Any(p => p.Id == profile.Id)
             || sharedProfiles.ContainsKey(profile.Id)) return;
         try
         {
-            desktop.Passwords.Save(profile,secret);
+            desktop.Passwords.Save(profile,secret,hostKey);
             rejected.TryRemove(profile.Id,out _);
         }
         catch { send(new { kind = "secretFailed" }); }
@@ -652,10 +672,26 @@ internal sealed class Controller(Store store, string local, Action<object> send,
 
     private async Task<Session> Connect(string id, Profile profile, string? file, JsonElement message, CancellationToken token)
     {
-        string? pendingSecret = null;
+        string? pendingSecret = null, verifiedKey = null, savedKey = null;
+        bool approveBinding = false;
         async Task<string> Secret(string kind, string? prompt = null)
         {
-            if (kind != "challenge" && Saved(profile) is { } saved) return saved;
+            if (kind == "passphrase" && Saved(profile) is { } phrase) return phrase;
+            if (kind == "password")
+            {
+                var pin = store.Current.Hosts.GetValueOrDefault(profile.Endpoint)?.Sha256;
+                if (pin != null && Saved(profile,pin) is { } saved)
+                {
+                    savedKey = pin;
+                    return saved;
+                }
+                // A password saved before first use or before 0.4 must be bound explicitly.
+                if (Saved(profile) is { } unbound)
+                {
+                    approveBinding = true;
+                    return pendingSecret = unbound;
+                }
+            }
             var result = await Ask(id, kind, prompt ?? profile.Endpoint, token);
             if (kind != "challenge" && result.StartsWith('+')) pendingSecret = result[1..];
             return result.Length == 0 ? throw new OperationCanceledException() : result[1..];
@@ -689,7 +725,7 @@ internal sealed class Controller(Store store, string local, Action<object> send,
                     item.Response = Secret("challenge", item.Request[..Math.Min(item.Request.Length, 512)]).GetAwaiter().GetResult();
             };
 
-        bool Verify(HostKey presented) => store.Verify(profile.Endpoint, presented, old =>
+        bool TrustServer(HostKey presented) => store.Verify(profile.Endpoint, presented, old =>
         {
             Log(old == null ? "trust" : "changed","verify",profile.Id).GetAwaiter().GetResult();
             var result = Ask(id, "trust", new { profile.Endpoint, presented, old }, token).GetAwaiter().GetResult();
@@ -701,9 +737,18 @@ internal sealed class Controller(Store store, string local, Action<object> send,
 
         try
         {
+            bool Verify(HostKey presented)
+            {
+                if (!TrustServer(presented)) return false;
+                if (savedKey != null && presented.Sha256 != savedKey) return false;
+                if (approveBinding && Ask(id,"authorizeSecret",new { profile.Endpoint,presented.Sha256 },token)
+                    .GetAwaiter().GetResult() != "yes") return false;
+                verifiedKey = presented.Sha256;
+                return true;
+            }
             var session = await Session.Open(profile, auth, Verify, message.GetProperty("cols").GetUInt32(),
                 message.GetProperty("rows").GetUInt32(), token);
-            if (pendingSecret != null) RememberSecret(profile,pendingSecret);
+            if (pendingSecret != null) RememberSecret(profile,pendingSecret,verifiedKey);
             return session;
         }
         catch (SshAuthenticationException) { rejected[profile.Id] = 0; throw; }

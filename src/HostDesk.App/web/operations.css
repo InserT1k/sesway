@@ -100,3 +100,39 @@ button.mini:hover { background:var(--surface-3); border-color:currentColor; }
   .resourceBody { padding:12px; }
   .workBottom p.hint,.workBottom > span.hint:not(.grow) { display:none; }
 }
+
+.wslLauncher { display:flex; align-items:stretch; min-width:0; }
+.wslLauncher .launcher { min-width:0; flex:1; border-radius:11px 0 0 11px; padding-right:4px; }
+.wslLauncher button.icon { border:1px solid var(--border-subtle); border-left:none; height:auto; width:31px; border-radius:0 11px 11px 0; background:var(--surface-2); }
+.wslLauncher button.icon:hover { background:var(--surface-3); color:var(--accent); }
+.wslLauncher .glyph { color:var(--code); background:color-mix(in srgb,currentColor 12%,transparent); }
+.wslError { white-space:normal; overflow-wrap:anywhere; }
+#files { max-width:calc(100vw - var(--sidebar) - 260px); min-width:300px; overflow:auto; }
+#files .scroll { min-height:82px; }
+#files > .row { flex:none; }
+#files .transfers { flex:none; max-height:min(40%,360px); overflow:auto; border-top:1px solid var(--border-subtle); }
+.transfers summary { display:flex; align-items:center; gap:9px; padding:11px 0; background:var(--surface-2); position:sticky; top:0; z-index:1; }
+.transfers summary svg:first-child { color:var(--accent); }
+.transfers:not([open]) summary svg:last-child { transform:rotate(-90deg); }
+.transfers .queueItem { padding:4px 8px 9px; border-radius:7px; background:var(--surface-1); margin-bottom:5px; }
+#files .queueItem .row { flex-wrap:nowrap; }
+.queueItem .row > svg { color:var(--code); }
+.transferState { display:block; font-size:12px; overflow-wrap:anywhere; font-variant-numeric:tabular-nums; }
+.transfers progress { display:block; height:4px; margin-top:6px; }
+.transfers > .link { height:28px; font-size:12px; }
+.queueBadge { padding:2px 5px; border-radius:5px; background:var(--surface-3); color:var(--accent); }
+.queueBadge.warning { color:var(--warning); }
+@media (max-width:1040px) {
+  main:has(#files:not([hidden])) :is(#side,#left) { display:none; }
+  #files { max-width:55vw; }
+}
+@media (max-width:660px) {
+  main:has(#files:not([hidden])) :is(article,#right) { display:none; }
+  #files { width:100%; min-width:0; max-width:100%; }
+}
+@media (max-height:590px) {
+  #files { padding:6px 10px; gap:4px; }
+  #files .transfers { max-height:34%; }
+  .transfers summary { padding:6px 0; }
+  #files button { height:28px; }
+}

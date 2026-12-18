@@ -14,21 +14,38 @@ internal sealed class ConPty : ITerminal
     private readonly FileStream output = null!;
     private readonly object gate = new();
     private nint console;
+    private readonly WslOptions? wsl;
+    public Task<ServerResult> Execute(ServerPlan plan, CancellationToken token) =>
+        WslTools.Run(wsl ?? throw new NotSupportedException(),plan,token);
     public string Algorithms { get; }
     public RemoteFiles? Files => null;
 
     public ConPty(Profile profile, uint columns, uint rows)
     {
-        var options = profile.PowerShell!;
-        var modern = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "PowerShell", "7", "pwsh.exe");
-        var classic = Path.Combine(Environment.SystemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe");
-        var path = options.Shell == "powershell" || options.Shell == "auto" && !File.Exists(modern) ? classic : modern;
-        if (!File.Exists(path)) throw new FileNotFoundException(null, "pwsh.exe");
+        profile.Validate();
+        wsl = profile.Wsl;
+        string path, folder;
+        string[] args;
+        if (wsl != null)
+        {
+            path = Path.Combine(Environment.SystemDirectory,"wsl.exe");
+            if (!File.Exists(path)) throw new IOException("noWsl");
+            folder = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            args = wsl.Arguments();
+        }
+        else
+        {
+            var options = profile.PowerShell!;
+            var modern = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "PowerShell", "7", "pwsh.exe");
+            var classic = Path.Combine(Environment.SystemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe");
+            path = options.Shell == "powershell" || options.Shell == "auto" && !File.Exists(modern) ? classic : modern;
+            if (!File.Exists(path)) throw new FileNotFoundException(null, "pwsh.exe");
+            folder = options.Folder.Length == 0 ? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile) : options.Folder;
+            args = options.Arguments(profile);
+        }
         Algorithms = Path.GetFileName(path);
-        var folder = options.Folder.Length == 0 ? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile) : options.Folder;
         if (!Path.IsPathFullyQualified(folder) || folder.StartsWith(@"\\") || !Directory.Exists(folder))
             throw new InvalidDataException();
-        var args = options.Arguments(profile);
         var command = new StringBuilder($"\"{path}\" " + string.Join(' ', args.Select(arg => $"\"{arg}\"")));
         try
         {

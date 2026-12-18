@@ -7,8 +7,11 @@ public sealed record Profile(string Name, string Host, string User, int Port = 2
     string Auth = "password", string Group = "", string Tags = "", string Environment = "",
     string Note = "", string Directory = ".", int KeepAlive = 30, int Timeout = 20,
     int Scrollback = 10000, bool Favorite = false, Guid Id = default, Rdp? Rdp = null, PowerShellOptions? PowerShell = null, Guid? KeyId = null, string StartupCommand = "",
-    bool RetryAuto = false, bool Legacy = false, string TerminalType = "xterm-256color", string KeyPath = "")
+    bool RetryAuto = false, bool Legacy = false, string TerminalType = "xterm-256color", string KeyPath = "", WslOptions? Wsl = null)
 {
+    [JsonIgnore]
+    public bool LocalShell => PowerShell != null || Wsl != null;
+
     [JsonIgnore]
     public string Endpoint => $"{Host.ToLowerInvariant()}:{Port}";
 
@@ -16,7 +19,11 @@ public sealed record Profile(string Name, string Host, string User, int Port = 2
     {
         Rdp?.Validate();
         PowerShell?.Validate();
-        if (Rdp != null && PowerShell != null) throw new InvalidDataException();
+        Wsl?.Validate();
+        if (Wsl != null && (PowerShell != null || Host != "localhost" || User != "WSL" ||
+            Auth != "password" || KeyId != null || KeyPath != "" || StartupCommand != "" || Legacy || RetryAuto))
+            throw new InvalidDataException();
+        if (Rdp != null && LocalShell) throw new InvalidDataException();
         if (string.IsNullOrWhiteSpace(Name) || string.IsNullOrWhiteSpace(User)
             || string.IsNullOrWhiteSpace(Host) || Uri.CheckHostName(Host) == UriHostNameType.Unknown
             || Host.Any(c => !char.IsLetterOrDigit(c) && !".:-_".Contains(c))

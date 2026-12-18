@@ -1,3 +1,4 @@
+import { describe } from './wsl.js';
 import { footer } from './resources.js';
 import { highlight } from './highlight.js';
 import { configure } from './security.js';
@@ -146,7 +147,7 @@ export function status() {
   const elapsed = [Math.floor(seconds/3600), Math.floor(seconds/60)%60, seconds%60]
     .map(n => String(n).padStart(2,'0')).join(':');
   const { profile, term } = tab;
-  const parts = [t(tab.status), profile.user + '@' + profile.host + ':' + profile.port, tab.algorithms,
+  const parts = [t(tab.status), describe(profile,tab.distribution), tab.algorithms,
     tab.status === 'connected' && elapsed, term && term.cols + '×' + term.rows, term && 'UTF-8'];
   footer(tab,parts.filter(Boolean).join('   ·   '),sessionPolicy.disableTools);
 }
@@ -193,7 +194,7 @@ export function renderTabs() {
   for (const tab of tabs.values()) {
     const current = tab === active;
     const select = button(tab.label || tab.profile.name, () => activate(tab), 'Terminal', '');
-    select.replaceChildren(icon(tab.profile.rdp ? 'Monitor' : tab.profile.powerShell ? 'SquareTerminal' : 'Terminal'), el('span','cut',tab.label || tab.profile.name),
+    select.replaceChildren(icon(tab.profile.wsl ? 'PanelTopDashed' : tab.profile.rdp ? 'Monitor' : tab.profile.powerShell ? 'SquareTerminal' : 'Terminal'), el('span','cut',tab.label || tab.profile.name),
       el('small', '', t(tab.status)));
     if (tab.recording) select.append(el('small','error',t('recording')));
     const group = el('div', current ? 'tab active' : 'tab', select,
@@ -217,7 +218,7 @@ export function renderTabs() {
     if (tab.term) tab.term.options.theme = theme();
     tab.banner.replaceChildren();
     if (tab.status === 'disconnected' || tab.status === 'restored') {
-      tab.banner.append(el('span','cut grow',t(tab.retryTimer ? 'autoReconnect' : tab.error ?? 'restored')),
+      tab.banner.append(el('span',tab.profile.wsl ? 'grow wslError' : 'cut grow',t(tab.retryTimer ? 'autoReconnect' : tab.error ?? 'restored')),
         button(tab.status === 'restored' ? 'resumeTab' : 'reconnect', () => connect(tab), 'RotateCw'));
       if (tab.retryTimer) tab.banner.append(button('stopRetry', () => {
         clearTimeout(tab.retryTimer);
@@ -260,6 +261,7 @@ export async function closeTab(tab) {
   if (companion === tab || active === tab) companion = null;
   tabs.delete(tab.id);
   clearTimeout(tab.retryTimer);
+  tab.queue?.dispose();
   tab.observer.disconnect();
   tab.cleanHighlight?.();
   tab.term?.dispose();
@@ -293,11 +295,13 @@ async function trust({ endpoint, presented, old }) {
 async function prompt(tab, kind, data) {
   if (kind === 'rememberPath') return await confirmAction(kind,data,'save') ? 'yes' : '';
   if (kind === 'trust') return trust(data);
+  if (kind === 'authorizeSecret') return await confirmAction(kind,describe(tab.profile)+'\n'+data.sha256+
+    '\n\n'+t('bindSecretHint'),'connect') ? 'yes' : '';
   if (kind === 'keyCommand') return await confirmAction('installKey',
     [data.server,data.fingerprint,t(kind),data.command].join('\n\n'),'installKey') ? 'yes' : '';
   if (kind === 'startupReview') return await confirmAction(kind,data,'run') ? 'yes' : '';
   const field = input(kind, '', 'password');
-  const label = tab.profile.user + '@' + tab.profile.host + ':' + tab.profile.port;
+  const label = describe(tab.profile,tab.distribution);
   const body = [el('strong','mono',label)];
   if (kind === 'challenge') body.push(el('pre','',data));
   body.push(field);
@@ -327,10 +331,12 @@ window.addEventListener('session', event => {
       break;
     case 'connected':
       tab.algorithms = data.algorithms;
+      tab.distribution = data.distribution;
       tab.started = Date.now();
       tab.everConnected = true;
       tab.status = kind;
       tab.files = data.files;
+      if (tab.files) tab.queue = transfers(tab,() => refreshFiles(tab));
       renderTabs();
       if (tab.term) resize(tab);
       if (active === tab) tab.term?.focus();
@@ -375,15 +381,13 @@ async function connect(tab, auto = false) {
 }
 
 async function start(tab,auto) {
-  tab.queue?.panel.remove();
-  if (tab.term) {
-    tab.queue = transfers(tab, () => refreshFiles(tab));
-    tab.pane.append(tab.queue.panel);
-  }
+  tab.queue?.dispose();
+  tab.queue = null;
   tab.status = 'connecting';
   tab.files = false;
   tab.filesOpen = false;
   tab.algorithms = '';
+  tab.distribution = '';
   tab.path = tab.profile.directory || '.';
   tab.entries = null;
   if (tab.error) tab.term?.writeln('');
@@ -393,15 +397,17 @@ async function start(tab,auto) {
   const { cols, rows } = tab.term || {};
   try {
     await call(tab.profile.rdp ? 'rdp' : 'connect', { id:tab.id, profile:tab.profile, cols, rows });
-    tab.error = 'disconnected';
+    tab.error = tab.profile.wsl ? 'wslEnded' : 'disconnected';
   } catch (error) { tab.error = error; }
   if (!tabs.has(tab.id)) return;
   tab.status = 'disconnected';
   tab.recording = false;
+  tab.queue?.dispose();
+  tab.files = false;
   window.dispatchEvent(new Event('activeTab'));
   tab.filesOpen = false;
   if (active === tab) hideFiles();
-  if (tab.profile.retryAuto && !tab.profile.powerShell && tab.everConnected && tab.retries < 3 &&
+  if (tab.profile.retryAuto && !tab.profile.powerShell && !tab.profile.wsl && tab.everConnected && tab.retries < 3 &&
       ['disconnected','connectionError','timeoutError','refused','unreachable'].includes(tab.error)) {
     tab.retries++;
     tab.retryTimer = setTimeout(() => connect(tab,true), 2000 * 2 ** (tab.retries-1));
@@ -464,6 +470,8 @@ export function openTab(profile, label = "", now = true) {
     scrollback:profile.scrollback ?? 10000, allowProposedApi:true,
     linkHandler: { activate() {}, allowNonHttpProtocols:false }
   });
+  // Never delegate clipboard reads or writes to terminal escape sequences.
+  term.parser.registerOscHandler(52,() => true);
   const fit = new FitAddon.FitAddon();
   const finder = new SearchAddon.SearchAddon();
   term.loadAddon(fit);
@@ -539,7 +547,7 @@ export function shortcut(code) {
     case 'KeyC':
       if (active.term.hasSelection()) call('copy',{ text:active.term.getSelection() });
       break;
-    case 'KeyV': call('clipboard').then(text => paste(active,text)); break;
+    case 'KeyV': { const tab = active; call('clipboard').then(text => paste(tab,text)); break; }
     case 'KeyF': search(active); break;
   }
 }

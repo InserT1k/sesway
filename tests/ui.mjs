@@ -19,8 +19,8 @@ const server = spawn('node',[resolve('tests/server.cjs')],{ cwd:remote,stdio:['p
 const browser = await chromium.launch({ executablePath:process.env.CHROMIUM_PATH, args:['--disable-dev-shm-usage'] });
 const errors = [];
 let host;
-async function launch() {
-  host = spawn('dotnet',['tests/UiHost/bin/Release/net10.0/UiHost.dll',work],{ stdio:['pipe','pipe','inherit'] });
+async function launch(wsl = "fixture") {
+  host = spawn('dotnet',['tests/UiHost/bin/Release/net10.0/UiHost.dll',work],{ stdio:['pipe','pipe','inherit'],env:{...process.env,HOSTDESK_TEST_WSL:wsl} });
   const page = await browser.newPage({ viewport:{ width:1280,height:800 } });
   page.setDefaultTimeout(15000);
   page.on('pageerror', error => { errors.push(error.message); console.error(error.message); });
@@ -48,7 +48,14 @@ async function launch() {
 try {
   const [line] = await once(createInterface({ input:server.stdout }), 'line');
   const { port, password, key } = JSON.parse(line);
-  let page = await launch();
+  let page = await launch('empty');
+  await page.locator('.wslLauncher .launcher').click();
+  await page.getByText(/Дистрибутивів Linux/).waitFor();
+  assert.equal(await page.locator('.tab').count(),0);
+  await page.close();
+  host.stdin.end();
+  await once(host,'exit');
+  page = await launch();
   const click = text => page.getByRole('button',{ name:text,exact:true }).first().click();
   const wait = text => page.getByText(text,{ exact:true }).first().waitFor();
   async function capture(name) {
@@ -58,6 +65,21 @@ try {
   const tree = page.locator('#tree');
   const nameField = () => page.getByPlaceholder('Назва',{ exact:true });
   await capture('home');
+  async function closeShell() {
+    await page.locator('.tab.active button.icon').first().click();
+    await page.locator('dialog .danger').click();
+    await page.locator('#empty').waitFor();
+  }
+  await page.locator('.wslLauncher .launcher').click();
+  await page.locator('.xterm-rows').getByText(/Ubuntu-24.04/).first().waitFor();
+  await page.locator('footer .metric').getByText('50%').waitFor();
+  assert.equal(await page.locator('#sessionTools').getByText('Файли SFTP').count(),0);
+  await closeShell();
+  await click('Вибрати дистрибутив WSL');
+  await page.locator('dialog select').selectOption('Debian');
+  await page.locator('dialog button.primary').click();
+  await page.locator('.xterm-rows').getByText(/Debian/).first().waitFor();
+  await closeShell();
   await click('Нова папка');
   await nameField().fill('Operations');
   await click('Зберегти');
@@ -168,8 +190,25 @@ try {
   await page.locator('.xterm-helper-textarea').first().focus();
   await page.keyboard.press('Control+Shift+S');
   await click('Відвантажити');
-  await page.getByText('payload.bin',{ exact:true }).click();
+  const queue = page.locator('#files .transfers');
+  await page.locator('#files table').getByText('payload.bin',{ exact:true }).click();
+  assert.equal(await page.locator('#panes .transfers').count(),0);
   await page.locator('.transfers').getByText('Передачу завершено',{ exact:true }).nth(1).waitFor();
+  await capture('sftp-queue');
+  await queue.locator('summary').click();
+  await page.keyboard.press('Control+Shift+S');
+  await page.locator('#files').waitFor({state:'hidden'});
+  await page.keyboard.press('Control+Shift+S');
+  assert.equal(await queue.evaluate(q => q.open),false);
+  await queue.locator('summary').click();
+  await click('Відвантажити');
+  await queue.getByText('Вирішити').waitFor();
+  assert.equal(await page.locator('dialog[open]').count(),0);
+  await queue.getByText('Вирішити').click();
+  await nameField().fill('renamed.bin');
+  await click('Перейменувати');
+  await queue.getByText('Передачу завершено',{ exact:true }).nth(2).waitFor();
+  assert.ok(readFileSync(join(remote,'renamed.bin')).equals(sample));
   await page.getByRole('button',{name:'Створити каталог',exact:true}).click();
   await page.getByPlaceholder('Створити каталог').fill('folder');
   await page.locator('dialog .primary').click();
@@ -212,11 +251,19 @@ try {
       if (process.env.CAPTURE_DIR && width === 1280) {
         await page.screenshot({ path:join(process.env.CAPTURE_DIR,n === 0 ? 'light.png' : 'dark.png') });
       }
+      assert.ok(await page.evaluate(() => {
+        const q = document.querySelector('#files .transfers');
+        const area = document.querySelector('article').getBoundingClientRect();
+        const box = q.getBoundingClientRect();
+        return box.height > 0 && box.bottom <= innerHeight && box.right <= innerWidth && box.left >= area.right;
+      }));
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth),width);
       assert.ok(await page.evaluate(() => document.querySelector('header').scrollWidth <= innerWidth));
     }
   }
   await page.setViewportSize({ width:1280,height:800 });
+  await click('Очистити завершені');
+  await queue.waitFor({state:'hidden'});
   await page.keyboard.press('Control+Shift+P');
   await page.getByPlaceholder('Команда або профіль').fill('web-01');
   await page.keyboard.press('Enter');
@@ -323,8 +370,22 @@ try {
   await page.locator('.tab.active').getByText('Disconnected').waitFor();
   await page.locator('.tab.active button.icon').click();
   assert.equal(await page.locator('.remoteDesktop').count(),0);
+  await page.locator('#tabs > button').click();
+  await page.locator('#empty .primary').click();
+  await page.locator('.protocols').getByText('WSL').click();
+  await page.getByPlaceholder('Name',{exact:true}).fill('Debian work');
+  await page.getByLabel('Distribution',{exact:true}).selectOption('Debian');
+  await page.getByPlaceholder('Default user').fill('alice');
+  await page.getByPlaceholder('/home/user').fill('relative');
+  await click('Save and connect');
+  await page.getByPlaceholder('/home/user').fill('/srv/work area');
+  await capture('wsl-profile');
+  await click('Save and connect');
+  await page.locator('.xterm-rows:visible').getByText(/alice.*work area/).first().waitFor();
+  const linux = JSON.parse(readFileSync(join(work,'workspace.json'))).profiles.find(p => p.name === 'Debian work');
+  assert.deepEqual(linux.wsl,{ distribution:'Debian',user:'alice',directory:'/srv/work area' });
   assert.deepEqual(errors,[]);
-  console.log('PASS · profile → SSH → monitor → logs → Docker → Kubernetes → commands → SFTP editor → restart, 3 widths × 2 themes, split sessions, bindings, session recording, diagnostics, exchange and languages');
+  console.log('PASS · WSL discovery, default, explicit and saved profiles → SSH → monitor → logs → Docker → Kubernetes → commands → SFTP queue and editor → restart, 3 widths × 2 themes, split sessions, bindings, session recording, diagnostics, exchange and languages');
 } catch (error) {
   if (process.env.GITHUB_ACTIONS) {
     const location = error.stack.split('\n').find(line => line.includes('/tests/ui.mjs:'));

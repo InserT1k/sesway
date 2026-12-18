@@ -13,7 +13,7 @@ export function toggleFiles(tab) {
   if (!tab?.files || tab.status !== 'connected') return notify('noFiles');
   tab.filesOpen = shown !== tab;
   if (tab.filesOpen) showFiles(tab);
-  else hideFiles();
+  else { hideFiles(); tab.term?.focus(); }
 }
 
 async function operate(tab, op, args = {}) {
@@ -131,6 +131,8 @@ function render(tab) {
         editRemote(tab,name.value,() => refreshFiles(tab),true);
     },'FilePlus2','icon'),button('newFolder',() => manage(tab,'newFolder'),'FolderPlus','icon'),
       button('folderShell',() => changeFolder(tab),'Terminal','icon')),scroll);
+  const queue = tab.queue.panel;
+  tab.queue.update();
   if (tab.busy) {
     for (const control of panel.querySelectorAll('button,input')) control.disabled = true;
     const progress = el('progress');
@@ -138,10 +140,12 @@ function render(tab) {
     const amount = el('span','grow',tab.progressText || t('busy'));
     amount.id = 'amount';
     panel.append(progress,el('div','row',amount,button('cancel',() => call('cancel',{ id:tab.id }),'X')));
+    panel.append(queue);
     return;
   }
   if (tab.error) panel.append(el('div','row',el('span','grow error',t(tab.error)),button('retry',tab.retry,'RotateCw')));
   if (tab.message) panel.append(el('p','accent',t(tab.message)));
+  panel.append(queue);
   if (!tab.entries) return;
 
   function draw() {

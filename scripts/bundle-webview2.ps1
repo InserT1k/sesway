@@ -29,6 +29,14 @@ try {
         throw 'The WebView2 executable must have a valid Microsoft signature.'
     }
 
+    $source = $browser[0].Directory.FullName
+    $inventory = @(Get-ChildItem -LiteralPath $source -File -Recurse -Force | ForEach-Object {
+        [ordered]@{
+            path = 'WebView2Runtime/' + $_.FullName.Substring($source.Length + 1).Replace('\','/')
+            sha256 = (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+        }
+    })
+    $inventory | ConvertTo-Json | Set-Content -LiteralPath (Join-Path (Split-Path -Parent $publish) 'browser-files.json') -Encoding utf8
     if (Test-Path -LiteralPath $destination) { Remove-Item -LiteralPath $destination -Recurse -Force }
     Move-Item -LiteralPath $browser[0].Directory.FullName -Destination $destination
     [ordered]@{ version=$version; architecture='x64'; sha256=$sha256 } |

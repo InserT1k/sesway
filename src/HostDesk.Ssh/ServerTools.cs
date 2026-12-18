@@ -153,7 +153,7 @@ internal static class ServerTools
     }
 
     // Always drain both channels. Keep a bounded suffix for logs, reject partial structured responses.
-    private static async Task<ServerResult> Drain(Stream stream,int limit,CancellationToken token)
+    internal static async Task<ServerResult> Drain(Stream stream,int limit,CancellationToken token)
     {
         using var buffer = new MemoryStream();
         var chunk = new byte[32768];
@@ -186,12 +186,15 @@ internal static class ServerTools
             await input.WriteAsync(Encoding.UTF8.GetBytes(plan.Input),token);
         }
         await Task.WhenAll(execution,stdout,stderr);
-        var output = await stdout;
-        if (command.ExitStatus != 0)
+        return Result(plan,command.ExitStatus,await stdout,(await stderr).Text);
+    }
+
+    internal static ServerResult Result(ServerPlan plan,int? status,ServerResult output,string error)
+    {
+        if (status != 0)
         {
-            var error = (await stderr).Text;
             bool Has(string needle) => error.Contains(needle,StringComparison.OrdinalIgnoreCase);
-            throw new ServerError(command.ExitStatus switch
+            throw new ServerError(status switch
             {
                 127 => "cliMissing",
                 _ when Has("freezer not supported") => "noFreezer",

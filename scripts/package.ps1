@@ -32,21 +32,44 @@ try {
     }
     $name = "artifacts/HostDesk-$Version-win-x64-$mode"
     @{ version=$Version; signature=$mode } | ConvertTo-Json | Set-Content "$publish/web/build.json" -Encoding utf8
+    node scripts/check-package.mjs $publish
+    if ($LASTEXITCODE) { throw 'Package inventory check failed.' }
     wix build src/HostDesk.Installer/Package.wxs -arch x64 -d "Version=$Version" -d "Publish=$publish" -o "$name.msi" 2>&1 | ForEach-Object {
         Write-Host $_
         if ($_ -match 'error (WIX|ICE)') { Write-Host "::error::$_" }
     }
     if ($LASTEXITCODE) { throw 'WiX failed' }
     if ($cert) { Invoke-HostDeskSign "$name.msi" }
-    [IO.Compression.ZipFile]::CreateFromDirectory($publish,[IO.Path]::GetFullPath("$name.zip"),
-    [IO.Compression.CompressionLevel]::Fastest,$false)
-$archive = [IO.Compression.ZipFile]::OpenRead("$name.zip")
-try {
-    foreach ($entry in 'HostDesk.App.exe','coreclr.dll','hostfxr.dll','WebView2Runtime/msedgewebview2.exe','licenses/dotnet-license.txt','licenses/windows-desktop-license.txt') {
-        if (!$archive.GetEntry($entry)) { throw "Portable ZIP is missing $entry." }
+    $level = [IO.Compression.CompressionLevel]::Optimal
+    $small = "$name-system-webview2.zip"
+    $manifest = Get-Content 'artifacts/audit/files.json' -Raw | ConvertFrom-Json
+    $base = @($manifest | Where-Object { $_.path -notlike 'WebView2Runtime/*' -and $_.path -ne 'webview2-runtime.json' })
+    foreach ($zip in "$name.zip",$small) {
+        $expected = if ($zip -eq $small) { $base } else { $manifest }
+        $archive = [IO.Compression.ZipFile]::Open([IO.Path]::GetFullPath($zip),'Create')
+        try {
+            foreach ($file in $expected) {
+                [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive,(Join-Path $publish $file.path),$file.path,$level)
+            }
+        } finally { $archive.Dispose() }
+        $archive = [IO.Compression.ZipFile]::OpenRead([IO.Path]::GetFullPath($zip))
+        try {
+            if ($archive.Entries.Count -ne $expected.Count) { throw 'Unexpected portable ZIP file count.' }
+            foreach ($file in $expected) {
+                $entry = $archive.GetEntry($file.path)
+                if (!$entry -or $entry.Length -ne $file.bytes) { throw "Incorrect ZIP entry $($file.path)" }
+                $stream = $entry.Open()
+                try { $hash = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($stream)) }
+                finally { $stream.Dispose() }
+                if ($hash -ne $file.sha256) { throw "Incorrect ZIP digest for $($file.path)" }
+            }
+        } finally { $archive.Dispose() }
     }
-}
-finally { $archive.Dispose() }
+    foreach ($file in "$name.zip",$small,"$name.msi") {
+        $sha = (Get-FileHash -Algorithm SHA256 -LiteralPath $file).Hash
+        "$sha  $(Split-Path -Leaf $file)" >> 'artifacts/audit/SHA256SUMS.txt'
+    }
+    "small=$small" >> $env:GITHUB_OUTPUT
     "mode=$mode" >> $env:GITHUB_OUTPUT
     "zip=$name.zip" >> $env:GITHUB_OUTPUT
     "msi=$name.msi" >> $env:GITHUB_OUTPUT

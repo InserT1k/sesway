@@ -77,6 +77,16 @@ public partial class App
             await WaitFor("document.querySelector('#empty h1') && !document.body.hidden");
             step = "Offline CodeMirror and native resource counters";
             await WaitFor("typeof CodeMirror === 'function' && document.querySelectorAll('footer .metric').length === 4");
+            step = "WSL discovery and selection";
+            var installed = WslDiscovery.Read();
+            await WaitFor("document.querySelector('.wslLauncher .launcher')");
+            await web.ExecuteScriptAsync("document.querySelector('.wslLauncher .icon').click()");
+            await WaitFor(installed.Names.Length == 0
+                ? "document.querySelector('dialog pre')?.textContent.includes('wsl --list')"
+                : "document.querySelector('dialog select option')");
+            await web.ExecuteScriptAsync("document.querySelector('dialog .buttons button').click()");
+            await WaitFor("!document.querySelector('dialog')");
+            File.WriteAllText(Path.Combine(Report,"wsl.txt"),$"Launcher and discovery OK. Registered distributions: {installed.Names.Length}.");
             step = "Embedded RDP control, settings and event bindings";
             rdp.Position("test",300,110,640,480);
             await rdp.Run("test",new HostDesk.Core.Profile("test","localhost","fixture",3389,

@@ -9,7 +9,9 @@
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <PlatformTarget>x64</PlatformTarget>
     <SelfContained>true</SelfContained>
-    <Version>0.3.0</Version>
+    <SatelliteResourceLanguages>uk;uk-UA;en;en-US</SatelliteResourceLanguages>
+    <CopyOutputSymbolsToPublishDirectory>false</CopyOutputSymbolsToPublishDirectory>
+    <Version>0.4.0</Version>
   </PropertyGroup>
   <ItemGroup>
     <Using Remove="System.Windows.Forms" />
@@ -18,7 +20,7 @@
     <ProjectReference Include="../HostDesk.Tools/HostDesk.Tools.csproj" />
     <ProjectReference Include="../HostDesk.Diagnostics/HostDesk.Diagnostics.csproj" />
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4402.50" />
-    <Content Include="web/**/*" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="web/*.js;web/*.css;web/index.html;web/en.json;web/uk.json;web/tokens.json;web/build.json;web/vendor/*.js;web/vendor/*.css;web/vendor/*.woff2;web/vendor/*-LICENSE.txt" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../../THIRD-PARTY-NOTICES.md" Link="THIRD-PARTY-NOTICES.md" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <PropertyGroup Condition="'$(WindowsSmoke)' == 'true'">
@@ -27,6 +29,11 @@
   <ItemGroup Condition="'$(WindowsSmoke)' == 'true'">
     <Compile Include="../../tests/windows/Smoke.cs" />
   </ItemGroup>
+  <Target Name="ExcludeDeveloperFiles" AfterTargets="ComputeFilesToPublish">
+    <ItemGroup>
+      <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)" Condition="'%(ResolvedFileToPublish.Extension)' == '.pdb' Or '%(ResolvedFileToPublish.Extension)' == '.xml'" />
+    </ItemGroup>
+  </Target>
   <Target Name="PublishRuntimeNotices" AfterTargets="Publish" DependsOnTargets="ResolveFrameworkReferences" Condition="'$(SelfContained)' == 'true'">
     <ItemGroup>
       <DotNetRuntimePack Include="@(ResolvedRuntimePack)" Condition="'%(ResolvedRuntimePack.FrameworkName)' == 'Microsoft.NETCore.App'" />

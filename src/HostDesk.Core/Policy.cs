@@ -2,14 +2,14 @@ namespace HostDesk.Core;
 
 public sealed record Policy(bool DisableProfiles = false, bool DisableRdp = false,
     bool DisablePowerShell = false, bool DisableTools = false,
-    bool DisableLegacy = false, bool ForcePasteConfirmation = false, bool DisableUpdates = false, bool DisablePasswordSaving = false)
+    bool DisableLegacy = false, bool ForcePasteConfirmation = false, bool DisableUpdates = false, bool DisablePasswordSaving = false, bool DisableWsl = false)
 {
     public static Policy Resolve(Dictionary<string,bool> file, Dictionary<string,bool> registry)
     {
         bool Flag(string key) => registry.GetValueOrDefault(key,file.GetValueOrDefault(key));
         return new(Flag(nameof(DisableProfiles)),Flag(nameof(DisableRdp)),
             Flag(nameof(DisablePowerShell)),Flag(nameof(DisableTools)),Flag(nameof(DisableLegacy)),
-            Flag(nameof(ForcePasteConfirmation)),Flag(nameof(DisableUpdates)),Flag(nameof(DisablePasswordSaving)));
+            Flag(nameof(ForcePasteConfirmation)),Flag(nameof(DisableUpdates)),Flag(nameof(DisablePasswordSaving)),Flag(nameof(DisableWsl)));
     }
 
     public void Check(string operation, Profile? profile = null)
@@ -20,6 +20,7 @@ public sealed record Policy(bool DisableProfiles = false, bool DisableRdp = fals
             DisableTools && operation is "check" or "server" or "localResources" ||
             DisableUpdates && operation == "offlineUpdate" ||
             DisableLegacy && operation == "connect" && profile?.Legacy == true ||
+            DisableWsl && (operation == "wslList" || operation == "connect" && profile?.Wsl != null) ||
             DisablePowerShell && (operation == "elevate" || operation == "connect" && profile?.PowerShell != null))
             throw new UnauthorizedAccessException("managed");
     }

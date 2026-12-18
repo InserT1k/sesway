@@ -82,6 +82,29 @@ public sealed class DesktopTests : IDisposable
     }
 
     [Fact]
+    public void SshPasswordRequiresTheSavedServerKey()
+    {
+        using var safe = new PasswordSafe(dir.FullName,b => b,b => b);
+        safe.Configure("",Guid.NewGuid().ToString());
+        var secret = Guid.NewGuid().ToString();
+        safe.Save(profile,secret,"SHA256:first");
+        Assert.Equal(secret,safe.Read(profile,"SHA256:first"));
+        Assert.Null(safe.Read(profile,"SHA256:changed"));
+        Assert.Null(safe.Read(profile));
+        Assert.Null(safe.Read(profile with { PowerShell = new() },"SHA256:first"));
+        Assert.Throws<InvalidDataException>(() => safe.Save(profile with { Wsl = new() },secret));
+    }
+
+    [Fact]
+    public void SupportBundleMasksSessionAndUriCredentials()
+    {
+        var cleaned = HostDesk.Diagnostics.Bundle.Clean(
+            "Cookie: sid=private1\nsession_id=private2\nhttps://me:private3@localhost/db\nordinary text",false);
+        Assert.DoesNotContain("private",cleaned);
+        Assert.Contains("ordinary text",cleaned);
+    }
+
+    [Fact]
     public void PolicyGuardsSecretsAndFolders()
     {
         var policy = Policy.Resolve(new(),new() { ["DisablePasswordSaving"] = true,["DisableProfiles"] = true });

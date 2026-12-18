@@ -28,6 +28,8 @@ $remove = $package
 try {
     Invoke-Installer '/i' $package 'install'
     Assert-BundledRuntimes
+    node scripts/check-package.mjs $installed installed
+    if ($LASTEXITCODE) { throw 'MSI did not reproduce the audited payload.' }
     $shortcut = Join-Path $env:ProgramData 'Microsoft\Windows\Start Menu\Programs\HostDesk.lnk'
     if (!(Test-Path $shortcut)) { throw 'The default Start Menu shortcut is missing.' }
     $v = [Version]$Version

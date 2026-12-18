@@ -11,11 +11,32 @@ await controller.Stop();
 
 internal sealed class TestDesktop(string folder) : IDesktop
 {
+    public WslCatalog WslList() => Environment.GetEnvironmentVariable("HOSTDESK_TEST_WSL") == "empty"
+        ? new(true,[],"") : new(true,["Debian","Ubuntu-24.04"],"Ubuntu-24.04");
     public PasswordSafe Passwords { get; } = new(folder, bytes => bytes, bytes => bytes);
     public string OpenFile() => Path.Combine(folder, "payload.bin");
     public string SaveFile(string name) => Path.Combine(folder, "received.bin");
     public string ReadClipboard() => "line1\nline2";
-    public HostDesk.Ssh.ITerminal StartShell(Profile profile, uint cols, uint rows) => throw new NotSupportedException();
+    public HostDesk.Ssh.ITerminal StartShell(Profile profile, uint cols, uint rows) =>
+        profile.Wsl != null ? new TestWsl(profile.Wsl) : throw new NotSupportedException();
     public void LaunchRdp(string content) => throw new NotSupportedException();
     public void Copy(string text) { }
+}
+
+internal sealed class TestWsl(WslOptions options) : HostDesk.Ssh.ITerminal
+{
+    public string Algorithms => "test-wsl";
+    public HostDesk.Ssh.RemoteFiles? Files => null;
+    public async Task Read(Func<byte[],Task> receive,CancellationToken token)
+    {
+        await receive(System.Text.Encoding.UTF8.GetBytes(string.Join('|',options.Arguments()) + "\r\n$ "));
+        await Task.Delay(Timeout.Infinite,token);
+    }
+    public Task<HostDesk.Ssh.ServerResult> Execute(HostDesk.Ssh.ServerPlan plan,CancellationToken token) =>
+        plan.Command == HostDesk.Ssh.ServerPlan.Snapshot
+        ? Task.FromResult(new HostDesk.Ssh.ServerResult("cpu 100 80\nmem 5000 3000\ncpu 200 130\n",false))
+        : throw new NotSupportedException();
+    public void Dispose() { }
+    public void Write(string text) { }
+    public void Resize(uint columns,uint rows) { }
 }

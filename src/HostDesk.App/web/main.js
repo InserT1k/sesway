@@ -1,3 +1,4 @@
+import { describe,launchWsl,wslFields } from './wsl.js';
 import { monitor,highlightOn,toggleHighlight } from './resources.js';
 import { logs } from './liveLogs.js';
 import { compose } from './editor.js';
@@ -8,7 +9,7 @@ import { keyManager } from './keys.js';
 import { exchange } from './exchange.js';
 import { $, el, t, call, icon, button, input, modal, confirmAction, notify, state, settings, update, post, init, date } from './ui.js';
 import { home, active, openTab, restoreLayout, setSessionPolicy, renderTabs, split, switchPane, rename, saveBuffer, recordSession, closeTab, cycle, shortcut } from './sessions.js';
-import { toggleFiles, hideFiles, showFiles } from './files.js';
+import { toggleFiles, showFiles } from './files.js';
 
 const policy = await call('policy');
 setSessionPolicy(policy);
@@ -22,7 +23,7 @@ let quick;
 let headerValue = '';
 
 function launch(profile) {
-  if ((profile.rdp && policy.disableRdp) || (profile.powerShell && policy.disablePowerShell)) return notify('managedPolicy');
+  if ((profile.wsl && policy.disableWsl) || (profile.rdp && policy.disableRdp) || (profile.powerShell && policy.disablePowerShell)) return notify('managedPolicy');
   if (compact.matches) side.hidden = true;
   notify();
   if (profile.rdp?.external) update('rdp',{ profile });
@@ -129,10 +130,11 @@ async function edit(profile = {},preset = '') {
     el('p','hint wide',t('legacyWarning')));
   advanced.append(sshOptions);
   const ps = profile.powerShell;
-  const protocol = preset || (profile.rdp ? 'rdp' : ps ? (ps.remote ? 'remotePS' : 'localPS') : 'ssh');
-  const kind = select({ ssh:'SSH', rdp:'RDP', localPS:t('localPS'), remotePS:t('remotePS') },protocol);
+  const linux = wslFields(profile.wsl);
+  const protocol = preset || (profile.wsl ? 'wsl' : profile.rdp ? 'rdp' : ps ? (ps.remote ? 'remotePS' : 'localPS') : 'ssh');
+  const kind = select({ ssh:'SSH', rdp:'RDP', localPS:t('localPS'), wsl:'WSL', remotePS:t('remotePS') },protocol);
   for (const option of kind.options) {
-    option.disabled = option.value === 'rdp' ? policy.disableRdp : option.value.endsWith('PS') && policy.disablePowerShell;
+    option.disabled = option.value === 'wsl' ? policy.disableWsl : option.value === 'rdp' ? policy.disableRdp : option.value.endsWith('PS') && policy.disablePowerShell;
     if (option.disabled) option.text += ' · ' + t('managedPolicy');
   }
   const shell = select({ auto:t('auto'),pwsh:'pwsh.exe',powershell:'powershell.exe' },ps?.shell || 'auto');
@@ -168,10 +170,11 @@ async function edit(profile = {},preset = '') {
       b.classList.toggle('chosen',b.dataset.kind === kind.value);
       b.setAttribute('aria-pressed',b.dataset.kind === kind.value);
     }
+    linux.toggle(kind.value === 'wsl');
     shellForm.hidden = !kind.value.endsWith('PS');
     remoting.hidden = kind.value !== 'remotePS';
-    controls.user.parentElement.hidden = !shellForm.hidden;
-    controls.host.parentElement.hidden = controls.port.parentElement.hidden = kind.value === 'localPS';
+    controls.user.parentElement.hidden = !shellForm.hidden || !linux.root.hidden;
+    controls.host.parentElement.hidden = controls.port.parentElement.hidden = kind.value === 'localPS' || !linux.root.hidden;
     controls.scrollback.parentElement.hidden = !remote.hidden;
     sshOptions.hidden = kind.value !== 'ssh';
     for (const key of ['auth','directory','keepAlive','timeout','startupCommand'])
@@ -186,7 +189,7 @@ async function edit(profile = {},preset = '') {
   kind.hidden = true;
   for (const option of kind.options) {
     const b = button(option.value,() => { if (kind.value !== option.value) { kind.value = option.value; kind.onchange(); } },
-      option.value === 'rdp' ? 'Monitor' : option.value === 'ssh' ? 'Terminal' : 'SquareTerminal');
+      option.value === 'wsl' ? 'PanelTopDashed' : option.value === 'rdp' ? 'Monitor' : option.value === 'ssh' ? 'Terminal' : 'SquareTerminal');
     b.dataset.kind = option.value;
     b.disabled = option.disabled;
     protocols.append(b);
@@ -196,9 +199,9 @@ async function edit(profile = {},preset = '') {
   if (preset) kind.onchange();
   else toggleProtocol();
   const generalError = el('p','error');
-  const result = await modal(profile.id ? 'edit' : 'new',[kind,protocols,help,fields,shellForm,details,generalError],
+  const result = await modal(profile.id ? 'edit' : 'new',[kind,protocols,help,fields,shellForm,linux.root,details,generalError],
     [['cancel',''],['save','save','primary'],['saveConnect','launch','submit']],controls.name,async () => {
-      const next = { ...profile,rdp:null,powerShell:null,keyId:null };
+      const next = { ...profile,rdp:null,powerShell:null,wsl:null,keyId:null };
       next.keyPath = pathField.hidden ? '' : keyPath.value.trim();
       if (next.keyPath && !/^(?:[a-z]:[\\/]|\/(?!\/))/i.test(next.keyPath)) {
         generalError.textContent = t('keyMissing');
@@ -213,6 +216,10 @@ async function edit(profile = {},preset = '') {
         next.keyId = managed.value;
       }
 
+      if (!linux.root.hidden) {
+        next.wsl = linux.value();
+        if (!next.wsl) return false;
+      }
       if (!shellForm.hidden) {
         next.powerShell = { shell:shell.value,folder:folder.value,remote:!remoting.hidden,
           ssl:ssl.checked,authentication:auth.value,configuration:config.value.trim() };
@@ -229,8 +236,10 @@ async function edit(profile = {},preset = '') {
       let invalid;
       for (const [name,field] of Object.entries(controls)) {
         const value = name === 'auth' && kind.value !== 'ssh' ? 'password' :
+          name === 'user' && next.wsl ? 'WSL' :
+          name === 'startupCommand' && kind.value !== 'ssh' ? '' :
           name === 'user' && !shellForm.hidden ? 'PowerShell' :
-          name === 'host' && kind.value === 'localPS' ? 'localhost' : field.value.trim();
+          name === 'host' && (kind.value === 'localPS' || next.wsl) ? 'localhost' : field.value.trim();
         next[name] = field.type === 'number' ? Number(value) : value;
         const bad = !field.parentElement.hidden && !field.validity.valid || (field.required && !value) ||
           (name === 'host' && !/^[\p{L}\d.:_-]+$/u.test(value));
@@ -263,8 +272,8 @@ async function edit(profile = {},preset = '') {
   if (result) { renderTree(); if (result === 'launch') launch(selected); }
 }
 
-const protocol = p => p.rdp ? 'RDP' : p.powerShell ? p.powerShell.remote ? 'WinRM' : 'PS' : 'SSH';
-const symbol = p => p.rdp ? 'Monitor' : p.powerShell ? 'SquareTerminal' : 'Terminal';
+const protocol = p => p.wsl ? 'WSL' : p.rdp ? 'RDP' : p.powerShell ? p.powerShell.remote ? 'WinRM' : 'PS' : 'SSH';
+const symbol = p => p.wsl ? 'PanelTopDashed' : p.rdp ? 'Monitor' : p.powerShell ? 'SquareTerminal' : 'Terminal';
 const editable = p => !p.shared && !policy.disableProfiles;
 const saveProfile = profile => update('save',{ profile });
 let dragged;
@@ -363,7 +372,7 @@ function renderTree() {
   groups.set('',[]);
   const stars = [];
   for (const p of state.profiles.toSorted((a,b) => a.name.localeCompare(b.name,state.language))) {
-    if (![p.name,p.user,p.host,p.tags,p.note,p.group,p.environment,protocol(p)].some(text => text.toLowerCase().includes(query))) continue;
+    if (![p.name,p.user,p.host,p.tags,p.note,p.group,p.environment,protocol(p),describe(p)].some(text => text.toLowerCase().includes(query))) continue;
     if (p.favorite) stars.push(p);
     groups.get(p.group).push(p);
   }
@@ -404,7 +413,7 @@ function renderTree() {
         el('mark','',profile.name.slice(start,start+query.length)),profile.name.slice(start+query.length));
       const row = el('button','item',icon(symbol(profile)),label,el('small','',protocol(profile)));
       if (profile.shared) row.append(icon('LockKeyhole'));
-      row.title = profile.user+'@'+profile.host+':'+profile.port+' · '+t('treeHelp');
+      row.title = describe(profile)+' · '+t('treeHelp');
       row.classList.toggle('active',(selected?.id ?? active?.profile.id) === profile.id);
       row.onclick = () => {
         selected = profile;
@@ -445,9 +454,18 @@ function renderHome() {
   const empty = $('#empty');
   const title = el('div','row',el('h1','grow',t('connections')),button('new',() => edit(),'Plus','primary'));
   const launchers = el('div','launchers');
-  for (const [type,glyph] of [['ssh','Terminal'],['rdp','Monitor'],['localPS','SquareTerminal']]) {
+  for (const [type,glyph] of [['ssh','Terminal'],['rdp','Monitor'],['localPS','SquareTerminal'],['wsl','PanelTopDashed']]) {
     const action = el('button','launcher',el('span','glyph',icon(glyph)),
       el('div','grow',el('strong','',t(type)),el('small','',t(type+'Short'))),icon('ArrowUpRight'));
+    if (type === 'wsl') {
+      action.disabled = policy.disableWsl;
+      action.onclick = () => launchWsl(launch);
+      action.lastChild.remove();
+      const choose = button('wslChoose',() => launchWsl(launch,true),'ChevronDown','icon');
+      choose.disabled = policy.disableWsl;
+      launchers.append(el('div','wslLauncher',action,choose));
+      continue;
+    }
     action.disabled = type === 'localPS' ? policy.disablePowerShell : policy.disableProfiles || type === 'rdp' && policy.disableRdp;
     action.onclick = () => type === 'localPS'
       ? launch({ name:t('localPS'),host:'localhost',user:'PowerShell',powerShell:{} }) : edit({},type);
@@ -473,7 +491,7 @@ function renderHome() {
     function draw() {
       more.remove();
       for (const p of matches.slice(count,count+60)) {
-        const info = el('div','grow',el('strong','cut',p.name),el('small','cut mono',p.user+'@'+p.host+':'+p.port));
+        const info = el('div','grow',el('strong','cut',p.name),el('small','cut mono',describe(p)));
         const row = el('div','hostRow',el('span','glyph',icon(symbol(p))),info,
           el('span','protocol',protocol(p)),el('span','cut groupName',p.group || p.environment),
           button('connect',() => launch(p),'Play','link'),button('more',e => context(e,profileItems(p)),'Ellipsis','icon'));
@@ -566,10 +584,14 @@ async function preferences(section = "general") {
 
 function toggleTheme() { return settings({ theme:state.theme === 'dark' ? 'light' : 'dark' }); }
 function toggleSide() {
+  if (innerWidth <= 1040 && active?.filesOpen) {
+    toggleFiles(active);
+    side.hidden = true;
+  }
   side.hidden = !side.hidden;
   $('#left').hidden = side.hidden;
   if (!side.hidden) {
-    if (compact.matches) hideFiles();
+
     filter.focus();
   }
 }
@@ -596,6 +618,7 @@ function render() {
     const tab = active;
     if (active.files) {
       files.className = '';
+      if (tab.queue) files.append(tab.queue.badge);
       strip.append(files);
     }
     if (!tab.profile.powerShell && !policy.disableTools) strip.append(
@@ -667,6 +690,7 @@ function commands() {
     settings:preferences,keys:keyManager,log:logViewer,bindings:editBindings
   };
   if (!policy.disableTools) actions.tools = tools;
+  if (!policy.disableWsl) Object.assign(actions,{ wsl:() => launchWsl(launch),wslChoose:() => launchWsl(launch,true) });
   if (!policy.disablePowerShell) actions.elevate = () => call('elevate');
   if (!policy.disableProfiles) Object.assign(actions,{ new:() => edit(),exchange });
   if (active) Object.assign(actions,{
@@ -740,7 +764,7 @@ async function palette() {
     }
     for (const [key,run] of Object.entries(actions))
       if (key !== 'commands') row(t(key), keys[key] ?? '',run);
-    for (const profile of state.profiles) row(profile.name,profile.host,() => launch(profile));
+    for (const profile of state.profiles) row(profile.name,describe(profile),() => launch(profile));
     if (!results.childElementCount) results.append(t('nothing'));
   }
   search.oninput = draw;
@@ -763,7 +787,7 @@ document.addEventListener('keydown', event => {
   if ($('dialog[open],.context')) return;
   if (event.key === 'Escape' && compact.matches && !event.target.closest('.terminal')) {
     side.hidden = true;
-    hideFiles();
+    if (active?.filesOpen) toggleFiles(active);
   }
   if (event.altKey && event.key.startsWith('Arrow') && switchPane()) { event.preventDefault(); event.stopPropagation(); return; }
   if (event.target.closest('.terminal') && !event.shiftKey) return;

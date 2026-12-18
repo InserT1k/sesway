@@ -1,3 +1,4 @@
+import { describe } from './wsl.js';
 import { el, t, input, button, call, update, modal, state } from './ui.js';
 
 export async function exchange() {
@@ -48,7 +49,7 @@ function previewForm({ profiles,warnings }) {
     };
     name.oninput = choose;
     choose();
-    panel.append(el('p','mono',profile.user + '@' + profile.host + ':' + profile.port),
+    panel.append(el('p','mono',describe(profile)),
       el('div','row',name,decision));
     return { profile, name, decision };
   });

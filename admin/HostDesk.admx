@@ -31,6 +31,12 @@
       <enabledValue><decimal value="1"/></enabledValue>
       <disabledValue><decimal value="0"/></disabledValue>
     </policy>
+    <policy name="DisableWsl" class="Machine" displayName="$(string.DisableWsl)" key="Software\Policies\HostDesk" valueName="DisableWsl">
+      <parentCategory ref="HostDesk"/>
+      <supportedOn ref="windows:SUPPORTED_Windows_10_0"/>
+      <enabledValue><decimal value="1"/></enabledValue>
+      <disabledValue><decimal value="0"/></disabledValue>
+    </policy>
     <policy name="DisableTools" class="Machine" displayName="$(string.DisableTools)" key="Software\Policies\HostDesk" valueName="DisableTools">
       <parentCategory ref="HostDesk"/>
       <supportedOn ref="windows:SUPPORTED_Windows_10_0"/>

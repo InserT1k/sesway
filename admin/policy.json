@@ -3,6 +3,7 @@
   "DisableProfiles": false,
   "DisableRdp": false,
   "DisablePowerShell": false,
+  "DisableWsl": false,
   "DisableTools": false,
   "DisableLegacy": false,
   "ForcePasteConfirmation": false,

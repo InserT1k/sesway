@@ -28,7 +28,7 @@ function collection(ui,placeholder) {
   const more = button('showMore',() => { limit += 80; render(); },'ChevronDown');
   let items = [],limit = 80;
   ui.content.append(list);
-  ui.bottom.append(counter,el('span','grow'),el('span','hint',t('sessionRights')));
+  ui.bottom.append(counter,el('span','grow'),el('span','hint',t(ui.wsl ? 'wslRights' : 'sessionRights')));
   function render() {
     const q = query.value.toLowerCase().trim();
     const filtered = items.filter(item => !q || item.text.toLowerCase().includes(q));
@@ -115,7 +115,7 @@ async function chooseKey(tab,scope,name,perform) {
     if (signal.aborted) return;
     if (obj.immutable) throw 'immutable';
     const keys = Object.keys(obj.data ?? {}).sort();
-    if (!keys.length) throw 'emptyKeys';
+    if (!keys.length) throw 'emptyConfigKeys';
     const key = await chooseValue('editKey',name,choice('editKey',keys.map(k => [k,k])));
     if (key && !signal.aborted) configEditor(tab,scope,name,key);
   });

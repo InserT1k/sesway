@@ -1,5 +1,5 @@
 import { el,button,input,t,call,confirmAction,modal } from './ui.js';
-import { sheet,choice } from './workbench.js';
+import { sheet,choice,target } from './workbench.js';
 import { logs } from './liveLogs.js';
 
 const syntax = {
@@ -259,7 +259,7 @@ export function tailFile(tab,name) {
 }
 
 export function compose(tab) {
-  const title = tab.profile.user+'@'+tab.profile.host+':'+tab.profile.port;
+  const title = target(tab);
   documentEditor(tab,{ name:tab.profile.powerShell ? 'command.ps1' : 'command.sh',title,composer:true,
     load:() => ({ text:tab.term.getSelection() }),
     write:async text => {

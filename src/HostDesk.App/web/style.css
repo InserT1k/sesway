@@ -132,8 +132,6 @@ pre,.mono { font:13px "Cascadia Mono",Consolas,monospace; user-select:text; }
 pre { white-space:pre-wrap; overflow-wrap:anywhere; margin:0; padding:8px; background:var(--surface-1); max-height:32vh; overflow:auto; }
 @media(max-width:980px) {
   header .space { flex:0; }
-  #files { position:absolute; right:0; inset-block:0; z-index:3; max-width:100%; border-left:1px solid var(--border-strong); }
-  #right { display:none; }
 }
 @media(max-width:768px) {
   #side { position:absolute; inset:0 auto 0 0; z-index:4; max-width:100%; border-right:1px solid var(--border-strong); }
@@ -163,8 +161,3 @@ textarea::placeholder { color:var(--hint); }
   :focus-visible { outline:2px solid Highlight; }
   .active { border:1px solid Highlight; }
 }
-.transfers { flex:none; max-height:36%; overflow:auto; padding:4px 8px; background:var(--surface-2); }
-.transfers summary { font-weight:600; }
-.transfers .row { gap:4px; }
-.transfers progress { display:block; }
-.transfers > div { border-top:1px solid var(--border-subtle); }

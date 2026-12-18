@@ -9,6 +9,7 @@
       <string id="DisableProfiles">Заборонити зміни профілів</string>
       <string id="DisableRdp">Вимкнути RDP</string>
       <string id="DisablePowerShell">Вимкнути PowerShell</string>
+      <string id="DisableWsl">Вимкнути WSL</string>
       <string id="DisableTools">Вимкнути утиліти</string>
       <string id="DisableLegacy">Заборонити застарілі алгоритми SSH</string>
       <string id="ForcePasteConfirmation">Вимагати підтвердження вставки</string>

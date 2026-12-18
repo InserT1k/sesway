@@ -80,7 +80,7 @@ export async function keyManager() {
       },'Trash2','icon');
       remove.disabled = !!profiles.length;
       const install = button('installKey',() => run(() => call('installKey',{ id:active.id,keyId })),'Upload','icon');
-      install.disabled = !active || active.status !== 'connected' || !!active.profile.powerShell;
+      install.disabled = !active || active.status !== 'connected' || !!active.profile.powerShell || !!active.profile.wsl;
       list.append(el('div','row',el('strong','grow cut',key.name),rename,change,install,
         button('copyKey',() => run(() => call('copy',{ text:key.public })),'Copy','icon'),
         button('publicKey',() => run(() => call('publicKey',{ keyId })),'Save','icon'),remove),

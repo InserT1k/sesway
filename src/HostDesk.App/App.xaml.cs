@@ -51,6 +51,10 @@ public partial class App : Application
                 MessageBox.Show(messages["recover"], "HostDesk", MessageBoxButton.YesNo,
                     MessageBoxImage.Warning, MessageBoxResult.No) == MessageBoxResult.Yes)));
             messages = await Read<Dictionary<string,string>>(store.Current.Language + ".json");
+            // Do not inherit debug pipes, browser flags or a different browser/profile directory.
+            foreach (var key in new[] { "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS","WEBVIEW2_PIPE_FOR_SCRIPT_DEBUGGER",
+                "WEBVIEW2_WAIT_FOR_SCRIPT_DEBUGGER","WEBVIEW2_BROWSER_EXECUTABLE_FOLDER","WEBVIEW2_USER_DATA_FOLDER" })
+                Environment.SetEnvironmentVariable(key,null);
             var runtime = await Task.Run(() => BundledBrowser.Prepare(AppContext.BaseDirectory));
             CoreWebView2Environment.GetAvailableBrowserVersionString(runtime);
             var colors = await Read<JsonElement>("tokens.json");
@@ -86,6 +90,7 @@ public partial class App : Application
             settings.IsGeneralAutofillEnabled = settings.IsPasswordAutosaveEnabled = false;
             settings.AreHostObjectsAllowed = settings.AreBrowserAcceleratorKeysEnabled = false;
             settings.IsZoomControlEnabled = settings.IsStatusBarEnabled = settings.IsBuiltInErrorPageEnabled = false;
+            settings.AreDefaultScriptDialogsEnabled = false;
             settings.IsNonClientRegionSupportEnabled = true;
             web.SetVirtualHostNameToFolderMapping("hostdesk.invalid", assets, CoreWebView2HostResourceAccessKind.Deny);
             bool loaded = false;
@@ -101,7 +106,7 @@ public partial class App : Application
             web.AddWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.All, CoreWebView2WebResourceRequestSourceKinds.All);
             web.WebResourceRequested += (_, args) =>
             {
-                if (!args.Request.Uri.StartsWith("https://hostdesk.invalid/", StringComparison.Ordinal))
+                if (args.Request.Method != "GET" || !args.Request.Uri.StartsWith("https://hostdesk.invalid/", StringComparison.Ordinal))
                     args.Response = environment.CreateWebResourceResponse(null, 403, "Blocked", "");
             };
             var (policy,shared) = await Task.Run(() => MachinePolicy.Load(Local));

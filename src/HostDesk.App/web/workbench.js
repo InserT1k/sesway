@@ -1,3 +1,4 @@
+import { describe } from './wsl.js';
 import { el,button,t,call,icon } from './ui.js';
 
 export function choice(label,entries,current) {
@@ -12,7 +13,7 @@ export function choice(label,entries,current) {
   return field;
 }
 
-export const target = tab => tab ? tab.profile.user+'@'+tab.profile.host+':'+tab.profile.port : t('thisPC');
+export const target = tab => tab ? describe(tab.profile,tab.distribution) : t('thisPC');
 
 export function sheet(tab,title,glyph,subtitle = '') {
   const dialog = el('dialog','workbench');
@@ -29,7 +30,7 @@ export function sheet(tab,title,glyph,subtitle = '') {
   dialog.append(header,toolbar,feedback,content,bottom);
   document.body.append(dialog);
   const lifetime = new AbortController();
-  const ui = { dialog,header,heading,info,toolbar,content,bottom,close,signal:lifetime.signal,
+  const ui = { wsl:!!tab?.profile.wsl,dialog,header,heading,info,toolbar,content,bottom,close,signal:lifetime.signal,
     message(text = '',style = 'error',...actions) {
       feedback.className = 'workFeedback '+style;
       feedback.replaceChildren();

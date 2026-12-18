@@ -14,7 +14,8 @@ public static class Bundle
         var options = RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.NonBacktracking;
         string Mask(string value, string pattern) => Regex.Replace(value,pattern,"[REDACTED]",options,TimeSpan.FromSeconds(2));
         var result = Mask(input,@"-----BEGIN [^\r\n]*PRIVATE KEY-----[\s\S]*?(-----END [^\r\n]*PRIVATE KEY-----|\z)");
-        result = Mask(result,@"(?m)^.*(pass(word|phrase)?|pwd|secret|bearer|token|api[_-]?key|authorization|connectionstring|private.key).*?$");
+        result = Mask(result,@"(?m)^.*(pass(word|phrase)?|pwd|secret|bearer|token|api[_-]?key|authorization|connectionstring|private.key|cookie|session[_-]?id|client[_-]?secret|x-auth|set-cookie).*?$");
+        result = Mask(result,@"(?m)^.*[a-z][a-z0-9+.-]*://[^/\s@]+:[^/\s@]+@.*$");
         if (hideHosts)
         {
             result = Mask(result,@"\b([\w-]+\.)+[\w-]+\b");

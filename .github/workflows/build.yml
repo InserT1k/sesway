@@ -11,11 +11,13 @@ jobs:
   verify:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-dotnet@v5
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5
         with:
           global-json-file: global.json
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with:
           node-version: '24'
       - run: sudo apt-get update
@@ -46,11 +48,13 @@ jobs:
   windows:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-dotnet@v5
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5
         with:
           global-json-file: global.json
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with:
           node-version: '24'
       - run: npm ci --ignore-scripts
@@ -81,8 +85,9 @@ jobs:
           }
       - run: dotnet list package --vulnerable --include-transitive --no-restore
       - run: dotnet publish src/HostDesk.App -c Release --no-restore --no-build -o artifacts/app
-      - run: npm sbom --sbom-format=cyclonedx --omit=dev > artifacts/app/npm.cdx.json
-      - run: dotnet list src/HostDesk.App package --format json --include-transitive --no-restore > artifacts/app/nuget.json
+      - run: New-Item -ItemType Directory -Force artifacts/audit
+      - run: npm sbom --sbom-format=cyclonedx --omit=dev > artifacts/audit/npm.cdx.json
+      - run: dotnet list src/HostDesk.App package --format json --include-transitive --no-restore > artifacts/audit/nuget.json
       - name: Bundle Microsoft WebView2 Fixed Version
         run: ./scripts/bundle-webview2.ps1 -PublishDirectory artifacts/app
       - name: Smoke test WPF, bundled runtimes and PowerShell
@@ -100,15 +105,29 @@ jobs:
       - name: Upload portable Windows ZIP
         id: portable
         if: github.ref_type != 'tag'
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           path: ${{ steps.package.outputs.zip }}
           archive: false
           if-no-files-found: error
+      - name: Upload compact Windows ZIP for system WebView2
+        id: compact
+        if: github.ref_type != 'tag'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          path: ${{ steps.package.outputs.small }}
+          archive: false
+          if-no-files-found: error
+      - name: Upload package inventory and checksums
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: HostDesk-package-audit
+          path: artifacts/audit
+          if-no-files-found: error
       - name: Upload Windows installer
         id: installer
         if: github.ref_type != 'tag'
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           path: ${{ steps.package.outputs.msi }}
           archive: false
@@ -116,6 +135,7 @@ jobs:
       - name: Add Windows download links
         if: github.ref_type != 'tag'
         env:
+          COMPACT_URL: ${{ steps.compact.outputs.artifact-url }}
           PORTABLE_URL: ${{ steps.portable.outputs.artifact-url }}
           INSTALLER_URL: ${{ steps.installer.outputs.artifact-url }}
         run: |
@@ -123,22 +143,28 @@ jobs:
             '## HostDesk for Windows x64'
             "- [Download portable ZIP]($env:PORTABLE_URL) and run HostDesk.App.exe from the extracted folder."
             "- [Download MSI installer]($env:INSTALLER_URL) for a system-wide installation."
-            '- The packages include .NET and WebView2. No separate runtime installation is needed.'
+            '- The full ZIP and MSI include .NET and WebView2.'
+            "- [Compact ZIP]($env:COMPACT_URL) includes .NET and requires an existing Microsoft Edge WebView2 Runtime."
+            '### SHA-256'
+            '```'
+            (Get-Content artifacts/audit/SHA256SUMS.txt)
+            '```'
           ) >> $env:GITHUB_STEP_SUMMARY
       - name: Upload packages for the tagged release
         if: github.ref_type == 'tag'
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: HostDesk-win-x64-${{ steps.package.outputs.mode }}
           path: |
             ${{ steps.package.outputs.zip }}
             ${{ steps.package.outputs.msi }}
+            ${{ steps.package.outputs.small }}
           if-no-files-found: error
       - name: Verify signed offline MSI and reject unsigned MSI
         timeout-minutes: 6
         if: github.ref_type == 'branch'
         run: ./tests/windows/updater.ps1
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: always()
         with:
           name: HostDesk-Windows-smoke
@@ -150,7 +176,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           pattern: HostDesk-win-x64-*
           merge-multiple: true
