@@ -31,7 +31,7 @@
   </ItemGroup>
   <Target Name="HashInterface" BeforeTargets="PrepareForBuild">
     <ItemGroup>
-      <Guarded Include="web/*.js;web/*.html;web/*.css;web/*.json;web/vendor/*.js;web/vendor/*.css;web/vendor/*.woff2" Exclude="web/build.json" />
+      <Guarded Include="web/*.js;web/*.html;web/*.css;web/en.json;web/uk.json;web/tokens.json;web/vendor/*.js;web/vendor/*.css;web/vendor/*.woff2" Exclude="web/build.json" />
     </ItemGroup>
     <GetFileHash Files="@(Guarded)" Algorithm="SHA256">
       <Output TaskParameter="Items" ItemName="CheckedInterface" />
