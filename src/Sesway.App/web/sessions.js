@@ -291,15 +291,17 @@ function connectionPanel(tab) {
     },'X'));
   }
   if (showSession || showBuffer) {
-    actions.append(button(tab.showScreen ? 'connectionView' : showSession ? 'rdpView' : 'readTerminal',
-      changeView,tab.showScreen ? 'EyeOff' : showSession ? 'Monitor' : 'Terminal'));
+    actions.append(button(tab.showScreen ? (p.rdp ? 'rdpHide' : 'connectionView') : showSession ? 'rdpView' : 'readTerminal',
+      changeView,tab.showScreen ? (p.rdp ? 'EyeOff' : 'Info') : showSession ? 'Monitor' : 'Terminal'));
   }
   banner.classList.toggle('screenOpen',!!tab.showScreen);
   if (tab.showScreen) {
     // A slim strip above the remote screen: what is happening, where, and the two actions.
     actions.classList.add('compact');
     const endpoint = p.rdp ? (p.host.includes(':') ? '['+p.host+']' : p.host)+':'+p.port : describe(p,tab.distribution);
-    const note = el('span','stripText',t(connecting ? tab.rdpStage || 'connectingNow' : 'sessionClosed'));
+    const ended = ['disconnected','wslEnded','cancelled'].includes(tab.error);
+    const note = el('span','stripText',t(connecting ? tab.rdpStage || 'connectingNow' :
+      retry ? 'autoReconnect' : ended ? 'sessionClosed' : 'sessionFailed'));
     note.setAttribute('role','status');
     const strip = el('div','connectionStrip'+(connecting ? ' linking' : ''),el('span','stripPulse'),note,
       el('bdi','mono stripEndpoint',endpoint),actions);
@@ -530,7 +532,7 @@ window.addEventListener('session', event => {
           if (tab.status !== 'connecting' || !tabs.has(id)) return;
           tab.showScreen = true;
           renderTabs();
-        },1000);
+        },2500);
       }
       renderTabs();
       break;

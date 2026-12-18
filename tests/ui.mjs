@@ -80,13 +80,14 @@ try {
     assert.ok(Math.abs((box.y+box.height/2)-(content.y+content.height/2))<3);
     assert.ok(await connection.evaluate(el => el.scrollWidth <= el.clientWidth));
   }
-  await connection.getByText(/Установлення з’єднання/).waitFor();
+  await connection.getByText(/Підключення до сервера/).waitFor();
   await centered();
   assert.ok(await connection.locator('.routeTrack i').first().evaluate(el => el.getAnimations().length > 0));
   await capture('connecting');
-  await page.getByText(/очікування входу в Windows/).waitFor();
+  await page.getByText(/Вхід у Windows/).waitFor();
   await connectionButton('Показати екран RDP').click();
-  await connectionButton('Стан підключення').click();
+  await connection.locator('.connectionStrip').getByText('Вхід у Windows…').waitFor();
+  await connectionButton('Сховати екран').click();
   await centered();
   await page.locator('.rdpDetail').filter({hasText:'516'}).waitFor();
   await centered();
