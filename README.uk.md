@@ -37,6 +37,8 @@ Sesway — консоль адміністратора для Windows. Проф�
 
 Вимоги: Windows 10 або 11 x64, збірка 19041 або новіша.
 
+**Linux (попередня версія).** Кожна збірка в [Actions](https://github.com/InserT1k/sesway/actions) містить `.deb` і переносний `.tar.gz` для x86-64. Встановлення: `sudo apt install ./sesway_ВЕРСІЯ_amd64.deb`, або розпакуйте архів і запустіть `./sesway`. Потрібні GTK 4.10+ і WebKitGTK 6 (Ubuntu 24.04+, Debian 13+, Fedora 39+). RDP відкривається у FreeRDP або Remmina. Пакет .deb додає профіль AppArmor, без якого пісочниця WebKitGTK не запускається на Ubuntu 24.04; для переносного архіву там потрібен такий самий профіль (`packaging/linux/apparmor-sesway` зі своїм шляхом). macOS заплановано, див. [план для Linux і macOS](docs/CROSS-PLATFORM.md).
+
 До версії 0.11 застосунок називався HostDesk. Під час першого запуску Sesway переносить теки HostDesk з `%APPDATA%` та `%LOCALAPPDATA%` у теки Sesway, тому профілі, сейф паролів, ключі та довіра до серверів зберігаються. Перед цим закрийте попередню версію і збережіть копію цих тек.
 
 ## Політика підпису коду (Code signing policy)
@@ -47,6 +49,7 @@ Sesway — консоль адміністратора для Windows. Проф�
 
 - [Посібник користувача](docs/GUIDE.md): перші кроки, інструменти сервера, WSL і SFTP
 - [Довідник адміністратора](docs/ADMIN-10.md), [розгортання в закритій мережі](docs/ADMIN.md) і [аудит Linux](docs/LINUX.md)
+- [План для Linux і macOS](docs/CROSS-PLATFORM.md)
 - [Журнал змін](CHANGELOG.md)
 
 ## Безпека

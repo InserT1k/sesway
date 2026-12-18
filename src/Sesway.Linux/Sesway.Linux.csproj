@@ -1,0 +1,76 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The Linux desktop host: GTK 4 window with WebKitGTK 6 showing the same web interface
+       and the same Controller as the Windows app. Windows-only parts (WPF, WebView2, mstsc
+       ActiveX, DPAPI, registry) are replaced in this folder; nothing else is forked. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>sesway</AssemblyName>
+    <RootNamespace>Sesway.Linux</RootNamespace>
+    <RuntimeIdentifier>linux-x64</RuntimeIdentifier>
+    <SelfContained>true</SelfContained>
+    <PublishSingleFile>true</PublishSingleFile>
+    <IncludeNativeLibrariesForSelfExtract>false</IncludeNativeLibrariesForSelfExtract>
+    <EnableSingleFileAnalyzer>false</EnableSingleFileAnalyzer>
+    <InvariantGlobalization>false</InvariantGlobalization>
+    <SatelliteResourceLanguages>uk;en</SatelliteResourceLanguages>
+    <CopyOutputSymbolsToPublishDirectory>false</CopyOutputSymbolsToPublishDirectory>
+    <Version>0.11.0</Version>
+    <DefineConstants>$(DefineConstants);SESWAY_LINUX</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Sesway.Ssh/Sesway.Ssh.csproj" />
+    <ProjectReference Include="../Sesway.Tools/Sesway.Tools.csproj" />
+    <ProjectReference Include="../Sesway.Diagnostics/Sesway.Diagnostics.csproj" />
+    <PackageReference Include="GirCore.Gtk-4.0" Version="0.8.1" />
+    <PackageReference Include="GirCore.WebKit-6.0" Version="0.8.1" />
+    <!-- Shared with the Windows app, compiled here unchanged. -->
+    <Compile Include="../Sesway.App/Controller.cs" Link="Shared/Controller.cs" />
+    <Compile Include="../Sesway.App/Transfers.cs" Link="Shared/Transfers.cs" />
+    <Compile Include="../Sesway.App/SessionCapture.cs" Link="Shared/SessionCapture.cs" />
+    <Content Include="../Sesway.App/web/*.js;../Sesway.App/web/*.css;../Sesway.App/web/*.html;../Sesway.App/web/en.json;../Sesway.App/web/uk.json;../Sesway.App/web/tokens.json;../Sesway.App/web/build.json"
+             Link="web/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../Sesway.App/web/vendor/*.js;../Sesway.App/web/vendor/*.css;../Sesway.App/web/vendor/*.woff2;../Sesway.App/web/vendor/*-LICENSE.txt"
+             Link="web/vendor/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../../THIRD-PARTY-NOTICES.md" Link="licenses/THIRD-PARTY-NOTICES.md" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../../LICENSE" Link="licenses/LICENSE.txt" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(LinuxSmoke)' == 'true'">
+    <Compile Include="../../tests/linux/Smoke.cs" />
+  </ItemGroup>
+  <PropertyGroup Condition="'$(LinuxSmoke)' == 'true'">
+    <DefineConstants>$(DefineConstants);LINUX_SMOKE</DefineConstants>
+  </PropertyGroup>
+  <!-- Same tamper check as the Windows app: the executable carries the hashes of the interface files. -->
+  <Target Name="HashInterface" BeforeTargets="PrepareForBuild">
+    <ItemGroup>
+      <Guarded Include="../Sesway.App/web/*.js;../Sesway.App/web/*.html;../Sesway.App/web/*.css;../Sesway.App/web/en.json;../Sesway.App/web/uk.json;../Sesway.App/web/tokens.json;../Sesway.App/web/vendor/*.js;../Sesway.App/web/vendor/*.css;../Sesway.App/web/vendor/*.woff2" />
+    </ItemGroup>
+    <GetFileHash Files="@(Guarded)" Algorithm="SHA256">
+      <Output TaskParameter="Items" ItemName="CheckedInterface" />
+    </GetFileHash>
+    <MakeDir Directories="$(IntermediateOutputPath)" />
+    <ItemGroup>
+      <HashLine Include="@(CheckedInterface->'%(FileHash) %(Identity)')" />
+    </ItemGroup>
+    <WriteLinesToFile File="$(IntermediateOutputPath)interface.sha256" Lines="@(HashLine->Replace('\','/')->Replace('../Sesway.App/',''))" Overwrite="true" WriteOnlyWhenDifferent="true" />
+    <ItemGroup>
+      <EmbeddedResource Include="$(IntermediateOutputPath)interface.sha256" LogicalName="Sesway.interface.sha256" />
+    </ItemGroup>
+  </Target>
+  <Target Name="ExcludeDeveloperFiles" AfterTargets="ComputeFilesToPublish">
+    <ItemGroup>
+      <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)" Condition="'%(ResolvedFileToPublish.Extension)' == '.pdb' Or '%(ResolvedFileToPublish.Extension)' == '.xml'" />
+    </ItemGroup>
+  </Target>
+  <Target Name="PublishRuntimeNotices" AfterTargets="Publish" DependsOnTargets="ResolveFrameworkReferences">
+    <ItemGroup>
+      <DotNetRuntimePack Include="@(ResolvedRuntimePack)" Condition="'%(ResolvedRuntimePack.FrameworkName)' == 'Microsoft.NETCore.App'" />
+      <RuntimeNotice Include="@(DotNetRuntimePack->'%(PackageDirectory)/LICENSE.TXT')"><PublishedName>dotnet-license.txt</PublishedName></RuntimeNotice>
+      <RuntimeNotice Include="@(DotNetRuntimePack->'%(PackageDirectory)/THIRD-PARTY-NOTICES.TXT')"><PublishedName>dotnet-third-party-notices.txt</PublishedName></RuntimeNotice>
+    </ItemGroup>
+    <Copy SourceFiles="@(RuntimeNotice)" DestinationFiles="@(RuntimeNotice->'$(PublishDir)licenses/%(PublishedName)')" Condition="Exists('%(RuntimeNotice.Identity)')" />
+  </Target>
+  <Target Name="CheckAssets" BeforeTargets="Build" Condition="!Exists('../Sesway.App/web/vendor/xterm.js')">
+    <Error Text="Run npm ci and npm run assets in the repository root." />
+  </Target>
+</Project>

@@ -5,6 +5,8 @@ let language;
 let translations;
 let shared = [];
 export let state;
+// What the host system supports (Windows, Linux, macOS). Filled before the first render.
+export let system = { os:'windows', wsl:true, hello:true, capturePrivacy:true, elevate:true, offlineUpdate:true, embeddedRdp:true, fileDrop:true };
 export let colors;
 export const $ = selector => document.querySelector(selector);
 export const t = key => translations[language][key] ?? key;
@@ -38,6 +40,8 @@ export async function init() {
   const [uk, en, palette] = await Promise.all(['uk', 'en', 'tokens'].map(read));
   colors = palette;
   translations = { uk, en };
+  system = { ...system,...await call('platform') };
+  document.documentElement.dataset.os = system.os;
   shared = (await call('sharedProfiles')).map(profile => ({ ...profile,shared:true }));
   await update('load');
 }

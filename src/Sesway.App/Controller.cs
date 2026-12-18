@@ -25,8 +25,13 @@ internal sealed class RdpFailure(int reason,int extended,string description,bool
     public bool Timeout { get; } = timeout;
 }
 
+// What the host system can do. The interface hides what is missing instead of failing on use.
+internal sealed record PlatformInfo(string Os = "windows", bool Wsl = true, bool Hello = true, bool CapturePrivacy = true,
+    bool Elevate = true, bool OfflineUpdate = true, bool EmbeddedRdp = true, bool FileDrop = true);
+
 internal interface IDesktop
 {
+    PlatformInfo Platform => new();
     byte[] ProtectSession(byte[] value) => value.ToArray();
     byte[] UnprotectSession(byte[] value) => value.ToArray();
     WslCatalog WslList();
@@ -160,6 +165,7 @@ internal sealed class Controller(Store store, string local, Action<object> send,
         SocketException => "unreachable",
         FileNotFoundException { FileName: "pwsh.exe" } => "noShell",
         FileNotFoundException { FileName: "mstsc.exe" } => "noRdp",
+        FileNotFoundException { FileName: "freerdp" } => "noRdpClient",
         JsonException or InvalidDataException => "invalid",
         IOException { Message: "tooLarge" } => "tooLarge",
         IOException { Message: "exists" } => "exists",
@@ -500,6 +506,7 @@ internal sealed class Controller(Store store, string local, Action<object> send,
                     desktop.OpenRelease(page);
                     break;
                 case "policy": data = policy; break;
+                case "platform": data = desktop.Platform; break;
                 case "sharedProfiles": data = sharedProfiles.Values.ToArray(); break;
                 case "load": data = store.Current; break;
                 case "offlineUpdate":
@@ -660,6 +667,12 @@ internal sealed class Controller(Store store, string local, Action<object> send,
                     var profile = LaunchProfile();
                     var rdp = profile.Rdp ?? throw new InvalidDataException();
                     profile.Validate();
+                    // Without the embedded Windows client every RDP profile opens in the system's own client.
+                    if (!desktop.Platform.EmbeddedRdp && !rdp.External)
+                    {
+                        rdp = rdp with { External = true };
+                        profile = profile with { Rdp = rdp };
+                    }
                     // "Full" opens the embedded desktop at the tab size. Window mode keeps the profile size.
                     if (!rdp.External && rdp.Screen != "window" && message.TryGetProperty("width",out var tabWidth) && tabWidth.TryGetInt32(out var pixelWidth)
                         && message.TryGetProperty("height",out var tabHeight) && tabHeight.TryGetInt32(out var pixelHeight)
