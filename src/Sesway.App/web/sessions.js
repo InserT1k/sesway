@@ -292,11 +292,18 @@ function connectionPanel(tab) {
   }
   if (showSession || showBuffer) {
     actions.append(button(tab.showScreen ? 'connectionView' : showSession ? 'rdpView' : 'readTerminal',
-      changeView,tab.showScreen ? 'Info' : showSession ? 'Monitor' : 'Terminal'));
+      changeView,tab.showScreen ? 'EyeOff' : showSession ? 'Monitor' : 'Terminal'));
   }
   banner.classList.toggle('screenOpen',!!tab.showScreen);
   if (tab.showScreen) {
-    banner.append(actions);
+    // A slim strip above the remote screen: what is happening, where, and the two actions.
+    actions.classList.add('compact');
+    const endpoint = p.rdp ? (p.host.includes(':') ? '['+p.host+']' : p.host)+':'+p.port : describe(p,tab.distribution);
+    const note = el('span','stripText',t(connecting ? tab.rdpStage || 'connectingNow' : 'sessionClosed'));
+    note.setAttribute('role','status');
+    const strip = el('div','connectionStrip'+(connecting ? ' linking' : ''),el('span','stripPulse'),note,
+      el('bdi','mono stripEndpoint',endpoint),actions);
+    banner.append(strip);
   } else {
     const protocol = p.rdp ? 'RDP' : p.wsl ? 'WSL' : p.powerShell ? 'PowerShell' : 'SSH';
     const endpoint = p.rdp ? (p.host.includes(':') ? '['+p.host+']' : p.host)+':'+p.port : describe(p,tab.distribution);
@@ -523,7 +530,7 @@ window.addEventListener('session', event => {
           if (tab.status !== 'connecting' || !tabs.has(id)) return;
           tab.showScreen = true;
           renderTabs();
-        },2500);
+        },1000);
       }
       renderTabs();
       break;

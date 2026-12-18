@@ -12,6 +12,8 @@ public sealed record RdpCertificate(string Sha256, string Name, string Issuer, D
 {
     public bool Current => DateTimeOffset.UtcNow >= NotBefore && DateTimeOffset.UtcNow <= NotAfter;
     public bool Trusted => Current && !NameMismatch && !ChainError;
+    // SHA-1 thumbprint, the form the Windows RDP client stores for an accepted certificate.
+    public string Sha1 { get; init; } = "";
 
     // Direct RDP only. This short, separate TLS conversation never enters CredSSP.
     // The real Windows client must still authenticate its own connection.
@@ -46,7 +48,7 @@ public sealed record RdpCertificate(string Sha256, string Name, string Issuer, D
                 presented = new(leaf.GetCertHashString(HashAlgorithmName.SHA256),
                     leaf.GetNameInfo(X509NameType.DnsName,false),leaf.GetNameInfo(X509NameType.SimpleName,true),
                     leaf.NotBefore,leaf.NotAfter,errors.HasFlag(SslPolicyErrors.RemoteCertificateNameMismatch),
-                    errors.HasFlag(SslPolicyErrors.RemoteCertificateChainErrors));
+                    errors.HasFlag(SslPolicyErrors.RemoteCertificateChainErrors)) { Sha1 = leaf.Thumbprint };
                 // Inspect even self-signed certificates. No application data is sent.
                 return true;
             });

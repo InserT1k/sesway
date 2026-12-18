@@ -22,6 +22,9 @@ internal sealed class EmbeddedRdp(Grid root)
     private string visible = "";
     private Rect bounds;
     public bool Locked { get; set; }
+#if WINDOWS_SMOKE
+    public static Action<object>? Probe;
+#endif
 
     [DllImport("user32.dll")]
     private static extern bool SetWindowPos(IntPtr hwnd,IntPtr after,int x,int y,int cx,int cy,uint flags);
@@ -39,18 +42,32 @@ internal sealed class EmbeddedRdp(Grid root)
             SetWindowPos(host.Handle,IntPtr.Zero,0,0,0,0,0x13);
     }
 
+    [DllImport("user32.dll")] private static extern IntPtr GetFocus();
+    [DllImport("user32.dll")] private static extern bool IsChild(IntPtr parent,IntPtr window);
+
+    // Far outside any monitor. The window stays visible to the ActiveX control.
+    private static readonly Thickness Parked = new(-30000,-30000,0,0);
+
     public void Refresh()
     {
         foreach (var (id,host) in hosts)
         {
             if (Locked || visible != id || bounds.Width < 100 || bounds.Height < 80)
             {
-                host.Visibility = Visibility.Hidden;
+                // Never hide the control itself. An ActiveX that is made invisible while it
+                // connects can be deactivated and then paint only an empty surface when it is
+                // shown again. Park it outside the window and take keyboard input away instead.
+                var focus = GetFocus();
+                if (host.Handle != IntPtr.Zero && focus != IntPtr.Zero && (focus == host.Handle || IsChild(host.Handle,focus)))
+                    root.Children[0].Focus();
+                host.IsEnabled = false;
+                host.Margin = Parked;
                 continue;
             }
             host.Margin = new Thickness(bounds.X,bounds.Y,0,0);
             host.Width = bounds.Width;
             host.Height = bounds.Height;
+            host.IsEnabled = true;
             host.Visibility = Visibility.Visible;
             Raise(host);
             // WPF and WebView2 may re-order their child windows during layout.
@@ -127,6 +144,9 @@ internal sealed class EmbeddedRdp(Grid root)
             ComEventsHelper.Combine(instance,Events,3,onLogin);
             ComEventsHelper.Combine(instance,Events,4,disconnected);
             if (testOnly) return;
+#if WINDOWS_SMOKE
+            Probe?.Invoke(instance);
+#endif
             token.ThrowIfCancellationRequested();
             phase?.Invoke("rdpOpening");
             rdp.Connect();

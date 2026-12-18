@@ -259,9 +259,18 @@ form[aria-busy=true] { cursor:progress; }
 .connectionActions button { min-width:min(126px,100%); max-width:100%; white-space:normal; height:auto; min-height:36px; padding-block:7px; }
 .connectionActions button svg { flex:none; }
 .connectionPanel.screenOpen {
-  position:static; flex:none; padding:8px; border-bottom:1px solid var(--border-subtle); max-height:45%;
+  position:static; flex:none; padding:5px 8px 5px 10px; border-bottom:1px solid var(--border-subtle); overflow:hidden;
 }
-.screenOpen .connectionActions { margin:auto; }
+.connectionStrip { display:flex; align-items:center; gap:10px; width:100%; min-width:0; font-size:12.5px; line-height:1.3; }
+.stripPulse { flex:none; width:7px; height:7px; border-radius:50%; background:var(--text-muted); }
+.connectionStrip.linking .stripPulse { background:var(--accent); box-shadow:0 0 7px var(--accent); animation:strip 1.6s infinite ease-in-out; }
+.stripText { flex:none; color:var(--text-primary); font-weight:500; white-space:nowrap; }
+.stripEndpoint { flex:1; min-width:0; color:var(--text-secondary); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.connectionActions.compact { margin:0; flex:none; flex-wrap:nowrap; gap:6px; }
+.connectionActions.compact button { min-width:0; min-height:0; height:26px; padding:0 9px; gap:5px; font-size:12px; }
+.connectionActions.compact button svg { width:14px; height:14px; }
+@keyframes strip { 50% { opacity:.35; } }
+@container (max-width:520px) { .stripEndpoint { display:none; } .connectionActions.compact button { font-size:0; gap:0; width:28px; padding:0; } }
 @container (max-height:390px) or (max-width:320px) {
   .connectionPanel { padding:10px; }
   .connectionBody h2 { font-size:17px; }
@@ -280,6 +289,7 @@ form[aria-busy=true] { cursor:progress; }
 }
 @media (prefers-reduced-motion:reduce) {
   .linking .routeHub::after,.linking .routeTrack i { animation:none; display:none; }
+  .connectionStrip.linking .stripPulse { animation:none; }
 }
 
 .rdpIdentity {

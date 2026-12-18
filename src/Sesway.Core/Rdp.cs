@@ -52,24 +52,36 @@ public sealed record Rdp(string Domain = "", string Gateway = "", string Screen 
     }
 
     private bool MultiMonitor => Screen == "multi";
+
+    // Name under HKCU\Software\Microsoft\Terminal Server Client\Servers that the Windows
+    // client consults for a certificate the user already accepted for this server.
+    public static string WindowsServerKey(string host,int port)
+    {
+        var name = host.Trim().ToLowerInvariant();
+        if (name.Length == 0 || name.Length > 255 || name.Any(c => char.IsControl(c) || c is '\\' or '/' or '*' or '?'))
+            throw new InvalidDataException();
+        return port == 3389 ? name : (name.Contains(':') ? $"[{name}]" : name) + ":" + port;
+    }
 }
 
 // Bind the control's authentication policy to the origin and destination of
 // this credential. A failed strict attempt must never replay it in warning mode.
+// A certificate that Sesway verified itself (trusted chain or a confirmed fingerprint
+// handed to the Windows client) also runs in strict mode, so Windows never asks again.
 public sealed class RdpCredential
 {
-    private RdpCredential(string password,bool fromVault,bool remember)
+    private RdpCredential(string password,bool fromVault,bool remember,bool verified)
     {
         Password = password;
         Remember = remember;
-        AuthenticationLevel = fromVault || remember ? Rdp.RequireAuthentication : 2u;
+        AuthenticationLevel = fromVault || remember || verified ? Rdp.RequireAuthentication : 2u;
     }
 
     public string Password { get; }
     public bool Remember { get; }
     public uint AuthenticationLevel { get; }
 
-    public static RdpCredential Stored(string password) => new(password,true,false);
-    public static RdpCredential Entered(string password,bool remember,bool once) =>
-        new(password,false,remember && !once && password.Length > 0);
+    public static RdpCredential Stored(string password) => new(password,true,false,true);
+    public static RdpCredential Entered(string password,bool remember,bool once,bool verified = false) =>
+        new(password,false,remember && !once && password.Length > 0,verified);
 }
