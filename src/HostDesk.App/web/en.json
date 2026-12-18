@@ -334,7 +334,7 @@
   "rdpShort": "Windows desktop",
   "localPSShort": "Console on this PC",
   "sshHelp": "Server shell and file transfers over SFTP.",
-  "rdpHelp": "A trusted server certificate is required. Use a server name on the certificate. The external client is available in advanced options.",
+  "rdpHelp": "Enter your password at sign-in. Saving requires a successful sign-in with a trusted certificate. The external client is in advanced options.",
   "localPSHelp": "Run commands on this PC without connecting to a server.",
   "remotePSHelp": "Remote PowerShell using Windows Remote Management and your Windows account.",
   "external": "Open in a separate Windows window (mstsc)",
@@ -367,7 +367,7 @@
   "savePhrase": "Key passphrase in vault",
   "keepSecret": "Leave blank to keep existing",
   "askLater": "Ask at sign-in",
-  "secretFailed": "Could not save the password. Try again in the profile.",
+  "secretFailed": "Could not save the password. Try again at the next sign-in.",
   "general": "General",
   "thisPC": "This PC",
   "resources": "Monitor",
@@ -626,5 +626,8 @@
   "readTerminal": "Show terminal",
   "sessionClosed": "Session ended",
   "sessionFailed": "Connection failed",
-  "safeImport": "Import disables drive and clipboard redirection, administrative RDP sessions, legacy SSH and SSH password reuse for sudo."
+  "safeImport": "Import disables drive and clipboard redirection, administrative RDP sessions, legacy SSH and SSH password reuse for sudo.",
+  "rdpOnce": "Sign in without saving",
+  "rdpOnceHint": "This password is for one sign-in only. If Windows warns about the certificate, verify the fingerprint with your administrator before connecting.",
+  "rdpSaveHint": "Saving requires a trusted certificate. Leave the box unchecked for one-time access. If Windows warns you, verify the certificate fingerprint."
 }

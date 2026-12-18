@@ -19,8 +19,8 @@ internal sealed class Desktop(Window window, EmbeddedRdp rdp, PasswordSafe passw
     public bool IsLocked => appLock.IsLocked;
     public void Lock() => appLock.Lock();
     public void Position(string id,int x,int y,int width,int height) => rdp.Position(id,x,y,width,height);
-    public Task Embed(string id, HostDesk.Core.Profile profile, string password, Action connected, CancellationToken token, Func<Task> loggedIn, Action<string> phase)
-        => rdp.Run(id,profile,password,connected,token,loggedIn,phase:phase);
+    public Task Embed(string id, HostDesk.Core.Profile profile, RdpCredential credential, Action connected, CancellationToken token, Func<Task> loggedIn, Action<string> phase)
+        => rdp.Run(id,profile,credential,connected,token,loggedIn,phase:phase);
 
     private string Pick(FileDialog dialog) =>
         dialog.ShowDialog(window) == true ? dialog.FileName : throw new OperationCanceledException();

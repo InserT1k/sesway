@@ -42,7 +42,7 @@ internal interface IDesktop
     Task Generate(string path, string algorithm, string comment) => throw new NotSupportedException();
     Task NativeAction(string action, string? file) => throw new NotSupportedException();
     void LaunchRdp(string content);
-    Task Embed(string id, Profile profile, string password, Action connected, CancellationToken token, Func<Task> loggedIn, Action<string> phase) => throw new NotSupportedException();
+    Task Embed(string id, Profile profile, RdpCredential credential, Action connected, CancellationToken token, Func<Task> loggedIn, Action<string> phase) => throw new NotSupportedException();
     void Position(string id, int x, int y, int width, int height) { }
     PasswordSafe Passwords { get; }
     bool IsLocked => Passwords.Locked;
@@ -453,6 +453,8 @@ internal sealed class Controller(Store store, string local, Action<object> send,
                 case "saveSecret":
                     var targetId = message.GetProperty("profileId").GetGuid();
                     var owner = store.Current.Profiles.Single(p => p.Id == targetId);
+                    if (owner.Rdp != null || policy.DisablePasswordSaving || sharedProfiles.ContainsKey(targetId))
+                        throw new InvalidOperationException();
                     await Task.Run(() => desktop.Passwords.Save(owner,Get("secret"),store.Current.Hosts.GetValueOrDefault(owner.Endpoint)?.Sha256));
                     rejected.TryRemove(targetId,out _);
                     break;
@@ -630,27 +632,32 @@ internal sealed class Controller(Store store, string local, Action<object> send,
                     if (!rdp.External)
                     {
                         var remoteTab = new Tab(desktop) { Profile = profile };
+                        bool strict = false;
                         if (!tabs.TryAdd(id,remoteTab)) throw new InvalidOperationException();
                         try
                         {
                             var token = remoteTab.Lifetime.Token;
-                            var password = Saved(profile);
-                            bool save = false;
-                            if (password == null)
+                            var once = message.TryGetProperty("once",out var flag) && flag.ValueKind == JsonValueKind.True;
+                            var savedRdp = once ? null : Saved(profile);
+                            RdpCredential credential;
+                            if (savedRdp != null) credential = RdpCredential.Stored(savedRdp);
+                            else
                             {
-                                var answer = await Ask(id,"password",profile.Endpoint,token);
+                                var canSave = !once && !policy.DisablePasswordSaving && !sharedProfiles.ContainsKey(profile.Id)
+                                    && store.Current.Profiles.Any(p => p.Id == profile.Id);
+                                var answer = await Ask(id,"password",new { canSave },token);
                                 if (answer.Length == 0) throw new OperationCanceledException();
-                                save = answer[0] == '+';
-                                password = answer[1..];
+                                credential = RdpCredential.Entered(answer[1..],answer[0] == '+',!canSave);
                             }
+                            strict = credential.AuthenticationLevel == Rdp.RequireAuthentication;
                             bool online = false;
-                            await desktop.Embed(id,profile,password,() =>
+                            await desktop.Embed(id,profile,credential,() =>
                             {
                                 online = true;
                                 send(new { kind = "connected", id, data = new { algorithms = "RDP", files = false } });
                             },token, async () =>
                             {
-                                if (save) RememberSecret(profile,password);
+                                if (credential.Remember && !token.IsCancellationRequested) RememberSecret(profile,credential.Password);
                                 await Task.Run(() => store.Update(w => w.Remember(profile.Id)));
                                 await Log("rdp","success",profile.Id);
                             },phase => send(new { kind="rdpStage",id,data=phase }));
@@ -659,7 +666,7 @@ internal sealed class Controller(Store store, string local, Action<object> send,
                         catch (RdpFailure failure)
                         {
                             rejected[profile.Id] = 0;
-                            send(new {kind="rdpFailure",id,data=new {failure.Reason,failure.Extended,failure.Detail,failure.Timeout}});
+                            send(new {kind="rdpFailure",id,data=new {failure.Reason,failure.Extended,failure.Detail,failure.Timeout,strict}});
                             throw;
                         }
                         catch

@@ -90,7 +90,7 @@ public partial class App
             step = "Embedded RDP control, settings and event bindings";
             rdp.Position("test",300,110,640,480);
             await rdp.Run("test",new HostDesk.Core.Profile("test","localhost","fixture",3389,
-                Rdp:new HostDesk.Core.Rdp(Gateway:"gateway.example.test")),"fixture",() => {},default,() => Task.CompletedTask,true);
+                Rdp:new HostDesk.Core.Rdp(Gateway:"gateway.example.test")),HostDesk.Core.RdpCredential.Stored(Guid.NewGuid().ToString()),() => {},default,() => Task.CompletedTask,true);
             step = "RDP control reaches a loopback listener and reports a failed handshake";
             using (var listener = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback,0))
             using (var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(18)))
@@ -100,7 +100,7 @@ public partial class App
                 listener.Start();
                 var port = ((System.Net.IPEndPoint)listener.LocalEndpoint).Port;
                 var connect = rdp.Run("test",new HostDesk.Core.Profile("test","127.0.0.1","fixture",port,
-                    Rdp:new HostDesk.Core.Rdp()),Guid.NewGuid().ToString(),() => {},deadline.Token,() => Task.CompletedTask);
+                    Rdp:new HostDesk.Core.Rdp()),HostDesk.Core.RdpCredential.Entered(Guid.NewGuid().ToString(),false,true),() => {},deadline.Token,() => Task.CompletedTask);
                 var accepted = listener.AcceptTcpClientAsync(deadline.Token).AsTask();
                 if (await Task.WhenAny(connect,accepted)==connect) await connect;
                 using (var client = await accepted)

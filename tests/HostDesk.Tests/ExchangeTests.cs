@@ -7,6 +7,26 @@ namespace HostDesk.Tests;
 public class ExchangeTests
 {
     [Fact]
+    public void RdpWarningModeNeverUsesOrStoresVaultPasswords()
+    {
+        var secret = Guid.NewGuid().ToString();
+        var saved = RdpCredential.Stored(secret);
+        Assert.Equal(1u,saved.AuthenticationLevel);
+        Assert.False(saved.Remember);
+        var pending = RdpCredential.Entered(secret,true,false);
+        Assert.Equal(1u,pending.AuthenticationLevel);
+        Assert.True(pending.Remember);
+        foreach (var credential in new[] { RdpCredential.Entered(secret,false,false),
+            RdpCredential.Entered(secret,true,true), RdpCredential.Entered(secret,false,true) })
+        {
+            Assert.Equal(2u,credential.AuthenticationLevel);
+            Assert.False(credential.Remember);
+            Assert.DoesNotContain(secret,credential.ToString()!);
+        }
+        Assert.False(RdpCredential.Entered("",true,false).Remember);
+    }
+
+    [Fact]
     public void RdpAcceptsQualifiedAccountsWithoutDuplicatingTheDomain()
     {
         var rdp = new Rdp(Domain:"LAB");

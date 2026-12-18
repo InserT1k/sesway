@@ -273,6 +273,9 @@ function connectionPanel(tab) {
   } else {
     actions.append(button(restored ? 'resumeTab' : 'reconnect',() => connect(tab),
       restored ? 'Play' : 'RotateCw','primary'));
+    if (p.rdp && details?.strict) {
+      actions.append(button('rdpOnce',() => connect(tab,false,true),'KeyRound'));
+    }
     if (!restored && p.rdp && !p.shared) {
       actions.append(button('rdpExternal',async () => {
         if (!await confirmAction('rdpExternal',describe(p),'connect')) return;
@@ -461,7 +464,10 @@ async function prompt(tab, kind, data) {
   if (kind === 'challenge') body.push(el('pre','',data));
   body.push(field);
   const save = input('rememberSecret','','checkbox');
-  if (tab.profile.id && !tab.profile.shared && kind !== 'challenge' && !sessionPolicy.disablePasswordSaving) {
+  const canSave = tab.profile.id && !tab.profile.shared && kind !== 'challenge' && !sessionPolicy.disablePasswordSaving
+    && (!tab.profile.rdp || data?.canSave);
+  if (tab.profile.rdp) body.push(el('p','hint',t(canSave ? 'rdpSaveHint' : 'rdpOnceHint')));
+  if (canSave) {
     body.push(el('label','row',save,t('rememberSecret')));
     save.onchange = async () => {
       if (save.checked && !(await call('security')).configured) save.checked = !!await configure();
@@ -535,7 +541,7 @@ window.addEventListener('session', event => {
   }
 });
 
-async function connect(tab, auto = false) {
+async function connect(tab, auto = false, once = false) {
   clearTimeout(tab.retryTimer);
   tab.retryTimer = null;
   if (!auto) tab.retries = 0;
@@ -549,11 +555,11 @@ async function connect(tab, auto = false) {
     if (tab.profile.legacy && sessionPolicy.disableLegacy) return notify('managedPolicy');
     if (tab.profile.legacy && !await confirmAction('legacySession',tab.profile.name,'connect')) return;
     if (!tabs.has(tab.id)) return;
-    await start(tab,auto);
+    await start(tab,auto,once);
   } finally { tab.pendingConnect = false; renderTabs(); }
 }
 
-async function start(tab,auto) {
+async function start(tab,auto,once) {
   const previousError = tab.error;
   tab.error = null;
   tab.showScreen = false;
@@ -582,7 +588,7 @@ async function start(tab,auto) {
   else activate(tab);
   const { cols, rows } = tab.term || {};
   try {
-    await call(tab.profile.rdp ? 'rdp' : 'connect', { id:tab.id, profile:tab.profile, cols, rows });
+    await call(tab.profile.rdp ? 'rdp' : 'connect', { id:tab.id, profile:tab.profile, cols, rows, once });
     tab.error = tab.profile.wsl ? 'wslEnded' : 'disconnected';
   } catch (error) { tab.error = error; }
   if (!tabs.has(tab.id)) return;
@@ -595,7 +601,7 @@ async function start(tab,auto) {
   window.dispatchEvent(new Event('activeTab'));
   tab.filesOpen = false;
   if (active === tab) hideFiles();
-  if (tab.profile.retryAuto && !tab.profile.powerShell && !tab.profile.wsl && tab.everConnected && tab.retries < 3 &&
+  if (!tab.profile.rdp && tab.profile.retryAuto && !tab.profile.powerShell && !tab.profile.wsl && tab.everConnected && tab.retries < 3 &&
       ['disconnected','connectionError','timeoutError','refused','unreachable'].includes(tab.error)) {
     tab.retries++;
     tab.retryTimer = setTimeout(() => connect(tab,true), 2000 * 2 ** (tab.retries-1));

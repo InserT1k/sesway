@@ -3,7 +3,7 @@ namespace HostDesk.Core;
 public sealed record Rdp(string Domain = "", string Gateway = "", string Screen = "full",
     int Width = 1280, int Height = 800, bool Clipboard = false, bool Drives = false, bool Admin = false, bool External = false)
 {
-    // Both mstsc and the embedded control must refuse failed server authentication.
+    // mstsc and any sign-in involving the vault require successful server authentication.
     public const uint RequireAuthentication = 1;
     public void Validate()
     {
@@ -52,4 +52,24 @@ public sealed record Rdp(string Domain = "", string Gateway = "", string Screen 
     }
 
     private bool MultiMonitor => Screen == "multi";
+}
+
+// Bind the control's authentication policy to the origin and destination of
+// this credential. A failed strict attempt must never replay it in warning mode.
+public sealed class RdpCredential
+{
+    private RdpCredential(string password,bool fromVault,bool remember)
+    {
+        Password = password;
+        Remember = remember;
+        AuthenticationLevel = fromVault || remember ? Rdp.RequireAuthentication : 2u;
+    }
+
+    public string Password { get; }
+    public bool Remember { get; }
+    public uint AuthenticationLevel { get; }
+
+    public static RdpCredential Stored(string password) => new(password,true,false);
+    public static RdpCredential Entered(string password,bool remember,bool once) =>
+        new(password,false,remember && !once && password.Length > 0);
 }

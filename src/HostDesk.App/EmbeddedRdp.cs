@@ -61,7 +61,7 @@ internal sealed class EmbeddedRdp(Grid root)
         }
     }
 
-    public async Task Run(string id,Profile p,string password,Action connected,CancellationToken token,Func<Task> loggedIn,
+    public async Task Run(string id,Profile p,RdpCredential credential, Action connected,CancellationToken token,Func<Task> loggedIn,
         bool testOnly = false,Action<string>? phase = null)
     {
         var settings = p.Rdp!;
@@ -103,7 +103,7 @@ internal sealed class EmbeddedRdp(Grid root)
             dynamic advanced = rdp.AdvancedSettings8;
             advanced.RDPPort = p.Port;
             advanced.EnableCredSspSupport = true;
-            advanced.AuthenticationLevel = Rdp.RequireAuthentication;
+            advanced.AuthenticationLevel = credential.AuthenticationLevel;
             advanced.SmartSizing = true;
             advanced.RedirectClipboard = settings.Clipboard;
             advanced.RedirectDrives = settings.Drives;
@@ -119,9 +119,9 @@ internal sealed class EmbeddedRdp(Grid root)
                 transport.GatewayProfileUsageMethod = (uint)1;
             }
             // Fail closed before supplying a credential, including when the control rejected a setting.
-            if ((uint)advanced.AuthenticationLevel != Rdp.RequireAuthentication || !(bool)advanced.EnableCredSspSupport)
+            if ((uint)advanced.AuthenticationLevel != credential.AuthenticationLevel || !(bool)advanced.EnableCredSspSupport)
                 throw new InvalidOperationException();
-            if (password.Length != 0) advanced.ClearTextPassword = password;
+            if (credential.Password.Length != 0) advanced.ClearTextPassword = credential.Password;
             ComEventsHelper.Combine(instance,Events,2,onConnected);
             ComEventsHelper.Combine(instance,Events,10,fatal);
             ComEventsHelper.Combine(instance,Events,3,onLogin);

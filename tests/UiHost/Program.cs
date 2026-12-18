@@ -23,9 +23,15 @@ internal sealed class TestDesktop(string folder) : IDesktop
     public string ReadClipboard() => "line1\nline2";
     public HostDesk.Ssh.ITerminal StartShell(Profile profile, uint cols, uint rows) =>
         profile.Wsl != null ? new TestWsl(profile.Wsl) : throw new NotSupportedException();
-    public async Task Embed(string id,Profile profile,string password,Action connected,CancellationToken token,
+    public async Task Embed(string id,Profile profile,RdpCredential credential, Action connected,CancellationToken token,
         Func<Task> loggedIn,Action<string> phase)
     {
+        if (profile.Name == "desktop-lab" && credential.AuthenticationLevel == 2)
+        {
+            connected();
+            await loggedIn();
+            await Task.Delay(Timeout.Infinite,token);
+        }
         phase("rdpOpening");
         await Task.Delay(850,token);
         phase("rdpSigningIn");

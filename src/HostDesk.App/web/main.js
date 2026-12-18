@@ -111,8 +111,7 @@ async function edit(profile = {},preset = '') {
     const ssh = kind.value === 'ssh';
     keyField.hidden = controls.auth.value !== 'managed' || !ssh;
     pathField.hidden = controls.auth.value !== 'key' || !ssh;
-    secretField.hidden = policy.disablePasswordSaving || !(ssh && ['password','key','managed'].includes(controls.auth.value)
-      || kind.value === 'rdp' && !options.external.checked);
+    secretField.hidden = policy.disablePasswordSaving || !ssh || !['password','key','managed'].includes(controls.auth.value);
     passwordLabel.textContent = t(ssh && controls.auth.value !== 'password' ? 'savePhrase' : 'savePassword');
   };
   add(advanced,'tags');
