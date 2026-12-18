@@ -227,6 +227,34 @@ export async function documentEditor(tab,{ name,title,load,write,create = false,
   box.append(tools,find,host);
   ui.content.append(box);
   if (!composer) {
+    ui.toolbar.append(button('formatData',() => {
+      try {
+        const source = value();
+        let formatted;
+        if (mode.value === 'application/json') formatted = JSON.stringify(JSON.parse(source),null,2);
+        else if (mode.value === 'yaml') {
+          const docs = jsyaml.loadAll(source,null,{schema:jsyaml.JSON_SCHEMA,maxDepth:64});
+          formatted = docs.map(doc => jsyaml.dump(doc,{schema:jsyaml.JSON_SCHEMA})).join('---\n');
+        } else if (mode.value === 'xml' && !/<!DOCTYPE/i.test(source)) {
+          const xml = new DOMParser().parseFromString(source,'application/xml');
+          if (xml.querySelector('parsererror')) throw Error();
+          function indent(node,level) {
+            if (level > 128 || !node.children.length || node.getAttribute('xml:space') === 'preserve') return;
+            if ([...node.childNodes].some(ch => ch.nodeType === 4 || (ch.nodeType === 3 && ch.data.trim()))) return;
+            for (const ch of [...node.childNodes]) {
+              if (ch.nodeType === 3) { ch.remove(); continue; }
+              node.insertBefore(xml.createTextNode('\n'+'  '.repeat(level+1)),ch);
+              if (ch.nodeType === 1) indent(ch,level+1);
+            }
+            node.append(xml.createTextNode('\n'+'  '.repeat(level)));
+          }
+          indent(xml.documentElement,0);
+          formatted = (source.match(/^\s*<\?xml[^?]*\?>\s*/)?.[0] || '')+new XMLSerializer().serializeToString(xml);
+        } else return ui.message(t('syntaxFormats'),'hint');
+        if (formatted.length > 524288) throw Error();
+        editor.replaceRange(formatted,{line:0,ch:0},{line:editor.lineCount(),ch:0});
+      } catch { ui.message(t('invalid')); }
+    },'AlignLeft','icon'));
     ui.toolbar.append(button('compareEdits',() => {
       if (!snapshot) return;
       const view = sheet(tab,'compareEdits','GitCompare',title);

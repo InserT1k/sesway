@@ -1,7 +1,8 @@
 import { el,button,input,t,call,confirmAction,state } from './ui.js';
 import { sheet,choice,task,remote,target } from './workbench.js';
 import { logs } from './liveLogs.js';
-import { openConfig } from './files.js';
+import { documentEditor } from './editor.js';
+import { approveProduction } from './workbench.js';
 
 export const L = (uk,en) => state.language === 'uk' ? uk : en;
 const row = (...parts) => el('div','row',...parts);
@@ -232,12 +233,14 @@ export function admin(tab) {
     ['linuxProcesses',L('Процеси','Processes')],['linuxServices','systemd'],
     ['linuxAccounts',L('Користувачі та групи','Accounts and groups')],
     ['linuxTimers','Cron · systemd timers'],['linuxNet',L('Локальні порти','Listening sockets')],
-    ['linuxRules','UFW · nftables'],['nginxCheck','Nginx'],['linuxStats',L('Мережа, диски, swap, температура','Network, disks, swap, temperature')]
+    ['linuxRules','UFW'],['nftables','nftables'],['nginxCheck','Nginx'],['linuxStats',L('Мережа, диски, swap, температура','Network, disks, swap, temperature')]
   ]);
   const filter = input(L('Пошук за PID, назвою чи станом','Search by PID, name or state'));
   filter.className = 'grow';
   const reload = button('refresh',load,'RefreshCw');
-  ui.toolbar.append(section,filter,reload);
+  ui.toolbar.append(section,filter,reload,button('databases',() => database(tab),'Database'));
+  const extras = el('div','workTools');
+  ui.content.before(extras);
   ui.bottom.append(el('span','grow hint',L('Права поточного користувача','Current user permissions')),
     button('linuxAudit',() => securityCheck(tab),'ShieldCheck'));
   if (!tab.profile.wsl) ui.bottom.append(button('harden',() => guard(tab),'Shield'));
@@ -259,7 +262,7 @@ export function admin(tab) {
     const list = el('div','serviceList');
     ui.content.replaceChildren(list);
     if (section.value === 'nginxCheck' && lines.length) {
-      if (tab.files) list.append(button('nginx.conf',() => openConfig(tab,'/etc/nginx','nginx.conf').catch(e => ui.message(t(e))),'FileCode2'));
+      list.append(button('nginx.conf',() => nginxEditor(tab,load),'FileCode2'));
       list.append(button('nginx -t + reload',() => mutate({action:'nginxReload',name:'nginx.service',value:'reload'}),'RefreshCw'));
     }
     if (!matches.length) list.append(hint(t('nothing')));
@@ -284,6 +287,19 @@ export function admin(tab) {
   }
   function load() {
     const action = section.value;
+    extras.replaceChildren();
+    if (action === 'linuxTimers') extras.append(button('crontab -e',() => cronEditor(tab,load),'Pencil'));
+    if (action === 'linuxAccounts') {
+      const user = input('wslLogin'), group = input('group');
+      const update = async kind => {
+        const name = user.value.trim(), value = group.value.trim();
+        if (!await confirmAction('gpasswd · '+kind,[target(tab),name,value].join(' · '),'execute')) return;
+        await approveProduction(tab);
+        await perform(signal => remote(tab,{action:'linuxMembership',kind,name,value},signal),true);
+      };
+      extras.append(user,group,button('addMember',() => update('add'),'UserPlus'),button('removeMember',() => update('remove'),'UserMinus'));
+    }
+    extras.hidden = !extras.childElementCount;
     lines = [];
     limit = 100;
     ui.content.replaceChildren();
@@ -331,4 +347,60 @@ export function databasePorts(tab) {
     finally { ui.toolbar.inert = body.inert = false; }
   }
   load();
+}
+
+export function database(tab) {
+  const ui = sheet(tab,'databases','Database');
+  const perform = task(ui);
+  const db = choice('databases',[['postgres','PostgreSQL'],['mysql','MySQL'],['redis','Redis']]);
+  const input = el('textarea','mono');
+  input.rows = 7;
+  input.maxLength = 65536;
+  input.spellcheck = false;
+  input.setAttribute('aria-label',t('databases'));
+  const out = el('pre');
+  ui.content.append(el('div','resourceBody',hint(t('dbRights')),input,out));
+  db.onchange = () => { input.value = db.value === 'redis' ? 'PING' : 'SELECT 1;'; out.textContent = ''; };
+  db.onchange();
+  ui.toolbar.append(db,button('execute',async () => {
+    const value = input.value.trim(),kind = db.value;
+    if (!value || !await confirmAction(kind,target(tab)+'\n'+value,'execute')) return;
+    await perform(async signal => {
+      await approveProduction(tab);
+      out.textContent = '';
+      const result = await remote(tab,{action:'linuxQuery',kind,value},signal);
+      out.textContent = (result.truncated ? '…\n' : '')+(result.text || t('saved'));
+    },true);
+  },'Play','primary'));
+}
+
+function cronEditor(tab,refresh) {
+  documentEditor(tab,{name:'crontab',title:'crontab · '+target(tab),config:true,
+    load:async signal => {
+      const {text} = await remote(tab,{action:'linuxCron'},signal);
+      if (/not found|permission denied|not allowed/i.test(text)) throw 'denied';
+      const hash = await crypto.subtle.digest('SHA-256',new TextEncoder().encode(text.replace(/\n+$/,'')));
+      const revision = [...new Uint8Array(hash)].map(v => v.toString(16).padStart(2,'0')).join('');
+      return {text:text.startsWith('no crontab for ') ? '' : text,revision};
+    },
+    write:async (value,file) => {
+      await approveProduction(tab);
+      await remote(tab,{action:'linuxSaveCron',revision:file.revision,value});
+      refresh();
+      const hash = await crypto.subtle.digest('SHA-256',new TextEncoder().encode(value.replace(/\n+$/,'')));
+      return {text:value,revision:[...new Uint8Array(hash)].map(v => v.toString(16).padStart(2,'0')).join('')};
+    }});
+}
+
+async function nginxEditor(tab,refresh) {
+  const name = '/etc/nginx/nginx.conf';
+  if (!await confirmAction('sudoEdit',target(tab)+' · '+name+' · nginx -t','continue')) return;
+  documentEditor(tab,{name:'nginx.conf',title:name+' · nginx -t',config:true,
+    load:async signal => JSON.parse((await remote(tab,{action:'sudoRead',name},signal)).text),
+    write:async (value,file) => {
+      await approveProduction(tab);
+      const {text} = await remote(tab,{action:'sudoWrite',name,value,revision:file.revision});
+      refresh();
+      return JSON.parse(text);
+    }});
 }

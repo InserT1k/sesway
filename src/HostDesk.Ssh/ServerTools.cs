@@ -61,7 +61,7 @@ public sealed record ServerPlan(string Command,string? Input = null,bool Changes
             case "dockerContexts": return new("docker context ls --format '{{json .}}'");
             case "contexts": return new("kubectl config get-contexts -o name && printf '\\n' && (kubectl config current-context 2>/dev/null || :)");
         }
-        if (r.Action.StartsWith("linux",StringComparison.Ordinal) || r.Action.StartsWith("nginx",StringComparison.Ordinal))
+        if (r.Action == "nftables" || r.Action.StartsWith("linux",StringComparison.Ordinal) || r.Action.StartsWith("nginx",StringComparison.Ordinal))
             return LinuxTools.Build(r);
         if (r.Action.StartsWith("docker",StringComparison.Ordinal))
         {

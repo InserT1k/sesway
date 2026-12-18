@@ -60,9 +60,30 @@ public static class LinuxTools
                 return new($"systemctl --no-ask-password {r.Value} -- {Unit(r.Name)}",Changes:true);
             case "linuxAccounts": return new("awk -F: '{print $1,$3,$4,$6,$7}' /etc/passwd && awk -F: '{print $1,$3,$4}' /etc/group");
             case "linuxTimers": return new("systemctl list-timers --all --no-pager; crontab -l 2>/dev/null || echo '—'");
-            case "linuxNet": return new("ss -lntu");
-            case "linuxRules": return new("ufw status verbose 2>/dev/null || nft list ruleset");
-            case "nginxCheck": return new("nginx -t 2>&1");
+            case "linuxNet": return new("ss -antup");
+            case "nftables": return new("nft list ruleset");
+            case "linuxMembership" when r.Kind is "add" or "remove":
+                if (new[] {r.Name,r.Value}.Any(s => !Regex.IsMatch(s,@"\A[a-z_][a-z0-9_-]{0,30}\z") || s == "root"))
+                    throw new InvalidDataException();
+                return new("sudo -n -- gpasswd "+(r.Kind == "add" ? "-a " : "-d ")+r.Name+" "+r.Value,Changes:true);
+            case "linuxCron": return new("LC_ALL=C crontab -l 2>&1 || :");
+            case "linuxSaveCron":
+                if (r.Value.Length > 262144 || r.Value.Contains('\0') || !Regex.IsMatch(r.Revision,@"\A[a-f0-9]{64}\z"))
+                    throw new InvalidDataException();
+                return new("current=$(LC_ALL=C crontab -l 2>&1 || :) && test \"$(printf %s \"$current\" | sha256sum | cut -d' ' -f1)\" = "
+                    +r.Revision+" && crontab -",r.Value.TrimEnd('\n')+"\n",true);
+            case "linuxQuery":
+                if (string.IsNullOrWhiteSpace(r.Value) || r.Value.Length > 65536 || r.Value.Contains('\0')) throw new InvalidDataException();
+                var cli = r.Kind switch
+                {
+                    "postgres" => "psql -X -w -v ON_ERROR_STOP=1 -P pager=off",
+                    "mysql" => "mysql --batch --binary-mode",
+                    "redis" => "redis-cli -e --no-raw",
+                    _ => throw new InvalidDataException()
+                };
+                return new(cli+" 2>&1",r.Value+"\n",true,Log:true);
+            case "linuxRules": return new("ufw status verbose");
+            case "nginxCheck": return new("nginx -t 2>&1 || :");
             case "nginxReload": return new("nginx -t && systemctl --no-ask-password reload nginx.service",Changes:true);
             case "linuxStats": return new("uptime; cat /proc/loadavg; free -h; cat /proc/net/dev; cat /proc/diskstats; for t in /sys/class/thermal/thermal_zone*/temp; do if test -r \"$t\"; then cat \"$t\"; fi; done");
             default: throw new InvalidDataException();

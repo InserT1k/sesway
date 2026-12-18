@@ -533,5 +533,10 @@
   "terminalFolder": "Go to terminal folder",
   "needOSC": "Shell has not reported a path via OSC 7 yet.",
   "mirror": "Copy missing files →",
-  "noSecond": "Open another SSH session with SFTP."
+  "noSecond": "Open another SSH session with SFTP.",
+  "databases": "Database queries",
+  "addMember": "Add to group",
+  "removeMember": "Remove from group",
+  "formatData": "Format data",
+  "dbRights": "Uses the remote CLI and its local login settings. Enter SQL or a Redis command without passwords."
 }

@@ -160,6 +160,11 @@ try {
   await dismiss();
   await openTool('Linux');
   await wait('nginx · 1001');
+  await click('Запити БД');
+  await page.locator('dialog[open]').last().locator('.primary').click();
+  await page.locator('dialog form .danger').click();
+  await wait('QA row');
+  await dismiss();
   await click('Тунелі БД');
   await click('Відкрити тунель');
   await page.locator('dialog .danger').click();

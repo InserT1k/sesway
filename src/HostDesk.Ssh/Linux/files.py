@@ -1,5 +1,5 @@
 # Embedded helper, executed by python3 -I on the selected host.
-import hashlib, json, os, pathlib, shutil, stat, sys, tempfile, zipfile
+import hashlib, json, os, shutil, stat, subprocess, sys, tempfile, zipfile
 from pathlib import Path
 
 def regular(path):
@@ -97,6 +97,8 @@ def main(p):
                 os.fsync(tmp.fileno())
                 os.fchown(tmp.fileno(),0,info.st_gid)
                 os.fchmod(tmp.fileno(),stat.S_IMODE(info.st_mode))
+                if path == Path('/etc/nginx/nginx.conf'):
+                    subprocess.run(['/usr/sbin/nginx','-t','-c',str(staging)],check=True,timeout=10)
                 if document(path)!=old:
                     raise ValueError()
                 with tempfile.NamedTemporaryFile(dir=path.parent,prefix='.'+path.name+'.',suffix='.bak',delete=False) as bak:

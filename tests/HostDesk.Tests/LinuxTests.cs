@@ -33,6 +33,22 @@ public class LinuxTests
         finally { dir.Delete(true); }
     }
     [Fact]
+    public void LinuxTaskArgumentsAreBound()
+    {
+        foreach (var kind in new[]{"mysql","redis","postgres"})
+        {
+            var plan = ServerPlan.Build(new("linuxQuery",Kind:kind,Value:"example"));
+            Assert.DoesNotContain("example",plan.Command);
+            Assert.Equal("example\n",plan.Input);
+        }
+        Assert.Throws<InvalidDataException>(() => ServerPlan.Build(new("linuxMembership",Kind:"add",Value:"bad;id",Name:"demo")));
+        Assert.Throws<InvalidDataException>(() => ServerPlan.Build(new("linuxSaveCron",Revision:"bad")));
+        Assert.Contains("nginx",ServerPlan.Build(new("sudoWrite",Name:"/etc/nginx/nginx.conf")).Command);
+        Assert.Contains("ss -a",ServerPlan.Build(new("linuxNet")).Command);
+        Assert.Contains("nft",ServerPlan.Build(new("nftables")).Command);
+    }
+
+    [Fact]
     public void PolicyRequiresLocalValidationAndKeyBasedAdmin()
     {
         ServerRequest r = new("linuxPolicy",Kind:"ssh");

@@ -23,14 +23,14 @@
 ## 0.6.0
 - [x] Процеси, навантаження, пошук, завершення
 - [x] start, stop, restart, enable, disable і журнали systemd
-- [ ] Cron
-- [ ] Користувачі та групи
-- [ ] Nginx і перевірка перед застосуванням
-- [ ] Порти та з’єднання
-- [ ] UFW і nftables
+- [x] Cron
+- [x] Користувачі та групи
+- [x] Nginx і перевірка перед застосуванням
+- [x] Порти та з’єднання
+- [x] UFW і nftables
 - [x] DNS, Ping, Traceroute
-- [ ] PostgreSQL, MySQL, Redis
-- [ ] Форматування JSON, YAML, XML
+- [x] PostgreSQL, MySQL, Redis
+- [x] Форматування JSON, YAML, XML
 
 ## 0.7.0
 - [ ] Docker Compose
