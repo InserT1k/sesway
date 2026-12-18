@@ -1,0 +1,77 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The macOS desktop host: an AppKit window with WKWebView showing the same web interface
+       and the same Controller as the Windows and Linux apps. Only the system shell lives in
+       this folder; nothing else is forked. Builds on macOS only (needs Xcode and the macos
+       workload), so it is not part of Sesway.slnx. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0-macos</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>Sesway</AssemblyName>
+    <RootNamespace>Sesway.Mac</RootNamespace>
+    <!-- One universal app for Apple Silicon and Intel Macs. -->
+    <RuntimeIdentifiers>osx-arm64;osx-x64</RuntimeIdentifiers>
+    <SupportedOSPlatformVersion>13.0</SupportedOSPlatformVersion>
+    <ApplicationId>com.sesway.Sesway</ApplicationId>
+    <ApplicationTitle>Sesway</ApplicationTitle>
+    <Version>0.11.0</Version>
+    <ApplicationDisplayVersion>$(Version)</ApplicationDisplayVersion>
+    <ApplicationVersion>$(Version)</ApplicationVersion>
+    <SatelliteResourceLanguages>uk;en</SatelliteResourceLanguages>
+    <InvariantGlobalization>false</InvariantGlobalization>
+    <DefineConstants>$(DefineConstants);SESWAY_MAC</DefineConstants>
+    <!-- No paid Apple developer account: the bundle gets an ad-hoc signature in packaging. -->
+    <EnableCodeSigning>false</EnableCodeSigning>
+    <CreatePackage>false</CreatePackage>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Sesway.Ssh/Sesway.Ssh.csproj" />
+    <ProjectReference Include="../Sesway.Tools/Sesway.Tools.csproj" />
+    <ProjectReference Include="../Sesway.Diagnostics/Sesway.Diagnostics.csproj" />
+    <!-- Shared with the Windows and Linux apps, compiled here unchanged. -->
+    <Compile Include="../Sesway.App/Controller.cs" Link="Shared/Controller.cs" />
+    <Compile Include="../Sesway.App/Transfers.cs" Link="Shared/Transfers.cs" />
+    <Compile Include="../Sesway.App/SessionCapture.cs" Link="Shared/SessionCapture.cs" />
+    <BundleResource Include="../Sesway.App/web/*.js;../Sesway.App/web/*.css;../Sesway.App/web/*.html;../Sesway.App/web/en.json;../Sesway.App/web/uk.json;../Sesway.App/web/tokens.json;../Sesway.App/web/build.json"
+                    LogicalName="web/%(Filename)%(Extension)" />
+    <BundleResource Include="../Sesway.App/web/vendor/*.js;../Sesway.App/web/vendor/*.css;../Sesway.App/web/vendor/*.woff2;../Sesway.App/web/vendor/*-LICENSE.txt"
+                    LogicalName="web/vendor/%(Filename)%(Extension)" />
+    <BundleResource Include="../../THIRD-PARTY-NOTICES.md" LogicalName="licenses/THIRD-PARTY-NOTICES.md" />
+    <BundleResource Include="../../LICENSE" LogicalName="licenses/LICENSE.txt" />
+    <BundleResource Include="../../packaging/macos/AppIcon.icns" LogicalName="AppIcon.icns" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(MacSmoke)' == 'true'">
+    <Compile Include="../../tests/macos/Smoke.cs" />
+  </ItemGroup>
+  <PropertyGroup Condition="'$(MacSmoke)' == 'true'">
+    <DefineConstants>$(DefineConstants);MAC_SMOKE</DefineConstants>
+  </PropertyGroup>
+  <!-- Same tamper check as the Windows and Linux apps: the executable carries the hashes of the interface files. -->
+  <Target Name="HashInterface" BeforeTargets="PrepareForBuild">
+    <ItemGroup>
+      <Guarded Include="../Sesway.App/web/*.js;../Sesway.App/web/*.html;../Sesway.App/web/*.css;../Sesway.App/web/en.json;../Sesway.App/web/uk.json;../Sesway.App/web/tokens.json;../Sesway.App/web/vendor/*.js;../Sesway.App/web/vendor/*.css;../Sesway.App/web/vendor/*.woff2" />
+    </ItemGroup>
+    <GetFileHash Files="@(Guarded)" Algorithm="SHA256">
+      <Output TaskParameter="Items" ItemName="CheckedInterface" />
+    </GetFileHash>
+    <MakeDir Directories="$(IntermediateOutputPath)" />
+    <ItemGroup>
+      <HashLine Include="@(CheckedInterface->'%(FileHash) %(Identity)')" />
+    </ItemGroup>
+    <WriteLinesToFile File="$(IntermediateOutputPath)interface.sha256" Lines="@(HashLine->Replace('\','/')->Replace('../Sesway.App/',''))" Overwrite="true" WriteOnlyWhenDifferent="true" />
+    <ItemGroup>
+      <EmbeddedResource Include="$(IntermediateOutputPath)interface.sha256" LogicalName="Sesway.interface.sha256" />
+    </ItemGroup>
+  </Target>
+  <!-- The .NET runtime licence travels inside the app, as in the Windows and Linux packages. -->
+  <Target Name="RuntimeNotices" BeforeTargets="BeforeBuild" DependsOnTargets="ResolveFrameworkReferences">
+    <ItemGroup>
+      <DotNetRuntimePack Include="@(ResolvedRuntimePack)" Condition="'%(ResolvedRuntimePack.FrameworkName)' == 'Microsoft.NETCore.App'" />
+      <_SeswayNotice Include="@(DotNetRuntimePack->'%(PackageDirectory)/LICENSE.TXT')" LogicalName="licenses/dotnet-license.txt" />
+      <_SeswayNotice Include="@(DotNetRuntimePack->'%(PackageDirectory)/THIRD-PARTY-NOTICES.TXT')" LogicalName="licenses/dotnet-third-party-notices.txt" />
+      <BundleResource Include="@(_SeswayNotice)" Condition="Exists('%(_SeswayNotice.Identity)')" />
+    </ItemGroup>
+  </Target>
+  <Target Name="CheckAssets" BeforeTargets="Build" Condition="!Exists('../Sesway.App/web/vendor/xterm.js')">
+    <Error Text="Run npm ci and npm run assets in the repository root." />
+  </Target>
+</Project>

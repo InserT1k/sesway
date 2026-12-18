@@ -1,0 +1,34 @@
+Sesway for macOS (preview)
+==========================
+
+1. Drag Sesway into the Applications folder.
+2. Open Sesway. macOS says it cannot verify the developer, because Sesway is not
+   notarised by Apple (that needs a paid Apple developer account). Click Done.
+3. Open System Settings > Privacy & Security, scroll down and click "Open Anyway"
+   next to the message about Sesway. Confirm with your password or Touch ID.
+   This is needed only once.
+
+Sesway keeps its data key in your login Keychain. After an update macOS may ask
+once whether Sesway may use it again: choose "Always Allow".
+
+RDP connections open in Microsoft's free Windows App (App Store) or in FreeRDP.
+Source code, checksums and the code signing policy: https://github.com/InserT1k/sesway
+
+
+Sesway для macOS (попередня версія)
+===================================
+
+1. Перетягніть Sesway у папку «Програми».
+2. Відкрийте Sesway. macOS скаже, що не може перевірити розробника, бо Sesway не
+   нотаризовано в Apple (для цього потрібен платний обліковий запис розробника).
+   Натисніть «Готово».
+3. Відкрийте Системні параметри > Приватність і безпека, прокрутіть униз і
+   натисніть «Усе одно відкрити» біля повідомлення про Sesway. Підтвердьте
+   паролем або Touch ID. Це потрібно лише один раз.
+
+Sesway зберігає ключ даних у вашому Keychain. Після оновлення macOS може один раз
+запитати, чи можна Sesway користуватися ним далі: виберіть «Дозволяти завжди».
+
+Підключення RDP відкриваються у безплатній програмі Windows App від Microsoft
+(App Store) або у FreeRDP.
+Код, контрольні суми і політика підпису: https://github.com/InserT1k/sesway

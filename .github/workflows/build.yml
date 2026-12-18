@@ -1,4 +1,4 @@
-name: Build Sesway for Windows and Linux
+name: Build Sesway for Windows, Linux and macOS
 on:
   push:
     branches: ['**']
@@ -254,9 +254,84 @@ jobs:
             ${{ steps.package.outputs.deb }}
             artifacts/linux-packages/SHA256SUMS-linux.txt
           if-no-files-found: error
+  macos:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5
+        with:
+          global-json-file: global.json
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: '24'
+      - name: Show Xcode and install the .NET macOS workload
+        run: |
+          xcodebuild -version
+          ls -d /Applications/Xcode*.app
+          dotnet workload install macos
+          dotnet workload list
+      - run: npm ci --ignore-scripts
+      - run: npm run assets
+      - run: dotnet restore src/Sesway.Mac
+      - name: Resolve release version
+        run: |
+          version=$(dotnet msbuild src/Sesway.Mac -nologo -getProperty:Version | tr -d '[:space:]')
+          if [[ $GITHUB_REF_TYPE == tag ]]; then
+            [[ $GITHUB_REF_NAME =~ ^v([0-9]+\.[0-9]+\.[0-9]+)$ ]] || { echo 'Expected vMAJOR.MINOR.PATCH'; exit 1; }
+            version=${BASH_REMATCH[1]}
+          fi
+          echo "APP_VERSION=$version" >> "$GITHUB_ENV"
+      - run: dotnet build src/Sesway.Mac -c Release --no-restore -p:Version=$APP_VERSION
+      - id: package
+        run: |
+          app=$(find src/Sesway.Mac/bin/Release -maxdepth 3 -name Sesway.app -type d | head -1)
+          scripts/package-macos.sh "$APP_VERSION" "$app" artifacts/macos
+      - name: Open the disk image and start the signed app
+        run: |
+          mount=$(mktemp -d)
+          hdiutil attach "${{ steps.package.outputs.dmg }}" -nobrowse -readonly -mountpoint "$mount"
+          codesign --verify --deep --strict "$mount/Sesway.app"
+          ditto "$mount/Sesway.app" "$RUNNER_TEMP/Sesway.app"
+          hdiutil detach "$mount"
+          export SESWAY_TRACE=1
+          "$RUNNER_TEMP/Sesway.app/Contents/MacOS/Sesway" > artifacts/macos-start.log 2>&1 &
+          pid=$!
+          for i in $(seq 30); do grep -q 'sesway: navigate\|sesway: controller' artifacts/macos-start.log && break; sleep 1; done
+          kill -0 $pid || { cat artifacts/macos-start.log; exit 1; }
+          grep -q 'sesway: controller' artifacts/macos-start.log || { cat artifacts/macos-start.log; exit 1; }
+          kill $pid
+          security delete-generic-password -s com.sesway.Sesway -a data-protection || true
+      - name: Smoke test AppKit window, WKWebView bridge, Keychain and terminal
+        run: |
+          dotnet build src/Sesway.Mac -c Release --no-restore -p:MacSmoke=true -p:IntermediateOutputPath=obj/smoke/ -p:OutputPath=bin/smoke/
+          app=$(find src/Sesway.Mac/bin/smoke -maxdepth 3 -name Sesway.app -type d | head -1)
+          codesign --force --deep --sign - "$app"
+          SESWAY_SMOKE_SCREENSHOT=$PWD/artifacts/macos-window.png timeout 180 "$app/Contents/MacOS/Sesway" | tee artifacts/macos-smoke.log
+          grep -q '^SMOKE PASS' artifacts/macos-smoke.log
+      - name: Upload smoke picture and lock file
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: Sesway-macos-checks
+          path: |
+            artifacts/macos-window.png
+            artifacts/macos-smoke.log
+            artifacts/macos-start.log
+            src/Sesway.Mac/packages.lock.json
+          if-no-files-found: ignore
+      - name: Upload macOS disk image
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: Sesway-macos
+          path: |
+            ${{ steps.package.outputs.dmg }}
+            artifacts/macos/SHA256SUMS-macos.txt
+          if-no-files-found: error
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [verify, windows, linux]
+    needs: [verify, windows, linux, macos]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -268,9 +343,12 @@ jobs:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: Sesway-linux-x64
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: Sesway-macos
       - name: Create draft release
         run: |
           notes="**Code signing policy:** https://github.com/$GITHUB_REPOSITORY/blob/main/CODE_SIGNING.md · **Privacy policy:** https://github.com/$GITHUB_REPOSITORY/blob/main/PRIVACY.md"
-          gh release create "$GITHUB_REF_NAME" *.zip *.msi *.tar.gz *.deb --repo "$GITHUB_REPOSITORY" --verify-tag --draft --notes "$notes" --generate-notes
+          gh release create "$GITHUB_REF_NAME" *.zip *.msi *.tar.gz *.deb *.dmg --repo "$GITHUB_REPOSITORY" --verify-tag --draft --notes "$notes" --generate-notes
         env:
           GH_TOKEN: ${{ github.token }}
