@@ -13,6 +13,16 @@ const user = utils.generateKeyPairSync('ed25519');
 const key = utils.parseKey(user.public);
 const server = new Server({ hostKeys: [utils.generateKeyPairSync('ed25519').private] }, client => {
   client.on('error', () => {});
+  client.on('request',(accept,reject,kind,info) => {
+    if (kind === 'cancel-tcpip-forward') return accept();
+    if (kind !== 'tcpip-forward' || info.bindAddr !== '127.0.0.1') return reject?.();
+    accept();
+    setTimeout(() => client.forwardOut(info.bindAddr,info.bindPort,'127.0.0.1',30000,(err,channel) => {
+      if (err) return;
+      channel.on('error',() => {});
+      channel.end('fixture');
+    }),50);
+  });
   client.on('tcpip',(accept,reject,info) => {
     if (info.destIP === '127.0.0.1' && info.destPort === server.address().port) {
       const stream = accept();

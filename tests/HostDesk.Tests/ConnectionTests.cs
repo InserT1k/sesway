@@ -14,6 +14,49 @@ namespace HostDesk.Tests;
 
 public class ConnectionTests
 {
+    private static async Task CheckRoutes(Session session,CancellationToken token)
+    {
+        using var server = new TcpListener(System.Net.IPAddress.Loopback,0);
+        server.Start();
+        var bound = (uint)((System.Net.IPEndPoint)server.LocalEndpoint).Port;
+        var remote = new Route("remote",22345,"127.0.0.1",bound);
+        Assert.Equal(remote,Assert.Single(session.ChangeRoute("start",remote)));
+        using (var connection = await server.AcceptTcpClientAsync(token))
+        {
+            byte[] bytes = new byte[7];
+            await connection.GetStream().ReadExactlyAsync(bytes,token);
+            Assert.Equal("fixture",Encoding.ASCII.GetString(bytes));
+        }
+        Assert.Empty(session.ChangeRoute("stop",remote));
+        server.Stop();
+        foreach (var kind in new[] { "local", "socks" })
+        {
+            var route = new Route(kind,bound,"127.0.0.1",5432);
+            Assert.Equal(route,Assert.Single(session.ChangeRoute("start",route)));
+            using (var client = new TcpClient())
+            {
+                await client.ConnectAsync("127.0.0.1",(int)bound,token);
+                var channel = client.GetStream();
+                if (kind == "socks")
+                {
+                    await channel.WriteAsync(new byte[]{5,1,0},token);
+                    byte[] hello = new byte[2];
+                    await channel.ReadExactlyAsync(hello,token);
+                    Assert.Equal(new byte[]{5,0},hello);
+                    await channel.WriteAsync(new byte[]{5,1,0,1,127,0,0,1,21,56},token);
+                    byte[] answer = new byte[10];
+                    await channel.ReadExactlyAsync(answer,token);
+                    Assert.Equal(0,answer[1]);
+                }
+                await channel.WriteAsync(new byte[]{44},token);
+                byte[] data = new byte[1];
+                await channel.ReadExactlyAsync(data,token);
+                Assert.Equal(44,data[0]);
+            }
+            Assert.Empty(session.ChangeRoute("stop",route));
+        }
+    }
+
     private static async Task CheckAgent(Profile profile, string privateKey, string directory, CancellationToken token)
     {
         var socket = Path.Combine(directory,"agent.sock");
@@ -135,6 +178,7 @@ public class ConnectionTests
             }
             session.StopForwards();
             Assert.Empty(session.DatabasePorts("list",0));
+            if (keyLogin) await CheckRoutes(session,token);
             var pod = new ServerRequest("podForward","qa","default","app",Value:"80");
             Assert.Throws<InvalidDataException>(() => Session.PodCommand(pod with {Value="65536"}));
             Assert.Throws<InvalidDataException>(() => Session.PodCommand(pod with {Name="bad name"}));
