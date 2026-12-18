@@ -39,7 +39,7 @@ internal static class DnsChecks
             ? response.Answers.Count == 0 ? "dnsNone" : "success"
             : "dnsError";
         var summary = $"{response.NameServer.Address} · {type} · {response.Header.ResponseCode}";
-        var records = response.Answers.Take(256).Select(record => record.ToString());
+        var records = response.Answers.Take(256).Select(record => $"{record} · TTL {record.InitialTimeToLive} s");
         return (status,summary + "\n" + string.Join("\n",records));
     }
 }
