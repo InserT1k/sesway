@@ -37,6 +37,8 @@ Take the portable ZIP or the MSI from the [Releases](https://github.com/InserT1k
 
 Requirements: Windows 10 or 11 x64, build 19041 or later.
 
+**Linux (preview).** Every build in [Actions](https://github.com/InserT1k/sesway/actions) produces a `.deb` and a portable `.tar.gz` for x86-64. Install with `sudo apt install ./sesway_VERSION_amd64.deb`, or unpack the archive and run `./sesway`. Needs GTK 4.10+ and WebKitGTK 6 (Ubuntu 24.04+, Debian 13+, Fedora 39+). RDP opens in FreeRDP or Remmina. macOS is planned, see [the cross-platform plan](docs/CROSS-PLATFORM.md).
+
 Sesway was called HostDesk before version 0.11. On first start it moves the HostDesk folders in `%APPDATA%` and `%LOCALAPPDATA%` to Sesway, so profiles, the vault, keys and trusted hosts are kept. Close the old version and back up those folders first.
 
 ## Code signing policy
@@ -49,6 +51,7 @@ Most documents are in Ukrainian.
 
 - [User guide](docs/GUIDE.md): first steps, server tools, WSL and SFTP
 - [Administrator guide](docs/ADMIN-10.md), [closed network deployment](docs/ADMIN.md) and [Linux audit](docs/LINUX.md)
+- [Linux and macOS plan](docs/CROSS-PLATFORM.md)
 - [Changelog](CHANGELOG.md)
 
 ## Security
