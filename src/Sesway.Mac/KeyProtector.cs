@@ -68,7 +68,8 @@ internal sealed class KeyProtector
         var added = SecKeyChain.Add(record);
         if (added != SecStatusCode.Success) throw new IOException("keychain " + added);
         var check = SecKeyChain.QueryAsData(Query(account),false,out status);
-        if (status != SecStatusCode.Success || check == null || !check.ToArray().AsSpan().SequenceEqual(created)) throw new IOException("keychain");
+        if (status != SecStatusCode.Success || check == null) throw new IOException("keychain read back " + status);
+        if (!check.ToArray().AsSpan().SequenceEqual(created)) throw new IOException("keychain read back " + check.Length + " bytes");
         Write(marker,"keychain"u8);
         return new(created);
     }
