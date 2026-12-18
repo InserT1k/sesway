@@ -76,35 +76,6 @@ internal static class RdpTrustProbe
         return "none";
     }
 
-    private static Dictionary<string,byte[]> Snapshot()
-    {
-        var values = new Dictionary<string,byte[]>();
-        void Walk(RegistryKey key,string path)
-        {
-            foreach (var name in key.GetValueNames())
-            {
-                var value = key.GetValue(name,null,RegistryValueOptions.DoNotExpandEnvironmentNames);
-                values[path+"!"+name] = value switch
-                {
-                    byte[] bytes => bytes,
-                    string text => Encoding.UTF8.GetBytes(text),
-                    null => [],
-                    _ => Encoding.UTF8.GetBytes(value.ToString() ?? "")
-                };
-            }
-            foreach (var child in key.GetSubKeyNames())
-            {
-                using var sub = key.OpenSubKey(child);
-                if (sub != null) Walk(sub,path+"\\"+child);
-            }
-        }
-        using var root = Registry.CurrentUser.OpenSubKey(Client);
-        if (root != null) Walk(root,"");
-        return values;
-    }
-
-    private delegate void PublicKey(string key,ref bool go);
-
     private static async Task<string> Attempt(EmbeddedRdp rdp,RdpListener fixture,bool strict,bool accept,List<string> keys)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(14));
@@ -112,26 +83,6 @@ internal static class RdpTrustProbe
         var profile = new Profile("probe","127.0.0.1","fixture",fixture.Port,Rdp:new Rdp());
         var credential = strict ? RdpCredential.Stored("probe-"+Guid.NewGuid()) : RdpCredential.Entered("probe-"+Guid.NewGuid(),false,true);
         var dialog = Dialog(accept,token);
-        EmbeddedRdp.Probe = instance =>
-        {
-            try
-            {
-                dynamic control = instance;
-                control.AdvancedSettings8.NotifyTSPublicKey = true;
-                ComEventsHelper.Combine(instance,new Guid("336d5562-efa8-482e-8cb3-c5c0fc7a7db6"),16,new PublicKey((string key,ref bool go) =>
-                {
-                    var bytes = MemoryMarshal.AsBytes(key.AsSpan()).ToArray();
-                    var cert = fixture.Certificate;
-                    string Match(byte[] candidate) => bytes.AsSpan().SequenceEqual(candidate) ? "equal" :
-                        bytes.Length > 0 && candidate.AsSpan().IndexOf(bytes) >= 0 ? "inside" :
-                        bytes.AsSpan().IndexOf(candidate) >= 0 ? "contains" : "no";
-                    keys.Add($"key chars={key.Length} bytes={bytes.Length} head={Convert.ToHexString(bytes.AsSpan(0,Math.Min(12,bytes.Length)))} " +
-                        $"pkcs1={Match(cert.GetPublicKey())} spki={Match(cert.PublicKey.ExportSubjectPublicKeyInfo())} cert={Match(cert.RawData)} go-in={go}");
-                    go = true;
-                }));
-            }
-            catch (Exception e) { keys.Add("notify error " + e.GetType().Name + " " + e.Message); }
-        };
         var connect = rdp.Run("probe",profile,credential,() => {},token,() => Task.CompletedTask);
         string data;
         try
@@ -147,7 +98,6 @@ internal static class RdpTrustProbe
         try { await connect; result = "completed"; }
         catch (RdpFailure f) { result = $"failure {f.Reason}/{f.Extended}"; }
         catch (Exception e) { result = e.GetType().Name; }
-        EmbeddedRdp.Probe = null;
         timeout.Cancel();
         return $"{data} dialog={await dialog} {result}";
     }
@@ -156,30 +106,32 @@ internal static class RdpTrustProbe
     {
         var lines = new List<string>();
         void Save() => File.WriteAllLines(Path.Combine(report,"rdp-trust.txt"),lines);
-        using var fixture = new RdpListener();
-        lines.Add($"fixture sha1={fixture.Sha1} port={fixture.Port}");
-        var before = Snapshot();
-        async Task Case(string name,bool strict,bool accept)
+        using var original = new RdpListener();
+        lines.Add($"fixture sha256={original.Digest}");
+        async Task Case(string name,bool strict,byte[]? hash)
         {
+            using var fixture = new RdpListener(original);
+            using (var entry = Registry.CurrentUser.CreateSubKey(Client+@"\Servers\127.0.0.1"))
+            {
+                if (hash == null) entry.DeleteValue("CertHash",false);
+                else entry.SetValue("CertHash",hash,RegistryValueKind.Binary);
+            }
             var keys = new List<string>();
             string outcome;
-            try { outcome = await Attempt(rdp,fixture,strict,accept,keys); }
+            try { outcome = await Attempt(rdp,fixture,strict,false,keys); }
             catch (Exception e) { outcome = "probe error " + e.GetType().Name + " " + e.Message; }
             lines.Add(name + ": " + outcome);
-            lines.AddRange(keys.Select(k => "  " + k));
             Save();
         }
-        await Case("L2 accept+remember",false,true);
-        var after = Snapshot();
-        foreach (var (path,value) in after)
-            if (!before.TryGetValue(path,out var old) || !old.AsSpan().SequenceEqual(value))
-                lines.Add($"  registry {path} = {(value.Length <= 64 ? Convert.ToHexString(value) : value.Length + " bytes")}" +
-                    (Convert.ToHexString(value) == fixture.Sha1 ? " (fixture SHA-1)" : ""));
-        Save();
-        await Case("L2 again",false,false);
-        await Case("L1 again",true,false);
-        foreach (var path in after.Keys.Except(before.Keys).Select(p => p.Split('!')[0]).Distinct())
-            if (path.Length > 0) Registry.CurrentUser.DeleteSubKeyTree(Client+path,false);
+        var right = Convert.FromHexString(original.Digest);
+        var wrong = right.ToArray();
+        wrong[0] ^= 0xff;
+        await Case("L2 sha256",false,right);
+        await Case("L1 sha256",true,right);
+        await Case("L2 wrong",false,wrong);
+        await Case("L1 wrong",true,wrong);
+        await Case("L1 none",true,null);
+        Registry.CurrentUser.DeleteSubKeyTree(Client+@"\Servers\127.0.0.1",false);
         Save();
     }
 }

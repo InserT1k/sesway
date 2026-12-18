@@ -53,14 +53,15 @@ public sealed record Rdp(string Domain = "", string Gateway = "", string Screen 
 
     private bool MultiMonitor => Screen == "multi";
 
-    // Name under HKCU\Software\Microsoft\Terminal Server Client\Servers that the Windows
-    // client consults for a certificate the user already accepted for this server.
-    public static string WindowsServerKey(string host,int port)
+    // Name under HKCU\Software\Microsoft\Terminal Server Client\Servers where the Windows
+    // client keeps the SHA-256 of a certificate accepted with "Don't ask me again".
+    // The Windows client uses the host name alone, whatever the port.
+    public static string WindowsServerKey(string host)
     {
         var name = host.Trim().ToLowerInvariant();
         if (name.Length == 0 || name.Length > 255 || name.Any(c => char.IsControl(c) || c is '\\' or '/' or '*' or '?'))
             throw new InvalidDataException();
-        return port == 3389 ? name : (name.Contains(':') ? $"[{name}]" : name) + ":" + port;
+        return name;
     }
 }
 

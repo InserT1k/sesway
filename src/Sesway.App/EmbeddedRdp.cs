@@ -22,9 +22,6 @@ internal sealed class EmbeddedRdp(Grid root)
     private string visible = "";
     private Rect bounds;
     public bool Locked { get; set; }
-#if WINDOWS_SMOKE
-    public static Action<object>? Probe;
-#endif
 
     [DllImport("user32.dll")]
     private static extern bool SetWindowPos(IntPtr hwnd,IntPtr after,int x,int y,int cx,int cy,uint flags);
@@ -144,9 +141,6 @@ internal sealed class EmbeddedRdp(Grid root)
             ComEventsHelper.Combine(instance,Events,3,onLogin);
             ComEventsHelper.Combine(instance,Events,4,disconnected);
             if (testOnly) return;
-#if WINDOWS_SMOKE
-            Probe?.Invoke(instance);
-#endif
             token.ThrowIfCancellationRequested();
             phase?.Invoke("rdpOpening");
             rdp.Connect();

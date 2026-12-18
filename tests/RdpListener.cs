@@ -19,6 +19,14 @@ internal sealed class RdpListener : IDisposable
     public string Sha1 => certificate.Thumbprint;
     public X509Certificate2 Certificate => certificate;
 
+    // Serve the same certificate as another fixture on a fresh port.
+    public RdpListener(RdpListener same)
+    {
+        key = RSA.Create(2048);
+        certificate = X509CertificateLoader.LoadPkcs12(same.certificate.Export(X509ContentType.Pkcs12),null,X509KeyStorageFlags.UserKeySet);
+        listener.Start();
+    }
+
     public RdpListener()
     {
         var request = new CertificateRequest("CN=desktop.example.test",key,HashAlgorithmName.SHA256,RSASignaturePadding.Pkcs1);

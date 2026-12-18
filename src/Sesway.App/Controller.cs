@@ -44,8 +44,8 @@ internal interface IDesktop
     void LaunchRdp(string content);
     Task<RdpCertificate?> InspectRdp(Profile profile,CancellationToken token) => RdpCertificate.Inspect(profile,token);
     // Let the embedded Windows client accept exactly the certificate Sesway verified.
-    void TrustRdp(string host,int port,string sha1) { }
-    void ForgetRdp(string host,int port,string? sha1 = null) { }
+    void TrustRdp(string host,string sha256) { }
+    void ForgetRdp(string host,string sha256) { }
     Task Embed(string id, Profile profile, RdpCredential credential, Action connected, CancellationToken token, Func<Task> loggedIn, Action<string> phase) => throw new NotSupportedException();
     void Position(string id, int x, int y, int width, int height) { }
     PasswordSafe Passwords { get; }
@@ -695,7 +695,7 @@ internal sealed class Controller(Store store, string local, Action<object> send,
                             remoteTab.Lifetime.Dispose();
                             if (check?.Temporary is { } oneTime)
                             {
-                                try { desktop.ForgetRdp(profile.Host,profile.Port,oneTime); }
+                                try { desktop.ForgetRdp(profile.Host,oneTime); }
                                 catch (Exception trustError) when (trustError is IOException or UnauthorizedAccessException or System.Security.SecurityException) { }
                             }
                         }
@@ -766,14 +766,14 @@ internal sealed class Controller(Store store, string local, Action<object> send,
                             throw new ServerError("rdpPinChanged");
                         return w with { RdpCertificates = pins };
                     }));
-                    // Withdraw the acceptance Sesway handed to the Windows client for this server.
+                    // Withdraw the acceptance Sesway handed to the Windows client, if it is still this certificate.
                     var unpinned = Get("endpoint");
                     var unpinnedSplit = unpinned.LastIndexOf(':');
-                    if (unpinnedSplit > 0 && int.TryParse(unpinned[(unpinnedSplit+1)..],out var unpinnedPort))
+                    if (unpinnedSplit > 0)
                     {
-                        try { desktop.ForgetRdp(unpinned[..unpinnedSplit],unpinnedPort); }
+                        try { desktop.ForgetRdp(unpinned[..unpinnedSplit],Get("sha256")); }
                         catch (Exception trustError) when (trustError is IOException or UnauthorizedAccessException or System.Security.SecurityException
-                            or InvalidDataException) { }
+                            or InvalidDataException or FormatException) { }
                     }
                     break;
                 case "forget":
@@ -989,7 +989,7 @@ internal sealed class Controller(Store store, string local, Action<object> send,
         if (certificate.Trusted) return new(true,Verified:true);
         var answer = await Ask(id,"rdpCertificate",new { endpoint,certificate },token);
         if (answer == "once")
-            return Handed(certificate) ? new(false,Verified:true,Temporary:certificate.Sha1) : new(false);
+            return Handed(certificate) ? new(false,Verified:true,Temporary:certificate.Sha256) : new(false);
         if (answer != "save" || !certificate.Current) throw new OperationCanceledException();
         await Task.Run(() => store.Update(w =>
         {
@@ -1003,10 +1003,10 @@ internal sealed class Controller(Store store, string local, Action<object> send,
         // The Windows client checks this record against the certificate on its own connection.
         bool Handed(RdpCertificate c)
         {
-            if (c.Sha1.Length != 40 || !c.Current) return false;
+            if (c.Sha256.Length != 64 || !c.Current) return false;
             try
             {
-                desktop.TrustRdp(profile.Host,profile.Port,c.Sha1);
+                desktop.TrustRdp(profile.Host,c.Sha256);
                 return true;
             }
             catch (Exception trustError) when (trustError is IOException or UnauthorizedAccessException or System.Security.SecurityException
