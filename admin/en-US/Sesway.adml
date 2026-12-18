@@ -13,7 +13,7 @@
       <string id="DisableTools">Disable tools</string>
       <string id="DisableLegacy">Disable legacy SSH algorithms</string>
       <string id="ForcePasteConfirmation">Require paste confirmation</string>
-      <string id="DisableUpdates">Disable in-app updates</string>
+      <string id="DisableUpdates">Disable in-app updates and the GitHub release check</string>
       <string id="SharedProfiles">Shared profiles</string>
     </stringTable>
     <presentationTable>

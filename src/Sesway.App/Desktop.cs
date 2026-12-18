@@ -34,6 +34,38 @@ internal sealed class Desktop(Window window, EmbeddedRdp rdp, PasswordSafe passw
     }
 
     public string SaveFile(string name) => Pick(new SaveFileDialog { FileName = name, OverwritePrompt = true });
+
+    public IReadOnlyList<(string Key, IReadOnlyDictionary<string,object> Values)> PuttySessions()
+    {
+        using var root = Registry.CurrentUser.OpenSubKey(@"Software\SimonTatham\PuTTY\Sessions");
+        if (root == null) return [];
+        List<(string,IReadOnlyDictionary<string,object>)> sessions = [];
+        foreach (var name in root.GetSubKeyNames().Take(1000))
+        {
+            using var key = root.OpenSubKey(name);
+            if (key == null) continue;
+            Dictionary<string,object> values = [];
+            foreach (var field in new[] { "HostName","PortNumber","UserName","Protocol","PublicKeyFile","PingIntervalSecs","ProxyMethod" })
+                if (key.GetValue(field,null,RegistryValueOptions.DoNotExpandEnvironmentNames) is { } value) values[field] = value;
+            sessions.Add((name,values));
+        }
+        return sessions;
+    }
+
+    private static readonly System.Net.Http.HttpClient github = new() { Timeout = TimeSpan.FromSeconds(15), MaxResponseContentBufferSize = 1024 * 1024 };
+
+    // Anonymous request with a fixed user agent. Nothing about this PC or its profiles is sent.
+    public async Task<string?> LatestRelease(CancellationToken token)
+    {
+        using var request = new System.Net.Http.HttpRequestMessage(System.Net.Http.HttpMethod.Get, Release.Latest);
+        request.Headers.UserAgent.ParseAdd("Sesway");
+        request.Headers.Accept.ParseAdd("application/vnd.github+json");
+        using var response = await github.SendAsync(request, token);
+        return response.IsSuccessStatusCode ? await response.Content.ReadAsStringAsync(token) : null;
+    }
+
+    public void OpenRelease(string url) =>
+        Process.Start(new ProcessStartInfo(url) { UseShellExecute = true })?.Dispose();
     public string ReadClipboard() => Clipboard.GetText();
     public Sesway.Ssh.ITerminal StartShell(Sesway.Core.Profile profile, uint cols, uint rows) =>
         new ConPty(profile, cols, rows);

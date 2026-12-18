@@ -4,7 +4,7 @@ import { el, button, input, t, state, call, modal, icon } from './ui.js';
 // Everything a person reads here is built at display time from the current workspace.
 
 const groups = {
-  sessions:['connect','disconnect','rdp','rdpCertificate','forget','forgetRdp','elevate','sudoRevoke','forgetSudo'],
+  sessions:['connect','disconnect','gateway','rdp','rdpCertificate','forget','forgetRdp','elevate','sudoRevoke','forgetSudo'],
   profiles:['save','remove','folder','import','export'],
   secrets:['saveSecret','forgetSecret','copySecret','master','hello','lock','installKey','renameKey','addAgent',
     'changePhrase','importKey','generateKey','removeKey'],
