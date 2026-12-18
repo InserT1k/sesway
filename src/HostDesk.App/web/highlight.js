@@ -22,7 +22,7 @@ export function highlight(tab) {
     const accent = palette.accent;
     const command = raw.slice(x);
     let first = true;
-    CodeMirror.runMode(command,tab.profile.powerShell ? 'powershell' : 'shell',(token,style) => {
+    HostDeskEditor.highlightPrompt(command,!!tab.profile.powerShell,(token,style) => {
       const shade = style?.includes('string') ? palette.ansi[3] : style === 'comment' ? palette['text.muted'] :
         first || style === 'builtin' || style === 'keyword' ? accent :
         style === 'variable-2' || token.startsWith('-') ? palette.ansi[4] : null;

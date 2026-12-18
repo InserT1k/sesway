@@ -48,22 +48,35 @@ export async function documentEditor(tab,{ name,title,load,write,create = false,
   },'Download','icon');
   const reload = button('reloadFile',() => read(true),'RefreshCw','icon');
   const host = el('div','editorHost');
-  const editor = CodeMirror(host,{
-    value:'',theme:'hostdesk',lineNumbers:prefs.numbers,lineWrapping:prefs.wrap,tabSize:prefs.tab,
-    indentUnit:prefs.tab,indentWithTabs:!prefs.spaces,matchBrackets:true,autoCloseBrackets:prefs.brackets,
-    readOnly:true,dragDrop:false,screenReaderLabel:title,maxHighlightLength:5000,
-    extraKeys:{
-      'Ctrl-S':commit,'Ctrl-F':showFind,'Ctrl-H':showFind,'Ctrl-G':goTo,'Ctrl-/':'toggleComment',
-      'F3':() => seek(false),'Shift-F3':() => seek(true),
-      Tab:cm => cm.somethingSelected() ? cm.indentSelection('add') :
-        cm.execCommand(prefs.spaces ? 'insertSoftTab' : 'insertTab'),
-      'Shift-Tab':cm => cm.indentSelection('subtract'),
-      'Ctrl-M':() => mode.focus(),
-      Esc:() => { if (!find.hidden) { find.hidden = true; editor.refresh(); } else ui.dismiss(); }
-    }
-  });
+  const {EditorView,EditorState,Compartment,SearchQuery,undo,redo,isolateHistory} = HostDeskEditor;
+  const preferences = new Compartment(), access = new Compartment();
   let snapshot,baseline,dirty = false,working = false;
-  function value() { return editor.getValue(eol.value === 'CRLF' ? '\r\n' : '\n'); }
+  const permission = locked => [EditorState.readOnly.of(locked),EditorView.editable.of(!locked)];
+  function documentState(doc) {
+    return EditorState.create({doc,extensions:[
+      access.of(permission(true)),
+      preferences.of(HostDeskEditor.options(mode.value,prefs)),
+      HostDeskEditor.base(title,{
+        'Ctrl-s':commit,'Ctrl-f':showFind,'Ctrl-h':showFind,'Ctrl-g':goTo,
+        F3:() => seek(false),'Shift-F3':() => seek(true),
+        'Ctrl-m':() => mode.focus(),
+        Escape:() => { if (!find.hidden) find.hidden = true; else ui.dismiss(); }
+      }),
+      EditorView.updateListener.of(event => {
+        if (event.docChanged) check();
+        else if (event.selectionSet) update();
+      })
+    ]});
+  }
+  const editor = new EditorView({parent:host,state:documentState('')});
+  function value() {
+    const doc = editor.state.doc;
+    return doc.sliceString(0,doc.length,eol.value === 'CRLF' ? '\r\n' : '\n');
+  }
+  function selection() {
+    const {from,to} = editor.state.selection.main;
+    return editor.state.sliceDoc(from,to);
+  }
   function changed(next) {
     if (dirty === next) return;
     dirty = next;
@@ -71,38 +84,34 @@ export async function documentEditor(tab,{ name,title,load,write,create = false,
     call('dirty',{ value:dirty }).catch(() => {});
   }
   function update() {
-    const pos = editor.getCursor();
+    const pos = editor.state.selection.main.head;
+    const doc = editor.state.doc;
+    const line = doc.lineAt(pos);
     status.textContent = [dirty ? '● '+t('unsaved') : '',snapshot?.bom ? 'UTF-8 BOM' : 'UTF-8',
-      snapshot?.mode, (pos.line+1)+':'+(pos.ch+1),editor.lineCount()+' '+t('lines')].filter(Boolean).join('   ·   ');
+      snapshot?.mode,line.number+':'+(pos-line.from+1),doc.lines+' '+t('lines')].filter(Boolean).join('   ·   ');
     status.classList.toggle('warning',dirty);
     save.disabled = working || !snapshot || !(dirty || create || composer);
     local.disabled = working || !snapshot;
   }
   function check() {
-    if (snapshot && !working) changed(!editor.isClean(baseline) || eol.value !== snapshot.eol);
+    if (snapshot && !working) changed(!editor.state.doc.eq(baseline) || eol.value !== snapshot.eol);
     update();
   }
   function apply() {
-    editor.setOption('mode',mode.value);
-    editor.setOption('lineWrapping',prefs.wrap);
-    editor.setOption('lineNumbers',prefs.numbers);
-    editor.setOption('indentUnit',prefs.tab);
-    editor.setOption('tabSize',prefs.tab);
-    editor.setOption('indentWithTabs',!prefs.spaces);
-    editor.setOption('autoCloseBrackets',prefs.brackets);
-    editor.getWrapperElement().style.fontSize = prefs.size+'px';
-    editor.refresh();
+    editor.dispatch({effects:preferences.reconfigure(HostDeskEditor.options(mode.value,prefs))});
+    editor.dom.style.fontSize = prefs.size+'px';
+    editor.requestMeasure();
     try { localStorage.setItem('editorPrefs',JSON.stringify(prefs)); } catch { }
   }
   function busy(value) {
     working = value;
     ui.toolbar.inert = tools.inert = find.inert = working;
-    editor.setOption('readOnly',working || !snapshot);
+    editor.dispatch({effects:access.reconfigure(permission(working || !snapshot))});
     update();
   }
   const discard = () => !dirty || confirmAction('discard',title,'discardChanges');
   ui.guard = discard;
-  ui.signal.addEventListener('abort',() => { changed(false); editor.getWrapperElement().remove(); });
+  ui.signal.addEventListener('abort',() => { changed(false); editor.destroy(); });
   async function read(force) {
     if (working || (force && !await discard())) return;
     busy(true);
@@ -113,9 +122,8 @@ export async function documentEditor(tab,{ name,title,load,write,create = false,
       snapshot = { ...file,eol:file.text.includes('\r\n') ? 'CRLF' : 'LF' };
       eol.value = snapshot.eol;
       mode.value = detect(name,file.text);
-      editor.setValue(file.text);
-      editor.clearHistory();
-      baseline = editor.changeGeneration(true);
+      editor.setState(documentState(file.text));
+      baseline = editor.state.doc;
       changed(false);
       apply();
       ui.message();
@@ -123,7 +131,7 @@ export async function documentEditor(tab,{ name,title,load,write,create = false,
         ui.message(t('mixedLines'),'warning');
     } catch (error) {
       ui.message(t(error),'error',button('retry',() => read(force),'RefreshCw'));
-    } finally { busy(false); editor.focus(); }
+    } finally { if (!ui.signal.aborted) { busy(false); editor.focus(); } }
   }
   async function commit() {
     if (save.disabled || working) return;
@@ -141,72 +149,87 @@ export async function documentEditor(tab,{ name,title,load,write,create = false,
       const result = await write(content,snapshot,backup.checked);
       if (composer) { changed(false); ui.dialog.close(); return; }
       snapshot = { ...result,eol:eol.value };
-      baseline = editor.changeGeneration(true);
+      baseline = editor.state.doc;
+      editor.dispatch({annotations:isolateHistory.of('full')});
       changed(false);
       create = false;
       reload.hidden = false;
       ui.message(t('saved'),'accent');
     } catch (error) {
       ui.message(t(error)+(error === 'invalid' ? '' : ' '+t('verifyResult')),'error');
-    } finally { ui.saving = false; busy(false); editor.focus(); }
+    } finally { ui.saving = false; if (!ui.signal.aborted && ui.dialog.open) { busy(false); editor.focus(); } }
   }
   function showFind() {
     find.hidden = false;
-    if (editor.somethingSelected() && editor.getSelection().length < 512) query.value = editor.getSelection();
+    const text = selection();
+    if (text && text.length < 512) query.value = text;
     query.focus();
     query.select();
-    editor.refresh();
+    editor.requestMeasure();
+  }
+  function matches(from = 0,to = editor.state.doc.length) {
+    const search = query.value;
+    const test = exact.checked ? text => text === search : text => text.toLowerCase() === search.toLowerCase();
+    return new SearchQuery({search,literal:true,caseSensitive:exact.checked,test}).getCursor(editor.state,from,to);
   }
   function seek(backward) {
     if (!query.value) return showFind();
-    const cursor = pos => editor.getSearchCursor(query.value,pos,!exact.checked);
-    let match = cursor(editor.getCursor(backward ? 'from' : 'to'));
-    if (!match.find(backward)) {
-      match = cursor(backward ? { line:editor.lastLine(),ch:Infinity } : { line:0,ch:0 });
-      if (!match.find(backward)) { count.textContent = t('nothing'); return; }
+    function first(cursor) {
+      const match = cursor.next();
+      if (!match.done) return match.value;
     }
+    function last(cursor) {
+      let result;
+      for (let item = cursor.next(); !item.done; item = cursor.next()) result = item.value;
+      return result;
+    }
+    const {from,to} = editor.state.selection.main;
+    const match = backward ? last(matches(0,from)) || last(matches()) :
+      first(matches(to)) || first(matches());
+    if (!match) { count.textContent = t('nothing'); return; }
     count.textContent = '';
-    editor.setSelection(match.from(),match.to());
-    editor.scrollIntoView(match.from(),70);
+    editor.dispatch({selection:{anchor:match.from,head:match.to},
+      effects:EditorView.scrollIntoView(match.from,{y:'center'})});
   }
   function replace(all) {
     if (!query.value || !snapshot || working) return;
+    const insert = replacement.value;
     if (!all) {
-      if (editor.getSelection() === query.value || !exact.checked && editor.getSelection().toLowerCase() === query.value.toLowerCase())
-        editor.replaceSelection(replacement.value);
+      const text = selection();
+      if (text === query.value || !exact.checked && text.toLowerCase() === query.value.toLowerCase())
+        editor.dispatch(editor.state.replaceSelection(insert),{userEvent:'input.replace'});
       return seek(false);
     }
-    const cursor = editor.getSearchCursor(query.value,{ line:0,ch:0 },!exact.checked);
-    const matches = [];
-    while (cursor.findNext()) {
-      if (matches.length >= 10000 || matches.length * replacement.value.length > 1048576) {
+    const cursor = matches(),changes = [];
+    let length = editor.state.doc.length;
+    for (let item = cursor.next(); !item.done; item = cursor.next()) {
+      const {from,to} = item.value;
+      length += insert.length-(to-from);
+      if (changes.length >= 10000 || length > 1048576 || (changes.length+1)*insert.length > 1048576) {
         count.textContent = t('manyResources'); return;
       }
-      matches.push([cursor.from(),cursor.to()]);
+      changes.push({from,to,insert});
     }
-    editor.operation(() => {
-      for (const [from,to] of matches.reverse()) editor.replaceRange(replacement.value,from,to);
-    });
-    count.textContent = String(matches.length);
+    if (changes.length) editor.dispatch({changes,userEvent:'input.replace.all',annotations:isolateHistory.of('full')});
+    count.textContent = String(changes.length);
   }
   async function goTo() {
-    const line = input('line',editor.getCursor().line+1,'number');
+    const line = input('line',editor.state.doc.lineAt(editor.state.selection.main.head).number,'number');
     line.min = 1;
-    line.max = editor.lineCount();
+    line.max = editor.state.doc.lines;
     line.required = true;
     if (await modal('line',[line],[['cancel',''],['goLine','yes','primary']],line,() => line.reportValidity())) {
-      editor.setCursor(Number(line.value)-1,0); editor.focus();
+      editor.dispatch({selection:{anchor:editor.state.doc.line(Number(line.value)).from},scrollIntoView:true});
+      editor.focus();
     }
   }
   mode.onchange = apply;
   eol.onchange = check;
-  editor.on('changes',check);
-  editor.on('cursorActivity',update);
   query.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); seek(e.shiftKey); } };
   find.append(query,replacement,el('label','row',exact,t('case')),count,
     button('previousMatch',() => seek(true),'ChevronUp','icon'),button('next',() => seek(false),'ChevronDown','icon'),
     button('replaceText',() => replace(false)),button('replaceAll',() => replace(true)),
-    button('close',() => { find.hidden = true; editor.focus(); editor.refresh(); },'X','icon'));
+    button('close',() => { find.hidden = true; editor.focus(); editor.requestMeasure(); },'X','icon'));
   for (const [key,values] of [['size',[11,12,13,14,15,16,18,20,24]],['tab',[2,4,8]]]) {
     const field = choice(key === 'size' ? 'fontSize' : 'indent',values.map(n => [n,String(n)]),prefs[key]);
     field.onchange = () => { prefs[key] = Number(field.value); apply(); };
@@ -218,10 +241,10 @@ export async function documentEditor(tab,{ name,title,load,write,create = false,
     field.onchange = () => { prefs[key] = field.checked; apply(); };
     tools.append(el('label','row',field,t(key)));
   }
-  ui.toolbar.append(mode,button('undo',() => editor.undo(),'Undo2','icon','Ctrl+Z'),
-    button('redo',() => editor.redo(),'Redo2','icon','Ctrl+Y'),button('findText',showFind,'Search','icon','Ctrl+F'),
+  ui.toolbar.append(mode,button('undo',() => undo(editor),'Undo2','icon','Ctrl+Z'),
+    button('redo',() => redo(editor),'Redo2','icon','Ctrl+Y'),button('findText',showFind,'Search','icon','Ctrl+F'),
     button('line',goTo,'Hash','icon','Ctrl+G'),button('editorSettings',() => {
-      tools.hidden = !tools.hidden; editor.refresh();
+      tools.hidden = !tools.hidden; editor.requestMeasure();
     },'Settings2','icon'),reload,el('span','grow'),local,save);
   reload.hidden = create || composer;
   box.append(tools,find,host);
@@ -252,7 +275,7 @@ export async function documentEditor(tab,{ name,title,load,write,create = false,
           formatted = (source.match(/^\s*<\?xml[^?]*\?>\s*/)?.[0] || '')+new XMLSerializer().serializeToString(xml);
         } else return ui.message(t('syntaxFormats'),'hint');
         if (formatted.length > 524288) throw Error();
-        editor.replaceRange(formatted,{line:0,ch:0},{line:editor.lineCount(),ch:0});
+        editor.dispatch({changes:{from:0,to:editor.state.doc.length,insert:formatted},annotations:isolateHistory.of('full')});
       } catch { ui.message(t('invalid')); }
     },'AlignLeft','icon'));
     ui.toolbar.append(button('compareEdits',() => {
@@ -285,9 +308,6 @@ export async function documentEditor(tab,{ name,title,load,write,create = false,
   }
   if (!config && !composer) ui.bottom.append(el('label','row',backup,t('backupBeforeSave')));
   ui.bottom.append(status,eol);
-  const observer = new ResizeObserver(() => editor.refresh());
-  observer.observe(host);
-  ui.signal.addEventListener('abort',() => observer.disconnect());
   await read(false);
 }
 

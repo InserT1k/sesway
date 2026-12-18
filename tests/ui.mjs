@@ -346,7 +346,7 @@ try {
   await page.getByRole('combobox',{ name:'Тип ресурсу' }).selectOption('configmaps');
   await click('Редагувати ключ');
   await click('Продовжити');
-  await page.locator('.CodeMirror').getByText(/8080/).first().waitFor();
+  await page.locator('.cm-editor').getByText(/8080/).first().waitFor();
   await page.keyboard.press('Control+a');
   await page.keyboard.insertText('port=8082\ntls=true\n');
   await page.keyboard.press('Control+s');
@@ -354,9 +354,9 @@ try {
   await page.locator('.workFeedback').getByText('Збережено',{exact:true}).waitFor();
   await dismiss();
   await click('Редагувати ConfigMap');
-  await page.locator('.CodeMirror').getByText(/8082/).first().waitFor();
-  await page.locator('.CodeMirror').getByText(/info/).first().waitFor();
-  await page.locator('.CodeMirror .cm-property').first().waitFor();
+  await page.locator('.cm-editor').getByText(/8082/).first().waitFor();
+  await page.locator('.cm-editor').getByText(/info/).first().waitFor();
+  await page.locator('.cm-editor .cm-property').first().waitFor();
   await page.keyboard.press('Control+a');
   await page.keyboard.insertText('{"level":"debug","app.conf":"port=8081"}');
   await page.keyboard.press('Control+s');
@@ -365,9 +365,9 @@ try {
   await dismiss();
   await dismiss();
   await openTool('Команда');
-  await page.locator('.CodeMirror').waitFor();
+  await page.locator('.cm-editor').waitFor();
   await page.keyboard.insertText('echo "test"');
-  await page.locator('.CodeMirror .cm-string').first().waitFor();
+  await page.locator('.cm-editor .cm-string').first().waitFor();
   await page.keyboard.press('Control+z');
   await dismiss();
   await page.locator('.xterm-helper-textarea').first().focus();
@@ -418,15 +418,31 @@ try {
   await click('Новий файл');
   await nameField().fill('settings.yaml');
   await click('Продовжити');
-  await page.locator('.CodeMirror').waitFor();
+  await page.locator('.cm-editor').waitFor();
   await page.keyboard.insertText('server:\n  host: localhost\n  port: 8080\n  tls: true\n# fixture\n');
   await page.keyboard.press('Control+s');
   await page.locator('.workFeedback').getByText('Збережено',{exact:true}).waitFor();
   assert.match(readFileSync(join(remote,'settings.yaml'),'utf8'),/port: 8080/);
   await page.keyboard.press('Control+f');
+  await page.getByPlaceholder('Знайти текст').fill('missing-value');
+  await page.getByPlaceholder('Знайти текст').press('Enter');
+  await page.locator('.findRow').getByText('Збігів немає').waitFor();
   await page.getByPlaceholder('Знайти текст').fill('8080');
+  await page.getByPlaceholder('Знайти текст').press('Enter');
+  await page.getByPlaceholder('Знайти текст').press('Shift+Enter');
+  assert.equal(await page.locator('.editorHost').evaluate(host => {
+    const view = HostDeskEditor.EditorView.findFromDOM(host.querySelector('.cm-content'));
+    const {from,to} = view.state.selection.main;
+    return view.state.sliceDoc(from,to);
+  }),'8080');
   await page.getByPlaceholder('Замінити',{ exact:true }).fill('8081');
   await click('Замінити все');
+  await page.locator('.cm-content').getByText('8081',{exact:false}).first().waitFor();
+  await page.locator('.cm-content').focus();
+  await page.keyboard.press('Control+z');
+  await page.locator('.cm-content').getByText('8080',{exact:false}).first().waitFor();
+  await page.keyboard.press('Control+y');
+  await page.locator('.cm-content').getByText('8081',{exact:false}).first().waitFor();
   await click('Перевірити синтаксис');
   await wait('Синтаксис перевірено');
   await click('Порівняти зміни');
@@ -439,7 +455,7 @@ try {
   assert.match(readFileSync(join(remote,'settings.yaml'),'utf8'),/port: 8081/);
   await dismiss();
   await page.locator('#files tr').filter({hasText:'settings.yaml'}).getByRole('button',{ name:'Редагувати файл' }).click();
-  await page.locator('.CodeMirror').getByText('8081',{ exact:false }).first().waitFor();
+  await page.locator('.cm-editor').getByText('8081',{ exact:false }).first().waitFor();
   writeFileSync(join(remote,'settings.yaml'),'external: 1');
   await page.keyboard.insertText('# secret-marker\n');
   await page.keyboard.press('Control+s');
@@ -526,6 +542,18 @@ try {
   const portable = JSON.parse(readFileSync(join(work,'received.bin'),'utf8'));
   assert.equal(portable.profiles[0].name,'web-01');
   assert.equal(portable.hosts,undefined);
+  writeFileSync(join(work,'payload.bin'),JSON.stringify({version:1,profiles:[
+    {name:'Desktop import',host:'localhost',user:'tester',port:3389,rdp:{drives:true,clipboard:true,admin:true}},
+    {name:'SSH import',host:'localhost',user:'tester',legacy:true}
+  ]}));
+  await click('Імпортувати JSON');
+  await page.getByText(/Імпорт вимикає/).waitFor();
+  await click('Імпортувати');
+  await page.locator('#tree').getByText('Desktop import').waitFor();
+  const sanitized = JSON.parse(readFileSync(join(work,'workspace.json'),'utf8')).profiles;
+  const rdp = sanitized.find(p => p.name === 'Desktop import').rdp;
+  assert.deepEqual([rdp.drives,rdp.clipboard,rdp.admin,sanitized.find(p=>p.name==='SSH import').legacy],[false,false,false,false]);
+  await click('Імпорт і експорт');
   writeFileSync(join(work,'payload.bin'),'Host lab-01\n User test\n HostName lab.example.test\n');
   await click('Імпортувати SSH config');
   await click('Імпортувати');

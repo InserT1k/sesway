@@ -76,7 +76,7 @@ public partial class App
             }
             await WaitFor("document.querySelector('#empty h1') && !document.body.hidden");
             step = "Offline CodeMirror and native resource counters";
-            await WaitFor("typeof CodeMirror === 'function' && document.querySelectorAll('footer .metric').length === 4");
+            await WaitFor("typeof HostDeskEditor?.EditorView === 'function' && document.querySelectorAll('footer .metric').length === 4");
             step = "WSL discovery and selection";
             var installed = WslDiscovery.Read();
             await WaitFor("document.querySelector('.wslLauncher .launcher')");

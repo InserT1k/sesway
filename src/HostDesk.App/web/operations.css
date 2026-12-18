@@ -68,19 +68,19 @@ button.mini:hover { background:var(--surface-3); border-color:currentColor; }
 .editorHost { flex:1; min-height:100px; overflow:hidden; user-select:text; }
 .editorOptions,.findRow { background:var(--surface-2); }
 .findRow input:not([type=checkbox]) { flex:1; min-width:95px; }
-.CodeMirror.cm-s-hostdesk { font:14px/1.58 "Cascadia Mono",monospace; background:var(--surface-1); color:var(--text-primary); height:100%; }
-.cm-s-hostdesk .CodeMirror-lines { padding:14px 0; }
-.cm-s-hostdesk .CodeMirror-gutters { background:var(--surface-2); border-right:1px solid var(--border-subtle); padding-inline:7px; }
-.cm-s-hostdesk .CodeMirror-linenumber { color:var(--hint); }
-.cm-s-hostdesk .CodeMirror-cursor { border-color:var(--accent); }
-.cm-s-hostdesk .CodeMirror-selected { background:color-mix(in srgb,var(--accent) 22%,transparent); }
-.cm-s-hostdesk .cm-string,.cm-s-hostdesk .cm-string-2,.cm-s-hostdesk .cm-quote { color:var(--warning); }
-.cm-s-hostdesk .cm-keyword,.cm-s-hostdesk .cm-atom,.cm-s-hostdesk .cm-def,.cm-s-hostdesk .cm-property,
-.cm-s-hostdesk .cm-tag,.cm-s-hostdesk .cm-builtin,.cm-s-hostdesk .cm-header { color:var(--accent); }
-.cm-s-hostdesk .cm-number,.cm-s-hostdesk .cm-meta,.cm-s-hostdesk .cm-attribute,.cm-s-hostdesk .cm-variable-2 { color:var(--code); }
-.cm-s-hostdesk .cm-comment { color:var(--hint); font-style:italic; }
-.cm-s-hostdesk .cm-error,.cm-s-hostdesk .cm-negative,.cm-s-hostdesk .cm-operator { color:var(--danger); }
-.cm-s-hostdesk .CodeMirror-matchingbracket { color:var(--accent)!important; background:var(--selection-bg); }
+.editorHost .cm-editor { height:100%; font-size:14px; background:var(--surface-1); color:var(--text-primary); }
+.editorHost .cm-editor.cm-focused { outline:1px solid var(--line); outline-offset:-1px; }
+.editorHost .cm-scroller { font-family:"Cascadia Mono",monospace; line-height:1.58; overflow:auto; }
+.editorHost .cm-content { padding:14px 0; caret-color:var(--accent); }
+.editorHost .cm-line { padding-inline:10px; }
+.editorHost .cm-gutters { background:var(--surface-2); color:var(--hint); border-right:1px solid var(--border-subtle); padding-inline:7px; }
+.editorHost .cm-content ::selection { background:color-mix(in srgb,var(--accent) 27%,transparent); color:inherit; }
+.editorHost .cm-string { color:var(--warning); }
+.editorHost .cm-keyword,.editorHost .cm-property { color:var(--accent); }
+.editorHost .cm-number { color:var(--code); }
+.editorHost .cm-comment { color:var(--hint); font-style:italic; }
+.editorHost .cm-error { color:var(--danger); }
+.editorHost .cm-matchingBracket { color:var(--accent); background:var(--selection-bg); }
 #files td .row { flex-wrap:nowrap; gap:1px; }
 #files td .icon { width:26px; height:28px; justify-content:center; }
 @media (max-width:760px) {
