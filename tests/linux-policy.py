@@ -5,16 +5,16 @@ import subprocess
 import tempfile
 
 assert os.geteuid() != 0, 'Run as a normal user'
-script = Path('src/HostDesk.Ssh/Linux/harden.sh').read_text()
-check = Path('src/HostDesk.Ssh/Linux/check.sh').read_text()
+script = Path('src/Sesway.Ssh/Linux/harden.sh').read_text()
+check = Path('src/Sesway.Ssh/Linux/check.sh').read_text()
 evidence = subprocess.check_output(['/bin/sh','-s'],input=check,text=True).splitlines()
 assert len(evidence) == 22 and len(set(line.split('\t')[0] for line in evidence)) == 22
 assert all(line.split('\t')[1] in ('unknown','review','pass') for line in evidence)
 
 with tempfile.TemporaryDirectory() as folder:
     root = Path(folder)
-    base = root/'var/lib/hostdesk-guard'
-    drop = root/'etc/ssh/sshd_config.d/00-hostdesk.conf'
+    base = root/'var/lib/sesway-guard'
+    drop = root/'etc/ssh/sshd_config.d/00-sesway.conf'
     for directory in ('etc/systemd/system','etc/default','etc/ufw','run/systemd/system','home','var/lib', 'mock', 'etc/ssh/sshd_config.d'):
         (root/directory).mkdir(parents=True)
     for name in ('etc/debian_version','etc/ufw/user.rules','etc/ufw/user6.rules','etc/default/ufw'):
@@ -30,11 +30,11 @@ with tempfile.TemporaryDirectory() as folder:
         'systemctl': '''case "$*" in
             *nftables*|*firewalld*) exit 3;;
             "enable --now"*) test "$FAIL" != timer;;
-            "reload ssh.service") test "$FAIL" != reload || test ! -e "$ROOT/etc/ssh/sshd_config.d/00-hostdesk.conf";;
+            "reload ssh.service") test "$FAIL" != reload || test ! -e "$ROOT/etc/ssh/sshd_config.d/00-sesway.conf";;
             esac''',
         'sshd': '''if [[ $1 == -T ]]; then
              if [[ $# == 1 ]]; then echo "authenticationmethods any"
-             else cat "$ROOT/etc/ssh/sshd_config.d/00-hostdesk.conf"; fi
+             else cat "$ROOT/etc/ssh/sshd_config.d/00-sesway.conf"; fi
              fi''',
         'ufw': '''case "$*" in
             status) echo "Status: $(cat "$ROOT/status")";;

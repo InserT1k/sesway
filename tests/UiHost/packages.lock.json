@@ -34,20 +34,20 @@
           "Microsoft.Extensions.Logging.Abstractions": "8.0.3"
         }
       },
-      "hostdesk.core": {
+      "sesway.core": {
         "type": "Project"
       },
-      "hostdesk.diagnostics": {
+      "sesway.diagnostics": {
         "type": "Project"
       },
-      "hostdesk.ssh": {
+      "sesway.ssh": {
         "type": "Project",
         "dependencies": {
-          "HostDesk.Core": "[1.0.0, )",
+          "Sesway.Core": "[1.0.0, )",
           "SSH.NET": "[2026.0.1, )"
         }
       },
-      "hostdesk.tools": {
+      "sesway.tools": {
         "type": "Project",
         "dependencies": {
           "DnsClient": "[1.8.0, )"

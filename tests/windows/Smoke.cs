@@ -2,7 +2,7 @@ using System.IO;
 using System.Text.Json;
 using Microsoft.Web.WebView2.Core;
 
-namespace HostDesk.App;
+namespace Sesway.App;
 
 // Compiled exclusively in the separate Windows CI smoke build.
 public partial class App
@@ -20,13 +20,13 @@ public partial class App
             var result = await OfflineInstaller.Prepare(signedPackage,Local,(version,publisher) =>
             {
                 var current = typeof(App).Assembly.GetName().Version!;
-                if (version != $"{current.Major}.{current.Minor}.{current.Build+1}" || publisher != "CN=HostDesk CI Fixture")
+                if (version != $"{current.Major}.{current.Minor}.{current.Build+1}" || publisher != "CN=Sesway CI Fixture")
                     throw new InvalidDataException("Unexpected signed update metadata.");
                 prompted = true;
                 return Task.FromResult(false);
             },default);
             if (result || !prompted) throw new InvalidOperationException("Expected a validated and cancelled update.");
-            var unsigned = Environment.GetEnvironmentVariable("HOSTDESK_SMOKE_UNSIGNED")!;
+            var unsigned = Environment.GetEnvironmentVariable("SESWAY_SMOKE_UNSIGNED")!;
             try
             {
                 await OfflineInstaller.Prepare(unsigned,Local,
@@ -76,7 +76,7 @@ public partial class App
             }
             await WaitFor("document.querySelector('#empty h1') && !document.body.hidden");
             step = "Offline CodeMirror and native resource counters";
-            await WaitFor("typeof HostDeskEditor?.EditorView === 'function' && document.querySelectorAll('footer .metric').length === 4");
+            await WaitFor("typeof SeswayEditor?.EditorView === 'function' && document.querySelectorAll('footer .metric').length === 4");
             step = "WSL discovery and selection";
             var installed = WslDiscovery.Read();
             await WaitFor("document.querySelector('.wslLauncher .launcher')");
@@ -89,8 +89,8 @@ public partial class App
             File.WriteAllText(Path.Combine(Report,"wsl.txt"),$"Launcher and discovery OK. Registered distributions: {installed.Names.Length}.");
             step = "Embedded RDP control, settings and event bindings";
             rdp.Position("test",300,110,640,480);
-            await rdp.Run("test",new HostDesk.Core.Profile("test","localhost","fixture",3389,
-                Rdp:new HostDesk.Core.Rdp(Gateway:"gateway.example.test")),HostDesk.Core.RdpCredential.Stored(Guid.NewGuid().ToString()),() => {},default,() => Task.CompletedTask,true);
+            await rdp.Run("test",new Sesway.Core.Profile("test","localhost","fixture",3389,
+                Rdp:new Sesway.Core.Rdp(Gateway:"gateway.example.test")),Sesway.Core.RdpCredential.Stored(Guid.NewGuid().ToString()),() => {},default,() => Task.CompletedTask,true);
             step = "RDP control reaches a loopback listener and reports a failed handshake";
             using (var listener = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback,0))
             using (var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(18)))
@@ -99,8 +99,8 @@ public partial class App
                 rdp.Position("",0,0,0,0);
                 listener.Start();
                 var port = ((System.Net.IPEndPoint)listener.LocalEndpoint).Port;
-                var connect = rdp.Run("test",new HostDesk.Core.Profile("test","127.0.0.1","fixture",port,
-                    Rdp:new HostDesk.Core.Rdp()),HostDesk.Core.RdpCredential.Entered(Guid.NewGuid().ToString(),false,true),() => {},deadline.Token,() => Task.CompletedTask);
+                var connect = rdp.Run("test",new Sesway.Core.Profile("test","127.0.0.1","fixture",port,
+                    Rdp:new Sesway.Core.Rdp()),Sesway.Core.RdpCredential.Entered(Guid.NewGuid().ToString(),false,true),() => {},deadline.Token,() => Task.CompletedTask);
                 var accepted = listener.AcceptTcpClientAsync(deadline.Token).AsTask();
                 if (await Task.WhenAny(connect,accepted)==connect) await connect;
                 using (var client = await accepted)
@@ -182,7 +182,7 @@ public partial class App
             }
             step = "Locking and unlocking a live console with DPAPI and master password";
             await appLock.VerifyLock();
-            step = "Offline updater rejects an unsigned HostDesk process";
+            step = "Offline updater rejects an unsigned Sesway process";
             try
             {
                 await OfflineInstaller.Prepare(Path.Combine(Local,"untrusted.msi"),Local,

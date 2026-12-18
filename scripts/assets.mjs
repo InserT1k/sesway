@@ -1,7 +1,7 @@
 import { build } from 'esbuild';
 import { copyFileSync, rmSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 
-const target = 'src/HostDesk.App/web/vendor';
+const target = 'src/Sesway.App/web/vendor';
 mkdirSync(target, { recursive: true });
 const files = {
   '@xterm/xterm': ['lib/xterm.js', 'css/xterm.css'],
@@ -19,7 +19,7 @@ for (const [pkg, sources] of Object.entries(files)) {
 
 const {metafile} = await build({
   entryPoints:['scripts/editor-lib.mjs'], outfile:target+'/editor-lib.js',
-  platform:'browser',format:'iife',globalName:'HostDeskEditor',target:'es2022',
+  platform:'browser',format:'iife',globalName:'SeswayEditor',target:'es2022',
   minify:true,bundle:true,metafile:true,legalComments:'inline'
 });
 // Keep the license for every dependency actually present in the bundle.

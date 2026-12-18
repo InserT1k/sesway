@@ -1,7 +1,7 @@
-using HostDesk.Core;
-using HostDesk.Ssh;
+using Sesway.Core;
+using Sesway.Ssh;
 using Renci.SshNet;
-using Session = HostDesk.Ssh.Session;
+using Session = Sesway.Ssh.Session;
 
 internal static class SudoFixture
 {
@@ -34,10 +34,10 @@ internal static class SudoFixture
         if (!privileges.Active || prompts != 1) throw new Exception("Missing grant");
         if (!(await Run(new("linuxProcesses"))).Text.Contains("sshd") || prompts != 1)
             throw new Exception("NOPASSWD process list");
-        var result = await Run(new("sudoRead",Name:"/etc/hostdesk.conf"));
+        var result = await Run(new("sudoRead",Name:"/etc/sesway.conf"));
         if (!result.Text.Contains("value=1") || prompts != 1) throw new Exception("File read");
         var revision = System.Text.Json.JsonDocument.Parse(result.Text).RootElement.GetProperty("revision").GetString()!;
-        var write = await Run(new("sudoWrite",Name:"/etc/hostdesk.conf",Value:"value=2",Revision:revision));
+        var write = await Run(new("sudoWrite",Name:"/etc/sesway.conf",Value:"value=2",Revision:revision));
         if (!write.Text.Contains("value=2")) throw new Exception("File write");
         async Task<System.Text.Json.JsonElement> DataFile()
         {

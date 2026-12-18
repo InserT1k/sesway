@@ -8,21 +8,21 @@ foreach ($tool in 'dotnet','node','npm.cmd') {
         throw "Missing $tool. Install the prerequisites in README.md and reopen PowerShell."
     }
 }
-function Invoke-HostDeskStep {
+function Invoke-SeswayStep {
     param([string]$Command, [string[]]$Arguments)
     & $Command @Arguments
     if ($LASTEXITCODE -ne 0) { throw "$Command failed ($LASTEXITCODE)." }
 }
-Invoke-HostDeskStep dotnet @('--version')
-Invoke-HostDeskStep npm.cmd @('ci','--ignore-scripts')
-Invoke-HostDeskStep npm.cmd @('run','assets')
-Invoke-HostDeskStep npm.cmd @('test')
-Invoke-HostDeskStep dotnet @('restore','--locked-mode')
-Invoke-HostDeskStep dotnet @('build','-c','Release','--no-restore')
-Invoke-HostDeskStep dotnet @('test','tests/HostDesk.Tests','-c','Release','--no-build','--filter','FullyQualifiedName!~ConnectionTests')
-Invoke-HostDeskStep dotnet @('publish','src/HostDesk.App','-c','Release','--no-build','--no-restore','-o','artifacts/app')
+Invoke-SeswayStep dotnet @('--version')
+Invoke-SeswayStep npm.cmd @('ci','--ignore-scripts')
+Invoke-SeswayStep npm.cmd @('run','assets')
+Invoke-SeswayStep npm.cmd @('test')
+Invoke-SeswayStep dotnet @('restore','--locked-mode')
+Invoke-SeswayStep dotnet @('build','-c','Release','--no-restore')
+Invoke-SeswayStep dotnet @('test','tests/Sesway.Tests','-c','Release','--no-build','--filter','FullyQualifiedName!~ConnectionTests')
+Invoke-SeswayStep dotnet @('publish','src/Sesway.App','-c','Release','--no-build','--no-restore','-o','artifacts/app')
 & (Join-Path $PSScriptRoot "bundle-webview2.ps1") -PublishDirectory artifacts/app
-Invoke-HostDeskStep node @('scripts/check-package.mjs','artifacts/app')
-$exe = (Resolve-Path 'artifacts/app/HostDesk.App.exe').Path
-Write-Host "HostDesk: $exe"
+Invoke-SeswayStep node @('scripts/check-package.mjs','artifacts/app')
+$exe = (Resolve-Path 'artifacts/app/Sesway.App.exe').Path
+Write-Host "Sesway: $exe"
 if ($Run) { Start-Process -FilePath $exe }

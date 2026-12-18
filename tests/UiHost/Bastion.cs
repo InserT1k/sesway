@@ -1,7 +1,7 @@
-using HostDesk.Core;
-using HostDesk.Ssh;
+using Sesway.Core;
+using Sesway.Ssh;
 using Renci.SshNet;
-using Session = HostDesk.Ssh.Session;
+using Session = Sesway.Ssh.Session;
 
 internal static class Bastion
 {
@@ -19,6 +19,6 @@ internal static class Bastion
         if (!files.Any(f => f.Name == "fixture")) throw new IOException("SFTP");
         var metrics = await inner.Execute(ServerPlan.Build(new("metrics")),token);
         if (!metrics.Text.Contains("cpu ") || !metrics.Text.Contains("mem ")) throw new IOException("metrics");
-        Console.WriteLine("PASS HostDesk SSH via OpenSSH gateway, both keys pinned, SFTP and Linux metrics");
+        Console.WriteLine("PASS Sesway SSH via OpenSSH gateway, both keys pinned, SFTP and Linux metrics");
     }
 }

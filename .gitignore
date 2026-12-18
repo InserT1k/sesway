@@ -5,4 +5,4 @@ artifacts/
 .vs/
 *.user
 TestResults/
-src/HostDesk.App/web/vendor/
+src/Sesway.App/web/vendor/

@@ -1,6 +1,6 @@
 from pathlib import Path
 import tempfile, runpy, zipfile
-ops = runpy.run_path('src/HostDesk.Ssh/Linux/files.py')
+ops = runpy.run_path('src/Sesway.Ssh/Linux/files.py')
 with tempfile.TemporaryDirectory() as tmp:
     root = Path(tmp).resolve()
     item = root/'example'
@@ -27,7 +27,7 @@ print("Forwarding from 127.0.0.1:43210 -> 80", flush=True)
 time.sleep(7)
 """)
     tool.chmod(0o700)
-    with subprocess.Popen([sys.executable, "-I", "src/HostDesk.Ssh/Linux/forward.py",
+    with subprocess.Popen([sys.executable, "-I", "src/Sesway.Ssh/Linux/forward.py",
                            "qa", "default", "/config", "app", "80"], stdin=subprocess.PIPE,
                           stdout=subprocess.PIPE, env={**os.environ, "PATH":tmp+os.pathsep+os.environ["PATH"]}) as child:
         assert child.stdout.readline() == b"43210\n"

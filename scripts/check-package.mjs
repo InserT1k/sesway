@@ -47,7 +47,7 @@ if (mode === 'installed') {
   writeFileSync(manifest,JSON.stringify(files,null,2)+'\n');
 }
 const mib = list => (list.reduce((sum,f) => sum+f.bytes,0)/1048576).toFixed(1);
-const summary = 'HostDesk '+mib(app)+' MiB, WebView2 '+mib(browser)+' MiB, total '+mib(files)+' MiB ('+files.length+' files)';
+const summary = 'Sesway '+mib(app)+' MiB, WebView2 '+mib(browser)+' MiB, total '+mib(files)+' MiB ('+files.length+' files)';
 console.log(summary);
 if (process.env.GITHUB_STEP_SUMMARY)
   writeFileSync(process.env.GITHUB_STEP_SUMMARY,(mode === 'installed' ? 'Verified installed files. ' : 'Audited package. ')+summary+'\n\n',{flag:'a'});

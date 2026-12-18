@@ -8,7 +8,7 @@ import { randomBytes } from 'node:crypto';
 import { once } from 'node:events';
 import assert from 'node:assert/strict';
 
-const root = mkdtempSync(join(tmpdir(),'hostdesk-'));
+const root = mkdtempSync(join(tmpdir(),'sesway-'));
 const work = join(root,'private');
 const remote = join(root,'server');
 mkdirSync(work);
@@ -20,7 +20,7 @@ const browser = await chromium.launch({ executablePath:process.env.CHROMIUM_PATH
 const errors = [];
 let host;
 async function launch(wsl = "fixture") {
-  host = spawn('dotnet',['tests/UiHost/bin/Release/net10.0/UiHost.dll',work],{ stdio:['pipe','pipe','inherit'],env:{...process.env,HOSTDESK_TEST_WSL:wsl} });
+  host = spawn('dotnet',['tests/UiHost/bin/Release/net10.0/UiHost.dll',work],{ stdio:['pipe','pipe','inherit'],env:{...process.env,SESWAY_TEST_WSL:wsl} });
   const page = await browser.newPage({ viewport:{ width:1280,height:800 } });
   page.setDefaultTimeout(15000);
   page.on('pageerror', error => { errors.push(error.message); console.error(error.message); });
@@ -37,11 +37,11 @@ async function launch(wsl = "fixture") {
   });
   await page.context().route('**/*', route => {
     const url = new URL(route.request().url());
-    if (url.hostname !== 'hostdesk.invalid') return route.abort();
+    if (url.hostname !== 'sesway.invalid') return route.abort();
     const file = basename(url.pathname);
-    return route.fulfill({ path:resolve('src/HostDesk.App/web',url.pathname.includes('/vendor/') ? 'vendor' : '', file) });
+    return route.fulfill({ path:resolve('src/Sesway.App/web',url.pathname.includes('/vendor/') ? 'vendor' : '', file) });
   });
-  await page.goto('https://hostdesk.invalid/index.html');
+  await page.goto('https://sesway.invalid/index.html');
   await page.locator('body:not([hidden])').waitFor();
   return page;
 }
@@ -431,7 +431,7 @@ try {
   await page.getByPlaceholder('Знайти текст').press('Enter');
   await page.getByPlaceholder('Знайти текст').press('Shift+Enter');
   assert.equal(await page.locator('.editorHost').evaluate(host => {
-    const view = HostDeskEditor.EditorView.findFromDOM(host.querySelector('.cm-content'));
+    const view = SeswayEditor.EditorView.findFromDOM(host.querySelector('.cm-content'));
     const {from,to} = view.state.selection.main;
     return view.state.sliceDoc(from,to);
   }),'8080');
@@ -665,7 +665,7 @@ try {
   assert.deepEqual(pins(),{});
   await page.keyboard.press('Escape');
   await page.locator('.pane.current .connectionPanel').getByRole('button',{name:'Reconnect'}).click();
-  await click('Trust in HostDesk');
+  await click('Trust in Sesway');
   for (let i=0;i<2;i++) {
     if (i) await privateLogin();
     await page.getByText(/matches the fingerprint saved/).waitFor();

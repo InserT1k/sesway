@@ -1,9 +1,9 @@
 $ErrorActionPreference = 'Stop'
-dotnet build src/HostDesk.App --no-restore -c Release -p:WindowsSmoke=true -o artifacts/native-test
+dotnet build src/Sesway.App --no-restore -c Release -p:WindowsSmoke=true -o artifacts/native-test
 if ($LASTEXITCODE) { throw 'Smoke build failed' }
 Copy-Item -LiteralPath 'artifacts/app/WebView2Runtime' -Destination 'artifacts/native-test/WebView2Runtime' -Recurse
 Copy-Item -LiteralPath 'artifacts/app/webview2-runtime.json' -Destination 'artifacts/native-test/'
-$process = Start-Process -FilePath 'artifacts/native-test/HostDesk.App.exe' -PassThru
+$process = Start-Process -FilePath 'artifacts/native-test/Sesway.App.exe' -PassThru
 if (!$process.WaitForExit(90000)) {
     $process.Kill()
     Write-Host "::error::Native smoke timed out"

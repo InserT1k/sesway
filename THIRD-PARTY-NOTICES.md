@@ -1,4 +1,4 @@
-# Сторонні компоненти HostDesk
+# Сторонні компоненти Sesway
 
 Код застосунку використовує SSH.NET 2026.0.1, BouncyCastle.Cryptography 2.7.0,
 Microsoft.Extensions.Logging.Abstractions 8.0.3 і DependencyInjection.Abstractions 8.0.2

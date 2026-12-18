@@ -1,7 +1,7 @@
 param([Parameter(Mandatory)][string]$Version)
 $ErrorActionPreference = 'Stop'
-$package = (Get-ChildItem "artifacts/HostDesk-$Version-win-x64-*.msi" | Select-Object -First 1).FullName
-$installed = Join-Path $env:ProgramFiles 'HostDesk'
+$package = (Get-ChildItem "artifacts/Sesway-$Version-win-x64-*.msi" | Select-Object -First 1).FullName
+$installed = Join-Path $env:ProgramFiles 'Sesway'
 if (!$package -or (Test-Path $installed)) { throw 'Expected a clean Windows runner and a built MSI.' }
 
 function Invoke-Installer([string]$Operation,[string]$Path,[string]$Name,[string]$Properties = '') {
@@ -11,7 +11,7 @@ function Invoke-Installer([string]$Operation,[string]$Path,[string]$Name,[string
     if ($process.ExitCode -ne 0) { throw "Windows Installer step $Name failed ($($process.ExitCode))." }
 }
 function Assert-BundledRuntimes {
-    foreach ($file in 'HostDesk.App.exe','coreclr.dll','hostfxr.dll','WebView2Runtime\msedgewebview2.exe') {
+    foreach ($file in 'Sesway.App.exe','coreclr.dll','hostfxr.dll','WebView2Runtime\msedgewebview2.exe') {
         if (!(Test-Path (Join-Path $installed $file) -PathType Leaf)) { throw "Installed payload is missing $file." }
     }
     $permissions = (Get-Acl "$installed\WebView2Runtime").GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier])
@@ -30,14 +30,14 @@ try {
     Assert-BundledRuntimes
     node scripts/check-package.mjs $installed installed
     if ($LASTEXITCODE) { throw 'MSI did not reproduce the audited payload.' }
-    $shortcut = Join-Path $env:ProgramData 'Microsoft\Windows\Start Menu\Programs\HostDesk.lnk'
+    $shortcut = Join-Path $env:ProgramData 'Microsoft\Windows\Start Menu\Programs\Sesway.lnk'
     if (!(Test-Path $shortcut)) { throw 'The default Start Menu shortcut is missing.' }
     $v = [Version]$Version
     if ($v.Build -lt 65535) {
         $nextVersion = "$($v.Major).$($v.Minor).$($v.Build + 1)"
         $upgrade = Join-Path $PWD 'artifacts/installer-upgrade.msi'
         $publish = (Resolve-Path artifacts/app).Path
-        wix build src/HostDesk.Installer/Package.wxs -arch x64 -d "Version=$nextVersion" -d "Publish=$publish" -o $upgrade
+        wix build src/Sesway.Installer/Package.wxs -arch x64 -d "Version=$nextVersion" -d "Publish=$publish" -o $upgrade
         if ($LASTEXITCODE) { throw 'Could not build upgrade package.' }
         Invoke-Installer '/i' $upgrade 'upgrade' 'NOSHORTCUT=1'
         $remove = $upgrade
@@ -46,6 +46,6 @@ try {
     }
 }
 finally {
-    if (Test-Path "$installed\HostDesk.App.exe") { Invoke-Installer '/x' $remove 'uninstall' }
+    if (Test-Path "$installed\Sesway.App.exe") { Invoke-Installer '/x' $remove 'uninstall' }
 }
-if (Test-Path "$installed\HostDesk.App.exe") { throw 'Uninstall left the executable installed.' }
+if (Test-Path "$installed\Sesway.App.exe") { throw 'Uninstall left the executable installed.' }

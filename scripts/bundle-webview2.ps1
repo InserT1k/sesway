@@ -9,7 +9,7 @@ $sha256 = $pin.sha256
 if ($Refresh -or $CheckCatalog) {
     . (Join-Path $PSScriptRoot 'webview2-catalog.ps1')
     try {
-        $candidate = Get-HostDeskRuntime -Minimum $pin
+        $candidate = Get-SeswayRuntime -Minimum $pin
         $update = [version]$candidate.version -gt [version]$pin.version
         Write-Host "::notice::Microsoft WebView2 Fixed x64 $($candidate.version) (pinned $version)"
         if ($Refresh -and $update) {
@@ -25,7 +25,7 @@ if ($Refresh -or $CheckCatalog) {
 }
 $publish = (Resolve-Path -LiteralPath $PublishDirectory).Path
 $destination = Join-Path $publish 'WebView2Runtime'
-$staging = Join-Path (Split-Path -Parent $publish) ('HostDesk-WebView2-' + [Guid]::NewGuid())
+$staging = Join-Path (Split-Path -Parent $publish) ('Sesway-WebView2-' + [Guid]::NewGuid())
 $null = New-Item -ItemType Directory -Path $staging
 try {
     $cab = Join-Path $staging 'webview2.cab'

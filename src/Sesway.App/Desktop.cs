@@ -1,0 +1,207 @@
+using Sesway.Core;
+using System.Security.Cryptography;
+using Sesway.Ssh;
+using System.Diagnostics;
+using System.IO;
+using System.Text;
+using System.Windows;
+using Microsoft.Win32;
+
+namespace Sesway.App;
+
+internal sealed class Desktop(Window window, EmbeddedRdp rdp, PasswordSafe passwords, AppLock appLock) : IDesktop
+{
+    public byte[] ProtectSession(byte[] value) => ProtectedData.Protect(value,null,DataProtectionScope.CurrentUser);
+    public byte[] UnprotectSession(byte[] value) => ProtectedData.Unprotect(value,null,DataProtectionScope.CurrentUser);
+    public WslCatalog WslList() => WslDiscovery.Read();
+    public Task<string> Resources() => LocalResources.Read();
+    public PasswordSafe Passwords => passwords;
+    public bool IsLocked => appLock.IsLocked;
+    public void Lock() => appLock.Lock();
+    public void Position(string id,int x,int y,int width,int height) => rdp.Position(id,x,y,width,height);
+    public Task Embed(string id, Sesway.Core.Profile profile, RdpCredential credential, Action connected, CancellationToken token, Func<Task> loggedIn, Action<string> phase)
+        => rdp.Run(id,profile,credential,connected,token,loggedIn,phase:phase);
+
+    private string Pick(FileDialog dialog) =>
+        dialog.ShowDialog(window) == true ? dialog.FileName : throw new OperationCanceledException();
+
+    public string OpenFile() => Pick(new OpenFileDialog());
+    public string[] OpenFiles()
+    {
+        var dialog = new OpenFileDialog { Multiselect = true };
+        Pick(dialog);
+        return dialog.FileNames;
+    }
+
+    public string SaveFile(string name) => Pick(new SaveFileDialog { FileName = name, OverwritePrompt = true });
+    public string ReadClipboard() => Clipboard.GetText();
+    public Sesway.Ssh.ITerminal StartShell(Sesway.Core.Profile profile, uint cols, uint rows) =>
+        new ConPty(profile, cols, rows);
+
+    public KeyVault Vault { get; } = new(
+        Path.Combine(AppFolders.Local, "Keys"),
+        bytes => ProtectedData.Protect(bytes, null, DataProtectionScope.CurrentUser),
+        bytes => ProtectedData.Unprotect(bytes, null, DataProtectionScope.CurrentUser));
+
+    public async Task Generate(string path, string algorithm, string comment)
+    {
+        if (File.Exists(path) || File.Exists(path + ".pub")) throw new IOException("exists");
+        if (algorithm is not ("ed25519" or "3072" or "4096") || comment.Any(char.IsControl))
+            throw new InvalidDataException();
+        var executable = Path.Combine(Environment.SystemDirectory,"OpenSSH","ssh-keygen.exe");
+        var start = new ProcessStartInfo(executable)
+        {
+            UseShellExecute = true,
+            ArgumentList = { "-o", "-a", "64", "-f", path, "-C", comment, "-t", algorithm == "ed25519" ? "ed25519" : "rsa" }
+        };
+        if (algorithm != "ed25519")
+        {
+            start.ArgumentList.Add("-b");
+            start.ArgumentList.Add(algorithm);
+        }
+        using var process = Process.Start(start) ?? throw new IOException();
+        await process.WaitForExitAsync();
+        if (process.ExitCode != 0) throw new IOException();
+    }
+
+    public async Task NativeAction(string action, string? file)
+    {
+        if (action == "elevate")
+        {
+            var classic = Path.Combine(Environment.SystemDirectory,"WindowsPowerShell","v1.0","powershell.exe");
+            using var shell = Process.Start(new ProcessStartInfo(classic)
+            {
+                UseShellExecute = true, Verb = "runas", Arguments = "-NoProfile",
+                WorkingDirectory = Environment.SystemDirectory
+            });
+            return;
+        }
+        if (file == null || !File.Exists(file)) throw new InvalidDataException();
+        var binary = action == "addAgent" ? "ssh-add.exe" : "ssh-keygen.exe";
+        var start = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory,"OpenSSH",binary))
+        {
+            UseShellExecute = true
+        };
+        if (action == "changePhrase")
+        {
+            start.ArgumentList.Add("-p");
+            start.ArgumentList.Add("-f");
+        }
+        start.ArgumentList.Add(file);
+        using var process = Process.Start(start) ?? throw new IOException();
+        await process.WaitForExitAsync();
+        if (process.ExitCode != 0) throw new IOException();
+    }
+
+    public void LaunchRdp(string content)
+    {
+        var client = Path.Combine(Environment.SystemDirectory, "mstsc.exe");
+        if (!File.Exists(client)) throw new FileNotFoundException(null, "mstsc.exe");
+        var folder = AppFolders.Local;
+        var temporary = Path.Combine(folder, Guid.NewGuid() + ".rdp");
+        var started = false;
+        try
+        {
+            File.WriteAllText(temporary, content, Encoding.Unicode);
+            using var process = Process.Start(new ProcessStartInfo(client)
+            {
+                UseShellExecute = false, ArgumentList = { temporary }
+            }) ?? throw new IOException();
+            started = true;
+            try { process.WaitForInputIdle(10000); }
+            catch (InvalidOperationException) { /* The client may already have exited. */ }
+        }
+        finally
+        {
+            if (started) Thread.Sleep(500);
+            File.Delete(temporary);
+        }
+    }
+
+    public Task<bool> PrepareUpdate(string file, string local, Func<string,string,Task<bool>> confirm, CancellationToken token)
+        => OfflineInstaller.Prepare(file,local,confirm,token);
+
+    public void Reveal(string path)
+    {
+        if (!File.Exists(path)) throw new FileNotFoundException();
+        var explorer = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows),"explorer.exe");
+        using var process = Process.Start(new ProcessStartInfo(explorer)
+        {
+            UseShellExecute = false, Arguments = $"/select,\"{path}\""
+        });
+    }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern bool SetWindowDisplayAffinity(IntPtr hwnd,uint affinity);
+    private bool privacy;
+    public bool CapturePrivacy(bool? enabled)
+    {
+        if (enabled is bool value)
+        {
+            if (!OperatingSystem.IsWindowsVersionAtLeast(10,0,19041) ||
+                !SetWindowDisplayAffinity(new System.Windows.Interop.WindowInteropHelper(window).Handle,value ? 0x11u : 0u))
+                throw new NotSupportedException();
+            if (value)
+                foreach (Window child in window.OwnedWindows.Cast<Window>().ToArray()) child.Close();
+            privacy = value;
+        }
+        return privacy;
+    }
+
+    private readonly System.Windows.Forms.NotifyIcon tray = new()
+    {
+        Icon = System.Drawing.SystemIcons.Warning, Text = "Sesway"
+    };
+    public void Alert(string text)
+    {
+        if (!tray.Visible)
+        {
+            tray.Visible = true;
+            window.Closed += (_,_) => tray.Dispose();
+        }
+        tray.ShowBalloonTip(8000,"Sesway",text,System.Windows.Forms.ToolTipIcon.Warning);
+    }
+
+    public Task<bool> HelloConsent() => Hello.Verify(window);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern uint GetClipboardSequenceNumber();
+    private uint? copied;
+    private void ClearSecret()
+    {
+        if (copied != null && copied == GetClipboardSequenceNumber()) Clipboard.Clear();
+        copied = null;
+    }
+
+    public void CopySecret(string text)
+    {
+        var data = new DataObject();
+        data.SetText(text);
+        data.SetData("ExcludeClipboardContentFromMonitorProcessing",new MemoryStream(new byte[4]));
+        Clipboard.SetDataObject(data,true);
+        var stamp = GetClipboardSequenceNumber();
+        copied = stamp;
+        window.Closing -= OnClosing;
+        window.Closing += OnClosing;
+        appLock.Locking -= OnLock;
+        appLock.Locking += OnLock;
+        _ = Expire(stamp);
+    }
+    private async Task Expire(uint stamp)
+    {
+        await Task.Delay(TimeSpan.FromSeconds(20));
+        for (var attempt=0; attempt<10 && stamp==copied; attempt++)
+        {
+            OnLock();
+            if (stamp == copied) await Task.Delay(250);
+        }
+    }
+
+    private void OnClosing(object? sender,System.ComponentModel.CancelEventArgs e) => OnLock();
+    private void OnLock()
+    {
+        try { ClearSecret(); }
+        catch (System.Runtime.InteropServices.COMException) { }
+    }
+    public void Copy(string text) => Clipboard.SetText(text);
+}

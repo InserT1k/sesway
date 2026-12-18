@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<policyDefinitionResources revision="1.0" schemaVersion="1.0" xmlns="http://schemas.microsoft.com/GroupPolicy/2006/07/PolicyDefinitions">
+  <displayName>Sesway</displayName>
+  <description>Sesway</description>
+  <resources>
+    <stringTable>
+      <string id="DisablePasswordSaving">Заборонити збереження й використання збережених паролів</string>
+      <string id="Sesway">Sesway</string>
+      <string id="DisableProfiles">Заборонити зміни профілів</string>
+      <string id="DisableRdp">Вимкнути RDP</string>
+      <string id="DisablePowerShell">Вимкнути PowerShell</string>
+      <string id="DisableWsl">Вимкнути WSL</string>
+      <string id="DisableTools">Вимкнути утиліти</string>
+      <string id="DisableLegacy">Заборонити застарілі алгоритми SSH</string>
+      <string id="ForcePasteConfirmation">Вимагати підтвердження вставки</string>
+      <string id="DisableUpdates">Заборонити оновлення з програми</string>
+      <string id="SharedProfiles">Спільні профілі</string>
+    </stringTable>
+    <presentationTable>
+      <presentation id="SharedProfiles">
+        <textBox refId="SharedProfilesPath"><label>Шлях до спільного файла JSON або теки</label></textBox>
+      </presentation>
+    </presentationTable>
+  </resources>
+</policyDefinitionResources>

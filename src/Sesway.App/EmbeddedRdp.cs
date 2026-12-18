@@ -1,0 +1,183 @@
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Forms.Integration;
+using Sesway.Core;
+using Forms = System.Windows.Forms;
+
+namespace Sesway.App;
+
+// The system Remote Desktop ActiveX control runs on the same STA as the WPF window.
+// Each session owns a child HWND. WebView reports the visible part of its tab in DIPs.
+internal sealed class EmbeddedRdp(Grid root)
+{
+    private sealed class Client(string clsid) : Forms.AxHost(clsid)
+    {
+        public object Instance => GetOcx() ?? throw new InvalidOperationException();
+    }
+
+    private static readonly Guid Events = new("336d5562-efa8-482e-8cb3-c5c0fc7a7db6");
+    private readonly Dictionary<string,WindowsFormsHost> hosts = [];
+    private string visible = "";
+    private Rect bounds;
+    public bool Locked { get; set; }
+
+    [DllImport("user32.dll")]
+    private static extern bool SetWindowPos(IntPtr hwnd,IntPtr after,int x,int y,int cx,int cy,uint flags);
+
+    public void Position(string id,int x,int y,int width,int height)
+    {
+        visible = id;
+        bounds = new(x,y,width,height);
+        Refresh();
+    }
+
+    private static void Raise(WindowsFormsHost host)
+    {
+        if (host.IsVisible && host.Handle != IntPtr.Zero)
+            SetWindowPos(host.Handle,IntPtr.Zero,0,0,0,0,0x13);
+    }
+
+    public void Refresh()
+    {
+        foreach (var (id,host) in hosts)
+        {
+            if (Locked || visible != id || bounds.Width < 100 || bounds.Height < 80)
+            {
+                host.Visibility = Visibility.Hidden;
+                continue;
+            }
+            host.Margin = new Thickness(bounds.X,bounds.Y,0,0);
+            host.Width = bounds.Width;
+            host.Height = bounds.Height;
+            host.Visibility = Visibility.Visible;
+            Raise(host);
+            // WPF and WebView2 may re-order their child windows during layout.
+            _ = host.Dispatcher.InvokeAsync(() =>
+            {
+                if (!Locked && visible==id && hosts.GetValueOrDefault(id)==host) Raise(host);
+            },System.Windows.Threading.DispatcherPriority.Loaded);
+        }
+    }
+
+    public async Task Run(string id,Profile p,RdpCredential credential, Action connected,CancellationToken token,Func<Task> loggedIn,
+        bool testOnly = false,Action<string>? phase = null)
+    {
+        var settings = p.Rdp!;
+        var type = Type.GetTypeFromProgID("MsRdpClient10NotSafeForScripting")
+            ?? Type.GetTypeFromProgID("MsRdpClient9NotSafeForScripting")
+            ?? Type.GetTypeFromCLSID(new Guid("A0C63C30-F08D-4AB4-907C-34905D770C7D"))
+            ?? throw new FileNotFoundException(null,"mstsc.exe");
+        using var client = new Client(type.GUID.ToString()) { Dock=Forms.DockStyle.Fill };
+        using var host = new WindowsFormsHost
+        {
+            HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top,
+            Width = 640, Height = 480, Child = client
+        };
+        var end = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var transportReady = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Action onConnected = () => transportReady.TrySetResult();
+        var login = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        object? instance = null;
+        Action onLogin = () => login.TrySetResult();
+        Action<int> disconnected = reason => end.TrySetResult(reason);
+        Action<int> fatal = code => end.TrySetResult(-Math.Abs(code));
+        Panel.SetZIndex(host,10);
+        hosts.Add(id,host);
+        try
+        {
+            root.Children.Add(host);
+            root.UpdateLayout();
+            client.CreateControl();
+            instance = client.Instance;
+            Refresh();
+            dynamic rdp = instance;
+            rdp.Server = p.Host;
+            var identity = settings.Identity(p.User);
+            rdp.UserName = identity.User;
+            if (identity.Domain.Length > 0) rdp.Domain = identity.Domain;
+            rdp.DesktopWidth = settings.Width;
+            rdp.DesktopHeight = settings.Height;
+            rdp.ColorDepth = 32;
+            dynamic advanced = rdp.AdvancedSettings8;
+            advanced.RDPPort = p.Port;
+            advanced.EnableCredSspSupport = true;
+            advanced.AuthenticationLevel = credential.AuthenticationLevel;
+            advanced.SmartSizing = true;
+            advanced.RedirectClipboard = settings.Clipboard;
+            advanced.RedirectDrives = settings.Drives;
+            advanced.ConnectToAdministerServer = settings.Admin;
+            advanced.EnableAutoReconnect = false;
+            advanced.singleConnectionTimeout = 30;
+            advanced.overallConnectionTimeout = 45;
+            if (settings.Gateway != "")
+            {
+                dynamic transport = rdp.TransportSettings2;
+                transport.GatewayHostname = settings.Gateway;
+                transport.GatewayUsageMethod = (uint)1;
+                transport.GatewayProfileUsageMethod = (uint)1;
+            }
+            // Fail closed before supplying a credential, including when the control rejected a setting.
+            if ((uint)advanced.AuthenticationLevel != credential.AuthenticationLevel || !(bool)advanced.EnableCredSspSupport)
+                throw new InvalidOperationException();
+            if (credential.Password.Length != 0) advanced.ClearTextPassword = credential.Password;
+            ComEventsHelper.Combine(instance,Events,2,onConnected);
+            ComEventsHelper.Combine(instance,Events,10,fatal);
+            ComEventsHelper.Combine(instance,Events,3,onLogin);
+            ComEventsHelper.Combine(instance,Events,4,disconnected);
+            if (testOnly) return;
+            token.ThrowIfCancellationRequested();
+            phase?.Invoke("rdpOpening");
+            rdp.Connect();
+            Refresh();
+            await Task.WhenAny(transportReady.Task,login.Task,end.Task).WaitAsync(TimeSpan.FromSeconds(50),token);
+            if (!end.Task.IsCompleted && !login.Task.IsCompleted)
+            {
+                phase?.Invoke("rdpSigningIn");
+                Refresh();
+                await Task.WhenAny(login.Task,end.Task).WaitAsync(TimeSpan.FromSeconds(120),token);
+            }
+            if (login.Task.IsCompletedSuccessfully && !end.Task.IsCompleted)
+            {
+                connected();
+                Refresh();
+                await loggedIn();
+            }
+            int reason = await end.Task.WaitAsync(token);
+            if (login.Task.IsCompletedSuccessfully && reason is 0 or 1 or 2 or 3) return;
+            int extended = 0;
+            string description = "";
+            try
+            {
+                extended = (int)rdp.ExtendedDisconnectReason;
+                if (reason > 0) description = (string)rdp.GetErrorDescription((uint)reason,(uint)extended) ?? "";
+            }
+            catch (Exception) { /* Some Windows clients only provide the numeric code. */ }
+            throw new RdpFailure(reason,extended,description);
+        }
+        catch (TimeoutException) { throw new RdpFailure(0,0,"",true); }
+        catch (Exception e) when (!testOnly && e is not OperationCanceledException and not RdpFailure)
+        {
+            throw new RdpFailure(e.HResult,0,"");
+        }
+        finally
+        {
+            if (instance != null)
+            {
+                try
+                {
+                    ComEventsHelper.Remove(instance,Events,2,onConnected);
+                    ComEventsHelper.Remove(instance,Events,10,fatal);
+                    ComEventsHelper.Remove(instance,Events,3,onLogin);
+                    ComEventsHelper.Remove(instance,Events,4,disconnected);
+                    dynamic control = instance;
+                    if (control.Connected != 0) control.Disconnect();
+                }
+                catch (Exception) { /* The native client may have already disconnected. */ }
+            }
+            hosts.Remove(id);
+            root.Children.Remove(host);
+        }
+    }
+}

@@ -1,0 +1,176 @@
+const bridge = window.chrome.webview;
+const pending = new Map();
+let sequence = 0;
+let language;
+let translations;
+let shared = [];
+export let state;
+export let colors;
+export const $ = selector => document.querySelector(selector);
+export const t = key => translations[language][key] ?? key;
+export const date = value => new Date(value).toLocaleString(language);
+export const post = data => bridge.postMessage(data);
+
+export function call(op, payload = {}) {
+  return new Promise((resolve, reject) => {
+    const seq = ++sequence;
+    const message = { op, seq, ...payload };
+    if (JSON.stringify(message).length > 1900000) return reject('invalid');
+    pending.set(seq, { resolve, reject });
+    post(message);
+  });
+}
+
+bridge.addEventListener('message', ({ data }) => {
+  if (data.seq) {
+    const callback = pending.get(data.seq);
+    if (!callback) return;
+    pending.delete(data.seq);
+    if (data.error) callback.reject(data.error);
+    else callback.resolve(data.data);
+  } else {
+    window.dispatchEvent(new CustomEvent('session', { detail: data }));
+  }
+});
+
+export async function init() {
+  const read = name => fetch(name + '.json').then(response => response.json());
+  const [uk, en, palette] = await Promise.all(['uk', 'en', 'tokens'].map(read));
+  colors = palette;
+  translations = { uk, en };
+  shared = (await call('sharedProfiles')).map(profile => ({ ...profile,shared:true }));
+  await update('load');
+}
+
+export async function update(op, payload) {
+  state = await call(op, payload);
+  const managedIds = new Set(shared.map(p => p.id));
+  state.profiles = [...state.profiles.filter(p => !managedIds.has(p.id)),...shared];
+  language = state.language;
+  document.documentElement.lang = language;
+  document.body.classList.remove('light','dark');
+  document.body.classList.add(state.theme);
+  document.body.classList.toggle('compactMode',preference('display',{}).compact === true);
+  for (const [key, color] of Object.entries(colors[state.theme]))
+    if (key !== 'ansi') document.body.style.setProperty('--' + key.replaceAll('.', '-'), color);
+  for (const key of ['sidebar','files']) document.body.style.setProperty('--' + key, state[key] + 'px');
+  window.dispatchEvent(new Event('workspace'));
+}
+
+export function preference(key,initial = []) {
+  try { return JSON.parse(state.preferences?.[key]) ?? initial; } catch { return initial; }
+}
+export async function remember(name,data) {
+  const value = JSON.stringify(data);
+  await call('preference',{name,value});
+  state.preferences ??= {};
+  state.preferences[name] = value;
+}
+export function settings(changes) {
+  const { theme, language, darkTerminal, pasteProtection, sidebar, files } = state;
+  return update('settings', { theme, language, darkTerminal, pasteProtection, sidebar, files, bindings:state.bindings, ...changes });
+}
+
+export function el(tag, className = '', ...children) {
+  const node = document.createElement(tag);
+  node.className = className;
+  node.append(...children);
+  return node;
+}
+
+export function icon(name) {
+  return lucide.createElement(lucide.icons[name]);
+}
+
+// Sesway mark: a route between two sessions. Same geometry as docs/brand/sesway-mark-small.svg.
+const mark = [['path',{d:'M17.6 6.6h-7.5a2.7 2.7 0 0 0 0 5.4h3.8a2.7 2.7 0 0 1 0 5.4H6.4'}]];
+export function logo() {
+  const node = lucide.createElement(mark);
+  node.classList.add('mark');
+  return node;
+}
+
+export function button(key, action, symbol, className = '', shortcut = '') {
+  const b = el('button', className);
+  if (shortcut && state?.bindings[key]) shortcut = state.bindings[key];
+  b.type = 'button';
+  b.title = t(key) + (shortcut ? ' · ' + shortcut : '');
+  b.setAttribute('aria-label', b.title);
+  if (symbol) b.append(icon(symbol));
+  if (!b.classList.contains('icon')) b.append(t(key));
+  b.onclick = action;
+  return b;
+}
+
+export function input(key, value = '', type = 'text') {
+  const field = el('input');
+  field.type = type;
+  field.value = value;
+  field.placeholder = t(key);
+  field.setAttribute('aria-label', t(key));
+  field.maxLength = 1024;
+  field.autocomplete = 'off';
+  field.spellcheck = false;
+  return field;
+}
+
+export function notify(error) {
+  const dialog = [...document.querySelectorAll('dialog[open] form')].at(-1);
+  if (dialog && error && error !== 'cancelled') {
+    dialog.querySelector('.notice')?.remove();
+    dialog.prepend(el('p','error notice',t(error)));
+    return;
+  }
+  const bar = $('#notice');
+  bar.hidden = !error || error === 'cancelled';
+  if (!bar.hidden) bar.replaceChildren(el('span','',t(error)), button('close', () => notify(), 'X', 'icon'));
+}
+window.addEventListener('unhandledrejection', event => notify(typeof event.reason === 'string' ? event.reason : 'failed'));
+
+export function modal(title, content, actions, focus, validate) {
+  const dialog = el('dialog');
+  const buttons = el('div','buttons');
+  const form = el('form','',el('h2','',t(title)), ...content, buttons);
+  form.noValidate = true;
+  dialog.setAttribute('aria-label', t(title));
+  dialog.append(form);
+  document.body.append(dialog);
+  let submitting = false;
+  for (const [label, value, style] of actions) {
+    const b = button(label, () => dialog.close(value), null, style);
+    if ((style === 'primary' || style === 'submit') && validate) {
+      b.value = value;
+      b.type = 'submit';
+      b.onclick = null;
+      form.onsubmit = async event => {
+        event.preventDefault();
+        if (submitting) return;
+        submitting = true;
+        const choice = event.submitter?.value || value;
+        for (const control of buttons.children) control.disabled = true;
+        form.setAttribute('aria-busy','true');
+        try { if (await validate()) dialog.close(choice); }
+        finally {
+          submitting = false;
+          for (const control of buttons.children) control.disabled = false;
+          form.removeAttribute('aria-busy');
+        }
+      };
+    }
+    buttons.append(b);
+  }
+  if (!form.onsubmit) form.onsubmit = event => event.preventDefault();
+  dialog.showModal();
+  dialog.addEventListener('cancel', event => { if (submitting) event.preventDefault(); });
+  (focus || buttons.firstChild).focus();
+  return new Promise(resolve => {
+    dialog.onclose = () => {
+      dialog.remove();
+      resolve(dialog.returnValue);
+    };
+  });
+}
+
+export async function confirmAction(title, text, label) {
+  return (await modal(title, [el('pre','',text)], [['cancel',''],[label,'yes','danger']])) === 'yes';
+}
