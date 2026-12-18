@@ -16,16 +16,15 @@ function Assert-Language([string]$Expected) {
     if ($value -ne $Expected) { throw "Installer language is '$value', expected '$Expected'." }
 }
 . "$PSScriptRoot/../../scripts/msi.ps1"
-function Assert-ProductLanguage([string]$Path,[int]$Expected) {
-    $code = [SeswayMsi]::Query($Path, "SELECT ``Value`` FROM ``Property`` WHERE ``Property``='ProductCode'")
-    $language = [SeswayMsi]::ProductInfo($code, 'Language')
-    if ([int]$language -ne $Expected) { throw "Installed product language is $language, expected $Expected." }
-}
 function Assert-PackageLayout([string]$Path) {
     $storage = [SeswayMsi]::Query($Path, "SELECT ``Name`` FROM ``_Storages`` WHERE ``Name``='1058'")
     if ($storage -ne '1058') { throw 'The Ukrainian language transform is not embedded.' }
     $text = [SeswayMsi]::Query($Path, "SELECT ``Description`` FROM ``ActionText`` WHERE ``Action``='InstallFiles'")
     if ($text -ne 'Copying new files') { throw "Progress text for InstallFiles is '$text'." }
+    $text = [SeswayMsi]::Query($Path, "SELECT ``Description`` FROM ``ActionText`` WHERE ``Action``='InstallFiles'", ':1058')
+    if ($text -ne 'Копіювання нових файлів') { throw "Ukrainian progress text for InstallFiles is '$text'." }
+    $language = [SeswayMsi]::Query($Path, "SELECT ``Value`` FROM ``Property`` WHERE ``Property``='ProductLanguage'", ':1058')
+    if ($language -ne '1058') { throw "The Ukrainian transform sets ProductLanguage to '$language'." }
 }
 function Assert-BundledRuntimes {
     foreach ($file in 'Sesway.App.exe','wpfgfx_cor3.dll','WebView2Loader.dll','web\index.html','WebView2Runtime\msedgewebview2.exe') {
@@ -65,7 +64,6 @@ try {
         if ($LASTEXITCODE) { throw 'The Ukrainian transform changed the installed payload.' }
         if (Test-Path $shortcut) { throw 'The NOSHORTCUT property was ignored.' }
         Assert-Language 'en'
-        Assert-ProductLanguage $upgrade 1058
     }
 }
 finally {

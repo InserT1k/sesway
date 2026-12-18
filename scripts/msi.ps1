@@ -22,7 +22,7 @@ public static class SeswayMsi {
     [DllImport("msi.dll", CharSet = CharSet.Unicode)] static extern uint MsiSummaryInfoSetPropertyW(IntPtr info, uint property, uint type, int number, IntPtr time, string value);
     [DllImport("msi.dll")] static extern uint MsiSummaryInfoPersist(IntPtr info);
     [DllImport("msi.dll")] static extern uint MsiDatabaseCommit(IntPtr db);
-    [DllImport("msi.dll", CharSet = CharSet.Unicode)] static extern uint MsiGetProductInfoW(string product, string property, StringBuilder value, ref uint length);
+    [DllImport("msi.dll", CharSet = CharSet.Unicode)] static extern uint MsiDatabaseApplyTransformW(IntPtr db, string transform, int errors);
     [DllImport("msi.dll")] static extern uint MsiCloseHandle(IntPtr handle);
 
     static void Check(uint code, string what) { if (code != 0) throw new InvalidOperationException(what + " failed with Windows Installer error " + code + "."); }
@@ -64,10 +64,11 @@ public static class SeswayMsi {
         } finally { MsiCloseHandle(db); }
     }
 
-    // First column of the first row, or null.
-    public static string Query(string packagePath, string query) {
+    // First column of the first row, or null. transform may name an embedded one, such as ":1058".
+    public static string Query(string packagePath, string query, string transform = null) {
         IntPtr db = Open(packagePath, false), view = IntPtr.Zero, record = IntPtr.Zero;
         try {
+            if (transform != null) Check(MsiDatabaseApplyTransformW(db, transform, 0), "Applying " + transform);
             Check(MsiDatabaseOpenViewW(db, query, out view), "Query");
             Check(MsiViewExecute(view, IntPtr.Zero), "Query");
             if (MsiViewFetch(view, out record) != 0) return null;
@@ -77,11 +78,6 @@ public static class SeswayMsi {
         } finally { MsiCloseHandle(record); MsiCloseHandle(view); MsiCloseHandle(db); }
     }
 
-    public static string ProductInfo(string productCode, string property) {
-        uint length = 256; var value = new StringBuilder((int)length);
-        Check(MsiGetProductInfoW(productCode, property, value, ref length), "Reading product " + property);
-        return value.ToString();
-    }
 }
 '@
 }
