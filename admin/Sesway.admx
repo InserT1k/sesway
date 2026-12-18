@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="utf-8"?>
+<policyDefinitions revision="1.0" schemaVersion="1.0" xmlns="http://schemas.microsoft.com/GroupPolicy/2006/07/PolicyDefinitions">
+  <policyNamespaces>
+    <target prefix="sesway" namespace="Sesway.Policies"/>
+    <using prefix="windows" namespace="Microsoft.Policies.Windows"/>
+  </policyNamespaces>
+  <resources minRequiredRevision="1.0"/>
+  <categories><category name="Sesway" displayName="$(string.Sesway)"/></categories>
+  <policies>
+    <policy name="DisablePasswordSaving" class="Machine" displayName="$(string.DisablePasswordSaving)" key="Software\Policies\Sesway" valueName="DisablePasswordSaving">
+      <parentCategory ref="Sesway"/>
+      <supportedOn ref="windows:SUPPORTED_Windows_10_0"/>
+      <enabledValue><decimal value="1"/></enabledValue>
+      <disabledValue><decimal value="0"/></disabledValue>
+    </policy>
+    <policy name="DisableProfiles" class="Machine" displayName="$(string.DisableProfiles)" key="Software\Policies\Sesway" valueName="DisableProfiles">
+      <parentCategory ref="Sesway"/>
+      <supportedOn ref="windows:SUPPORTED_Windows_10_0"/>
+      <enabledValue><decimal value="1"/></enabledValue>
+      <disabledValue><decimal value="0"/></disabledValue>
+    </policy>
+    <policy name="DisableRdp" class="Machine" displayName="$(string.DisableRdp)" key="Software\Policies\Sesway" valueName="DisableRdp">
+      <parentCategory ref="Sesway"/>
+      <supportedOn ref="windows:SUPPORTED_Windows_10_0"/>
+      <enabledValue><decimal value="1"/></enabledValue>
+      <disabledValue><decimal value="0"/></disabledValue>
+    </policy>
+    <policy name="DisablePowerShell" class="Machine" displayName="$(string.DisablePowerShell)" key="Software\Policies\Sesway" valueName="DisablePowerShell">
+      <parentCategory ref="Sesway"/>
+      <supportedOn ref="windows:SUPPORTED_Windows_10_0"/>
+      <enabledValue><decimal value="1"/></enabledValue>
+      <disabledValue><decimal value="0"/></disabledValue>
+    </policy>
+    <policy name="DisableWsl" class="Machine" displayName="$(string.DisableWsl)" key="Software\Policies\Sesway" valueName="DisableWsl">
+      <parentCategory ref="Sesway"/>
+      <supportedOn ref="windows:SUPPORTED_Windows_10_0"/>
+      <enabledValue><decimal value="1"/></enabledValue>
+      <disabledValue><decimal value="0"/></disabledValue>
+    </policy>
+    <policy name="DisableTools" class="Machine" displayName="$(string.DisableTools)" key="Software\Policies\Sesway" valueName="DisableTools">
+      <parentCategory ref="Sesway"/>
+      <supportedOn ref="windows:SUPPORTED_Windows_10_0"/>
+      <enabledValue><decimal value="1"/></enabledValue>
+      <disabledValue><decimal value="0"/></disabledValue>
+    </policy>
+    <policy name="DisableLegacy" class="Machine" displayName="$(string.DisableLegacy)" key="Software\Policies\Sesway" valueName="DisableLegacy">
+      <parentCategory ref="Sesway"/>
+      <supportedOn ref="windows:SUPPORTED_Windows_10_0"/>
+      <enabledValue><decimal value="1"/></enabledValue>
+      <disabledValue><decimal value="0"/></disabledValue>
+    </policy>
+    <policy name="ForcePasteConfirmation" class="Machine" displayName="$(string.ForcePasteConfirmation)" key="Software\Policies\Sesway" valueName="ForcePasteConfirmation">
+      <parentCategory ref="Sesway"/>
+      <supportedOn ref="windows:SUPPORTED_Windows_10_0"/>
+      <enabledValue><decimal value="1"/></enabledValue>
+      <disabledValue><decimal value="0"/></disabledValue>
+    </policy>
+    <policy name="DisableUpdates" class="Machine" displayName="$(string.DisableUpdates)" key="Software\Policies\Sesway" valueName="DisableUpdates">
+      <parentCategory ref="Sesway"/>
+      <supportedOn ref="windows:SUPPORTED_Windows_10_0"/>
+      <enabledValue><decimal value="1"/></enabledValue>
+      <disabledValue><decimal value="0"/></disabledValue>
+    </policy>
+    <policy name="SharedProfiles" class="Machine" displayName="$(string.SharedProfiles)"
+            key="Software\Policies\Sesway" presentation="$(presentation.SharedProfiles)">
+      <parentCategory ref="Sesway"/>
+      <supportedOn ref="windows:SUPPORTED_Windows_10_0"/>
+      <elements>
+        <text id="SharedProfilesPath" valueName="SharedProfiles" required="true"/>
+      </elements>
+    </policy>
+  </policies>
+</policyDefinitions>

@@ -1,4 +1,4 @@
-name: Build HostDesk for Windows
+name: Build Sesway for Windows
 on:
   push:
     branches: ['**']
@@ -41,7 +41,7 @@ jobs:
       - name: Linux unit and integration tests
         shell: bash
         run: |
-          if ! dotnet test tests/HostDesk.Tests -c Release --no-build --logger 'trx;LogFileName=linux.trx' --results-directory artifacts; then
+          if ! dotnet test tests/Sesway.Tests -c Release --no-build --logger 'trx;LogFileName=linux.trx' --results-directory artifacts; then
             python3 - <<'PY'
           import xml.etree.ElementTree as ET
           root = ET.parse('artifacts/linux.trx')
@@ -73,7 +73,7 @@ jobs:
       - run: dotnet restore --locked-mode
       - name: Resolve release version
         run: |
-          $version = (dotnet msbuild src/HostDesk.App -nologo -getProperty:Version).Trim()
+          $version = (dotnet msbuild src/Sesway.App -nologo -getProperty:Version).Trim()
           if (!$version -or $LASTEXITCODE) { throw 'Could not read the application version.' }
           if ($env:GITHUB_REF_TYPE -eq 'tag') {
             if ($env:GITHUB_REF_NAME -notmatch '^v(\d+\.\d+\.\d+)$') { throw 'Expected vMAJOR.MINOR.PATCH' }
@@ -83,7 +83,7 @@ jobs:
       - run: dotnet build -c Release --no-restore -p:Version=$env:APP_VERSION
       - name: Windows unit tests
         run: |
-          dotnet test tests/HostDesk.Tests -c Release --no-build --filter "FullyQualifiedName!~ConnectionTests" --logger "trx;LogFileName=windows.trx" --results-directory artifacts
+          dotnet test tests/Sesway.Tests -c Release --no-build --filter "FullyQualifiedName!~ConnectionTests" --logger "trx;LogFileName=windows.trx" --results-directory artifacts
           if ($LASTEXITCODE) {
             [xml]$results = Get-Content artifacts/windows.trx -Raw
             foreach ($case in $results.TestRun.Results.UnitTestResult) {
@@ -94,10 +94,10 @@ jobs:
             exit 1
           }
       - run: dotnet list package --vulnerable --include-transitive --no-restore
-      - run: dotnet publish src/HostDesk.App -c Release --no-restore --no-build -o artifacts/app
+      - run: dotnet publish src/Sesway.App -c Release --no-restore --no-build -o artifacts/app
       - run: New-Item -ItemType Directory -Force artifacts/audit
       - run: npm sbom --sbom-format=cyclonedx --omit=dev > artifacts/audit/npm.cdx.json
-      - run: dotnet list src/HostDesk.App package --format json --include-transitive --no-restore > artifacts/audit/nuget.json
+      - run: dotnet list src/Sesway.App package --format json --include-transitive --no-restore > artifacts/audit/nuget.json
       - name: Bundle Microsoft WebView2 Fixed Version
         env:
           REFRESH_WEBVIEW2: ${{ github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.refresh_webview2 && github.ref_type == 'branch') }}
@@ -110,8 +110,8 @@ jobs:
       - id: package
         run: ./scripts/package.ps1 -Version $env:APP_VERSION
         env:
-          HOSTDESK_PFX: ${{ startsWith(github.ref, 'refs/tags/v') && secrets.HOSTDESK_PFX || '' }}
-          HOSTDESK_PFX_PASSWORD: ${{ startsWith(github.ref, 'refs/tags/v') && secrets.HOSTDESK_PFX_PASSWORD || '' }}
+          SESWAY_PFX: ${{ startsWith(github.ref, 'refs/tags/v') && secrets.SESWAY_PFX || '' }}
+          SESWAY_PFX_PASSWORD: ${{ startsWith(github.ref, 'refs/tags/v') && secrets.SESWAY_PFX_PASSWORD || '' }}
           TIMESTAMP_URL: ${{ vars.TIMESTAMP_URL }}
       - name: Test quiet installation, upgrade and uninstall
         if: github.ref_type == 'branch'
@@ -135,7 +135,7 @@ jobs:
       - name: Upload package inventory and checksums
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: HostDesk-package-audit
+          name: Sesway-package-audit
           path: artifacts/audit
           if-no-files-found: error
       - name: Upload Windows installer
@@ -154,8 +154,8 @@ jobs:
           INSTALLER_URL: ${{ steps.installer.outputs.artifact-url }}
         run: |
           @(
-            '## HostDesk for Windows x64'
-            "- [Download portable ZIP]($env:PORTABLE_URL) and run HostDesk.App.exe from the extracted folder."
+            '## Sesway for Windows x64'
+            "- [Download portable ZIP]($env:PORTABLE_URL) and run Sesway.App.exe from the extracted folder."
             "- [Download MSI installer]($env:INSTALLER_URL) for a system-wide installation."
             '- The full ZIP and MSI include .NET and WebView2.'
             "- [Compact ZIP]($env:COMPACT_URL) includes .NET and requires an existing Microsoft Edge WebView2 Runtime."
@@ -168,7 +168,7 @@ jobs:
         if: github.ref_type == 'tag'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: HostDesk-win-x64-${{ steps.package.outputs.mode }}
+          name: Sesway-win-x64-${{ steps.package.outputs.mode }}
           path: |
             ${{ steps.package.outputs.zip }}
             ${{ steps.package.outputs.msi }}
@@ -181,7 +181,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: always()
         with:
-          name: HostDesk-Windows-smoke
+          name: Sesway-Windows-smoke
           path: artifacts/smoke
   release:
     if: startsWith(github.ref, 'refs/tags/v')
@@ -192,7 +192,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          pattern: HostDesk-win-x64-*
+          pattern: Sesway-win-x64-*
           merge-multiple: true
       - run: gh release create "$GITHUB_REF_NAME" *.zip *.msi --repo "$GITHUB_REPOSITORY" --verify-tag --draft --generate-notes
         env:

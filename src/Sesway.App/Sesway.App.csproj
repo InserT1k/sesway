@@ -1,0 +1,78 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <OutputType>WinExe</OutputType>
+    <ApplicationIcon>Sesway.ico</ApplicationIcon>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <PlatformTarget>x64</PlatformTarget>
+    <SelfContained>true</SelfContained>
+    <SatelliteResourceLanguages>uk;uk-UA;en;en-US</SatelliteResourceLanguages>
+    <CopyOutputSymbolsToPublishDirectory>false</CopyOutputSymbolsToPublishDirectory>
+    <Version>0.11.0</Version>
+  </PropertyGroup>
+  <ItemGroup>
+    <Using Remove="System.Windows.Forms" />
+    <Using Remove="System.Drawing" />
+    <ProjectReference Include="../Sesway.Ssh/Sesway.Ssh.csproj" />
+    <ProjectReference Include="../Sesway.Tools/Sesway.Tools.csproj" />
+    <ProjectReference Include="../Sesway.Diagnostics/Sesway.Diagnostics.csproj" />
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4402.50" />
+    <Content Include="web/*.js;web/*.css;web/*.html;web/en.json;web/uk.json;web/tokens.json;web/build.json;web/vendor/*.js;web/vendor/*.css;web/vendor/*.woff2;web/vendor/*-LICENSE.txt" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../../THIRD-PARTY-NOTICES.md" Link="THIRD-PARTY-NOTICES.md" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <PropertyGroup Condition="'$(WindowsSmoke)' == 'true'">
+    <DefineConstants>$(DefineConstants);WINDOWS_SMOKE</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(WindowsSmoke)' == 'true'">
+    <Compile Include="../../tests/windows/Smoke.cs" />
+    <Compile Include="../../tests/RdpListener.cs" />
+    <Compile Include="../../tests/windows/RdpPrompt.cs" />
+  </ItemGroup>
+  <Target Name="HashInterface" BeforeTargets="PrepareForBuild">
+    <ItemGroup>
+      <Guarded Include="web/*.js;web/*.html;web/*.css;web/en.json;web/uk.json;web/tokens.json;web/vendor/*.js;web/vendor/*.css;web/vendor/*.woff2" Exclude="web/build.json" />
+    </ItemGroup>
+    <GetFileHash Files="@(Guarded)" Algorithm="SHA256">
+      <Output TaskParameter="Items" ItemName="CheckedInterface" />
+    </GetFileHash>
+    <MakeDir Directories="$(IntermediateOutputPath)" />
+    <WriteLinesToFile File="$(IntermediateOutputPath)interface.sha256" Lines="@(CheckedInterface->'%(FileHash) %(Identity)')" Overwrite="true" WriteOnlyWhenDifferent="true" />
+    <ItemGroup>
+      <EmbeddedResource Include="$(IntermediateOutputPath)interface.sha256" LogicalName="Sesway.interface.sha256" />
+    </ItemGroup>
+  </Target>
+  <Target Name="VerifyPublishedInterface" AfterTargets="Publish">
+    <ReadLinesFromFile File="$(IntermediateOutputPath)interface.sha256">
+      <Output TaskParameter="Lines" ItemName="OriginalHashes" />
+    </ReadLinesFromFile>
+    <VerifyFileHash File="$(PublishDir)$([System.String]::Copy('%(OriginalHashes.Identity)').Substring(65))"
+                    Hash="$([System.String]::Copy('%(OriginalHashes.Identity)').Substring(0,64))" Algorithm="SHA256" />
+  </Target>
+  <Target Name="ExcludeDeveloperFiles" AfterTargets="ComputeFilesToPublish">
+    <ItemGroup>
+      <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)" Condition="'%(ResolvedFileToPublish.Extension)' == '.pdb' Or '%(ResolvedFileToPublish.Extension)' == '.xml'" />
+    </ItemGroup>
+  </Target>
+  <Target Name="PublishRuntimeNotices" AfterTargets="Publish" DependsOnTargets="ResolveFrameworkReferences" Condition="'$(SelfContained)' == 'true'">
+    <ItemGroup>
+      <DotNetRuntimePack Include="@(ResolvedRuntimePack)" Condition="'%(ResolvedRuntimePack.FrameworkName)' == 'Microsoft.NETCore.App'" />
+      <DesktopRuntimePack Include="@(ResolvedRuntimePack)" Condition="'%(ResolvedRuntimePack.FrameworkName)' == 'Microsoft.WindowsDesktop.App'" />
+      <RuntimeNotice Include="@(DotNetRuntimePack->'%(PackageDirectory)/LICENSE.TXT')">
+        <PublishedName>dotnet-license.txt</PublishedName>
+      </RuntimeNotice>
+      <RuntimeNotice Include="@(DotNetRuntimePack->'%(PackageDirectory)/THIRD-PARTY-NOTICES.TXT')">
+        <PublishedName>dotnet-third-party-notices.txt</PublishedName>
+      </RuntimeNotice>
+      <RuntimeNotice Include="@(DesktopRuntimePack->'%(PackageDirectory)/LICENSE')">
+        <PublishedName>windows-desktop-license.txt</PublishedName>
+      </RuntimeNotice>
+    </ItemGroup>
+    <Copy SourceFiles="@(RuntimeNotice)" DestinationFiles="@(RuntimeNotice->'$(PublishDir)licenses/%(PublishedName)')" />
+  </Target>
+  <Target Name="CheckAssets" BeforeTargets="Build" Condition="!Exists('web/vendor/xterm.js')">
+    <Error Text="Run npm ci and npm run assets in the repository root." />
+  </Target>
+</Project>

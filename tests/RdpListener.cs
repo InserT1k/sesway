@@ -6,7 +6,7 @@ using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 
-namespace HostDesk.Tests;
+namespace Sesway.Tests;
 
 // Loopback-only RDP negotiation. No CredSSP, accounts, credentials or desktop.
 internal sealed class RdpListener : IDisposable

@@ -1,0 +1,34 @@
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package Name="Sesway" Manufacturer="Sesway" Version="$(var.Version)"
+           UpgradeCode="D972777D-D1C1-41BC-A542-F4CC06682622" Scope="perMachine">
+    <MajorUpgrade DowngradeErrorMessage="A newer version of Sesway is installed." />
+    <MediaTemplate EmbedCab="yes" />
+    <Icon Id="Sesway.ico" SourceFile="$(sys.SOURCEFILEDIR)..\Sesway.App\Sesway.ico" />
+    <Property Id="ARPPRODUCTICON" Value="Sesway.ico" />
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLDIR" Name="Sesway">
+        <Directory Id="BundledWebView2Directory" Name="WebView2Runtime">
+          <Component Id="WebView2RendererPermissions" Guid="647A35D7-ECDE-43D9-A27C-6F13F2500542">
+            <CreateFolder>
+              <PermissionEx Sddl="D:AI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;GRGX;;;BU)(A;OICI;GRGX;;;AC)(A;OICI;GRGX;;;S-1-15-2-2)" />
+            </CreateFolder>
+          </Component>
+        </Directory>
+      </Directory>
+    </StandardDirectory>
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Component Id="MenuShortcut" Guid="5BB2671B-D97A-4589-BBCA-C9FE9CC767C0" Condition="NOT NOSHORTCUT">
+        <Shortcut Id="StartSesway" Name="Sesway" Target="[INSTALLDIR]Sesway.App.exe" WorkingDirectory="INSTALLDIR" Icon="Sesway.ico" />
+        <RegistryValue Root="HKMU" Key="Software\Sesway" Name="StartMenu" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+    </StandardDirectory>
+    <Feature Id="Sesway" Title="Sesway" Level="1">
+      <Files Directory="INSTALLDIR" Include="$(var.Publish)\**">
+        <Exclude Files="$(var.Publish)\WebView2Runtime\**" />
+      </Files>
+      <Files Directory="BundledWebView2Directory" Include="$(var.Publish)\WebView2Runtime\**" />
+      <ComponentRef Id="WebView2RendererPermissions" />
+      <ComponentRef Id="MenuShortcut" />
+    </Feature>
+  </Package>
+</Wix>

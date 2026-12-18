@@ -1,10 +1,10 @@
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
-using HostDesk.Core;
-using HostDesk.Tests;
+using Sesway.Core;
+using Sesway.Tests;
 
-namespace HostDesk.App;
+namespace Sesway.App;
 
 // Windows smoke build only. Observe the actual ActiveX warning on an isolated
 // TLS listener. Never click Yes, submit credentials or modify the trust store.

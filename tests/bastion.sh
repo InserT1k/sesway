@@ -57,8 +57,8 @@ pin() { ssh-keygen -lf "$1/fixture/host.pub" | cut -d' ' -f2; }
 docker exec -w /qa -e DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1 "$id" /runtime/dotnet UiHost.dll --bastion "$(pin gateway)" "$(pin inside)"
 
 # Optional test using a trusted, locally cached Debian 13 sudo package.
-if [[ -n "${HOSTDESK_SUDO_DEB:-}" ]]; then
-    dpkg-deb -x "$HOSTDESK_SUDO_DEB" sudo-payload
+if [[ -n "${SESWAY_SUDO_DEB:-}" ]]; then
+    dpkg-deb -x "$SESWAY_SUDO_DEB" sudo-payload
     mkdir -p sudo-payload/usr/lib/x86_64-linux-gnu
     cp -L /usr/lib/x86_64-linux-gnu/libapparmor.so.1 sudo-payload/usr/lib/x86_64-linux-gnu/
     cp -L /usr/bin/python3 sudo-payload/usr/bin/python3
@@ -82,10 +82,10 @@ if [[ -n "${HOSTDESK_SUDO_DEB:-}" ]]; then
         mkdir -p /srv/qa
         echo example >/srv/qa/data.txt
         chmod 600 /srv/qa/data.txt
-        ln -s /etc/hostdesk.conf /srv/qa/alias
+        ln -s /etc/sesway.conf /srv/qa/alias
         chmod 755 /srv/qa
-        echo value=1 >/etc/hostdesk.conf
-        chmod 600 /etc/hostdesk.conf'
+        echo value=1 >/etc/sesway.conf
+        chmod 600 /etc/sesway.conf'
     docker exec "$id" /usr/bin/python3 -I -c 'import hashlib,json,os,shutil,stat,subprocess,sys,tempfile,zipfile'
     docker exec -w /qa -e DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1 "$id" /runtime/dotnet UiHost.dll --sudo "$(pin gateway)"
 fi

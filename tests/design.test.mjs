@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 
-const web = 'src/HostDesk.App/web/';
+const web = 'src/Sesway.App/web/';
 const read = name => JSON.parse(readFileSync(web + name + '.json'));
 const palettes = read('tokens');
 const { light, dark, ...common } = read('pairs');

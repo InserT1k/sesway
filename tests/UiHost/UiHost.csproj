@@ -3,11 +3,11 @@
     <OutputType>Exe</OutputType>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="../../src/HostDesk.Ssh/HostDesk.Ssh.csproj" />
-    <ProjectReference Include="../../src/HostDesk.Tools/HostDesk.Tools.csproj" />
-    <ProjectReference Include="../../src/HostDesk.Diagnostics/HostDesk.Diagnostics.csproj" />
-    <Compile Include="../../src/HostDesk.App/Controller.cs" />
-    <Compile Include="../../src/HostDesk.App/Transfers.cs" />
-    <Compile Include="../../src/HostDesk.App/SessionCapture.cs" />
+    <ProjectReference Include="../../src/Sesway.Ssh/Sesway.Ssh.csproj" />
+    <ProjectReference Include="../../src/Sesway.Tools/Sesway.Tools.csproj" />
+    <ProjectReference Include="../../src/Sesway.Diagnostics/Sesway.Diagnostics.csproj" />
+    <Compile Include="../../src/Sesway.App/Controller.cs" />
+    <Compile Include="../../src/Sesway.App/Transfers.cs" />
+    <Compile Include="../../src/Sesway.App/SessionCapture.cs" />
   </ItemGroup>
 </Project>

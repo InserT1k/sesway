@@ -26,7 +26,7 @@ module.exports = (accept,reject,{ command }) => {
         authenticated = true;
         received = '';
         if (command.endsWith('/usr/bin/id -u')) send('0\n');
-        else channel.stderr.write('HOSTDESK_INPUT_READY\n');
+        else channel.stderr.write('SESWAY_INPUT_READY\n');
       }
     });
     channel.on('end',() => {
