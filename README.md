@@ -11,9 +11,9 @@
 
 Sesway is an admin console for Windows. It keeps your server profiles in one window and opens SSH, WSL, PowerShell, WinRM and RDP sessions as tabs, with SFTP, a key manager, a password vault and local diagnostics built in.
 
-> **Status: preview.** Sesway is a test build for Windows x64 and is not code signed yet, so Windows SmartScreen may warn you. The user interface and most of the documentation are in Ukrainian for now. An English interface is planned.
+> **Status: preview.** Sesway is a test build for Windows x64 and is not code signed yet, so Windows SmartScreen may warn you. The interface is available in English and Ukrainian: the installer or the Windows display language picks one, and you can switch it in Settings. Most of the documentation is in Ukrainian for now.
 
-![Sesway home screen](docs/screenshots/home.png)
+![Sesway home screen](docs/screenshots/home-en.png)
 
 ## Features
 
@@ -99,7 +99,7 @@ Most documents are in Ukrainian.
 
 - [Architecture](docs/ARCHITECTURE.md), [design decisions](docs/DECISIONS.md) and [threat model](docs/SECURITY.md)
 - [Administrator guide](docs/ADMIN-10.md), [closed network deployment](docs/ADMIN.md) and [Linux audit](docs/LINUX.md)
-- [Release process](docs/RELEASE.md), [changelog](CHANGELOG.md) and [development log](docs/PROGRESS.md)
+- [Release process](docs/RELEASE.md), [changelog](CHANGELOG.md) and [archive of earlier reports and the development log](docs/archive/README.md)
 
 ## Security
 

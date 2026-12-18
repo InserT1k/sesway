@@ -238,8 +238,8 @@ try {
   await page.keyboard.press('F11');
   await click('Огляд сесій');
   await page.locator('.fleetCard').nth(1).locator('.metricGauge').first().waitFor();
-  await page.locator('.fleetTable').getByText('Critical').first().waitFor();
-  await page.locator('.fleetCard').getByText(/Load 1 2 3/).first().waitFor();
+  await page.locator('.fleetTable').getByText('Критично').first().waitFor();
+  await page.locator('.fleetCard').getByText(/Навантаження 1 2 3/).first().waitFor();
   await capture('dashboard');
   await page.locator('.workTools select').filter({has:page.locator('option[value=ram]')}).selectOption('ram');
   await page.locator('.fleetCard .trend i[title*="RAM"]').first().waitFor();

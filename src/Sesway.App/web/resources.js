@@ -246,11 +246,11 @@ export function dashboard(getSessions) {
       const probe = checks.find(p => p.host === s.profile?.host && p.method === 'ping');
       const port = checks.find(p => p.host === s.profile?.host && p.method === 'tcp' && p.port === s.profile?.port);
       const online = s === local && !!m || s.status === 'connected' || port?.ok || probe?.ok;
-      const status = values.some(v => v >= options.critical) ? 'Critical' : online ? 'Online' :
-        port?.ok === false || probe?.ok === false ? 'Offline' : t('unknownHost');
+      const status = values.some(v => v >= options.critical) ? 'hostCritical' : online ? 'hostOnline' :
+        port?.ok === false || probe?.ok === false ? 'hostOffline' : 'unknownHost';
       rows.push(el('tr','',el('td','',s === local ? t('thisPC') : s.profile.name),
         ...values.map(v => el('td',tone(v),percent(v))),el('td','',probe?.output || '—'),
-        el('td',status === 'Online' ? 'accent' : status === 'Critical' || status === 'Offline' ? 'error' : 'hint',status)));
+        el('td',status === 'hostOnline' ? 'accent' : status === 'unknownHost' ? 'hint' : 'error',t(status))));
     }
     matrix.replaceChildren(...rows);
     for (const [s,card] of cards) {
@@ -375,7 +375,7 @@ export function dashboard(getSessions) {
 
 function extraMetrics(m) {
   return el('small','hint',[
-    m.load && 'Load '+m.load,m.swap && 'Swap '+capacity(m.swap),m.temp && m.temp+' °C',
-    m.networkRate && 'RX/TX '+m.networkRate,m.ioRate && 'Disk R/W '+m.ioRate
+    m.load && t('metricLoad')+' '+m.load,m.swap && t('metricSwap')+' '+capacity(m.swap),m.temp && m.temp+' °C',
+    m.networkRate && 'RX/TX '+m.networkRate,m.ioRate && t('metricDisk')+' '+m.ioRate
   ].filter(Boolean).join(' · '));
 }
