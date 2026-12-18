@@ -7,7 +7,8 @@ import { logs } from './liveLogs.js';
 const lines = text => text.trimEnd().split(/\r?\n/).filter(Boolean);
 const jsonRows = text => lines(text).map(row => JSON.parse(row));
 const badge = (value,style = '') => el('span','flag '+style,value);
-const action = (name,run,glyph,style = '') => button(name,run,glyph,'mini '+style);
+// Row actions are icon buttons with a tooltip and an accessible name, so a row stays one line high.
+const action = (name,run,glyph,style = '') => button(name,run,glyph,'mini icon '+style);
 const time = stamp => stamp ? new Date(stamp).toLocaleString(document.documentElement.lang) : '';
 function options(field,items,selected) {
   field.replaceChildren(...items.map(value => new Option(value,value)));
@@ -92,9 +93,9 @@ export function docker(tab) {
   const stats = button('dockerStats',() => { showStats = !showStats; stats.classList.toggle('chosen',showStats); refresh(); },'Activity');
   let showStats = false;
   const change = control(tab,ui,perform,refresh);
-  ui.toolbar.append(context,data.query,stats,button('dockerInventory',() => inventory(tab,context.value),'Layers'),button('refresh',() => refresh(true),'RefreshCw','icon'));
-  ui.toolbar.append(button('Compose',() => project(tab,context.value),'Layers'),
-    button('dockerManage',() => manageDocker(tab,context.value),'Settings2'));
+  ui.toolbar.append(context,data.query,stats,button('refresh',() => refresh(true),'RefreshCw','icon'),
+    button('dockerInventory',() => inventory(tab,context.value),'Layers'),button('Compose',() => project(tab,context.value),'FileStack'),
+    button('dockerManage',() => manageDocker(tab,context.value),'Wrench'));
   context.onchange = () => refresh();
   function refresh(reset = false) {
     data.clear();
@@ -261,7 +262,7 @@ export function kube(tab) {
           return { text:name,view:() => row(name,scope.namespace,badge('ConfigMap'),[
             action('editKey',() => chooseKey(tab,scope,name,perform),'Pencil'),
             action('editConfig',() => configEditor(tab,scope,name),'FileCode2'),
-            action('events',() => events(name),'History')
+            action('events',() => events(name),'CalendarClock')
           ],'FileCog') };
         }));
         return;
@@ -282,7 +283,7 @@ export function kube(tab) {
         const name = metadata.name;
         const detail = [time(metadata.creationTimestamp)];
         const request = { ...scope,name };
-        const actions = [action('events',() => events(name),'History')];
+        const actions = [action('events',() => events(name),'CalendarClock')];
         let state,ok;
         if (scope.kind === 'pods') {
           const containers = [...(spec.initContainers ?? []),...spec.containers];
@@ -331,7 +332,7 @@ export function kube(tab) {
             if (!ports || !/^\d{1,5}:\d{1,5}$/.test(ports) || ports.split(':').some(n => +n < 1 || +n > 65535)) return;
             shell(tab,scope.context,kubeCommand(scope)+' port-forward --address=127.0.0.1 pod/'+name+' '+ports);
           },'Cable'));
-          actions.unshift(action('liveLogs',() => showLog(false),'ScrollText'),action('oldLogs',() => showLog(true),'History'));
+          actions.unshift(action('liveLogs',() => showLog(false),'ScrollText'),action('oldLogs',() => showLog(true),'FileClock'));
         } else if (scope.kind === 'services') {
           state = spec.type;
           ok = true;
@@ -444,7 +445,7 @@ function charts(tab,context,id,name) {
         if (!Number.isFinite(usage)) continue;
         const bar = el('i',usage >= 95 ? 'error' : usage >= 80 ? 'warning' : 'accent');
         bar.style.height = Math.max(2,Math.min(100,usage))+'%';
-        bar.title = new Date().toLocaleTimeString()+' · '+value;
+        bar.title = new Date().toLocaleTimeString(document.documentElement.lang)+' · '+value;
         graph.append(bar);
         if (graph.childElementCount > 90) graph.firstChild.remove();
       }

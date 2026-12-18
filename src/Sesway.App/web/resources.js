@@ -267,7 +267,7 @@ export function dashboard(getSessions) {
         const bucket = samples.slice(i,i+step);
         const peak = Math.max(...bucket.map(o => o[graph.value] ?? -1));
         const bar = el('i',peak < 0 ? 'hint' : tone(peak));
-        bar.title = new Date(bucket[0].at).toLocaleTimeString()+' · '+graph.selectedOptions[0].text+' '+percent(peak < 0 ? null : peak);
+        bar.title = new Date(bucket[0].at).toLocaleTimeString(state.language)+' · '+graph.selectedOptions[0].text+' '+percent(peak < 0 ? null : peak);
         bar.style.height = Math.max(2,peak)+'%';
         trend.append(bar);
       }
@@ -281,7 +281,7 @@ export function dashboard(getSessions) {
         card.append(node);
         if (graph.value === metric) card.append(trend);
       }
-      card.append(el('small','hint',t('sessions')+' '+m.users.length+' · '+m.at.toLocaleTimeString()));
+      card.append(el('small','hint',t('sessions')+' '+m.users.length+' · '+m.at.toLocaleTimeString(state.language)));
     }
     alert.textContent = count ? '≥ '+options.warn+'% · '+count : '';
   }

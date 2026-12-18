@@ -174,3 +174,56 @@ export function modal(title, content, actions, focus, validate) {
 export async function confirmAction(title, text, label) {
   return (await modal(title, [el('pre','',text)], [['cancel',''],[label,'yes','danger']])) === 'yes';
 }
+
+// Secondary filters behind one funnel button. The selects stay ordinary <select> elements with their own
+// change handlers; the button only shows how many of them differ from their starting value.
+export function filterMenu(fields) {
+  const toggle = el('button','icon filterToggle',icon('Funnel'));
+  const count = el('span','filterCount');
+  const panel = el('div','filterPanel');
+  const rows = fields.map(field => {
+    field.dataset.initial ??= field.value;
+    return el('label','filterField',el('span','',field.getAttribute('aria-label') || ''),field);
+  });
+  toggle.type = 'button';
+  toggle.title = t('filters');
+  toggle.setAttribute('aria-label',t('filters'));
+  toggle.setAttribute('aria-haspopup','dialog');
+  toggle.setAttribute('aria-expanded','false');
+  toggle.append(count);
+  panel.popover = 'auto';
+  panel.setAttribute('role','dialog');
+  panel.setAttribute('aria-label',t('filters'));
+  const reset = button('resetFilters',() => {
+    for (const field of fields) if (field.value !== field.dataset.initial) {
+      field.value = field.dataset.initial;
+      field.dispatchEvent(new Event('change'));
+    }
+    update();
+  },'FilterX','link');
+  panel.append(...rows,el('div','filterFoot',reset));
+  function update() {
+    rows.forEach((row,i) => { row.hidden = fields[i].hidden; });
+    const active = fields.filter(field => !field.hidden && field.value !== field.dataset.initial).length;
+    count.textContent = active || '';
+    count.hidden = !active;
+    toggle.classList.toggle('accent',active > 0);
+    reset.disabled = !active;
+    return active;
+  }
+  for (const field of fields) field.addEventListener('change',update);
+  toggle.onclick = () => panel.togglePopover();
+  panel.addEventListener('toggle',event => {
+    const open = event.newState === 'open';
+    toggle.setAttribute('aria-expanded',open);
+    if (!open) return;
+    update();
+    const box = toggle.getBoundingClientRect();
+    panel.style.top = Math.min(box.bottom + 6,innerHeight - panel.offsetHeight - 8) + 'px';
+    panel.style.left = Math.max(8,Math.min(box.right - panel.offsetWidth,innerWidth - panel.offsetWidth - 8)) + 'px';
+    (rows.find(row => !row.hidden)?.querySelector('select'))?.focus();
+  });
+  const node = el('span','filterMenu',toggle,panel);
+  update();
+  return { node,update,reset:() => reset.click(),active:() => update() };
+}

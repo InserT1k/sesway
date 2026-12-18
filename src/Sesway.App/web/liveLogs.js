@@ -1,4 +1,4 @@
-import { el,input,button,call,t,state } from './ui.js';
+import { el,input,button,call,t,state,filterMenu } from './ui.js';
 import { sheet,choice,remote } from './workbench.js';
 
 function severity(text) {
@@ -14,7 +14,8 @@ export function logs(tab,title,source) {
   const search = input('searchLog');
   search.className = 'grow';
   const level = choice('severity',['allLevels','errorLevel','warningLevel','infoLevel','debugLevel']);
-  const length = choice('lines',['100','300','1000','5000'],'300');
+  const length = choice('linesToLoad',['100','300','1000','5000'],'300');
+  const filters = filterMenu([level,length]);
   const unit = input('journalUnit');
   const wrap = input('wrap','','checkbox');
   wrap.checked = true;
@@ -32,7 +33,7 @@ export function logs(tab,title,source) {
   live.setAttribute('aria-pressed','false');
   const more = button('refresh',load,'RefreshCw','icon');
   const jump = button('lastLine',() => list.scrollTop = list.scrollHeight,'ArrowDownToLine','icon');
-  ui.toolbar.append(search,level,length,more,live);
+  ui.toolbar.append(search,filters.node,more,live);
   if (source.action === 'journal') ui.toolbar.prepend(unit);
   ui.content.append(list);
   ui.bottom.append(status,el('label','row',wrap,t('wrap')),jump);

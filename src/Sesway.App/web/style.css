@@ -162,3 +162,14 @@ textarea::placeholder { color:var(--hint); }
   :focus-visible { outline:2px solid Highlight; }
   .active { border:1px solid Highlight; }
 }
+.filterMenu { display:inline-flex; position:relative; flex:none; }
+.filterToggle { position:relative; width:30px !important; height:30px; border:1px solid var(--border-strong) !important; border-radius:6px; }
+.filterToggle.accent { border-color:var(--accent) !important; background:var(--selection-bg); }
+.filterCount { position:absolute; top:-6px; right:-6px; min-width:16px; height:16px; padding:0 4px; border-radius:8px;
+  font-size:10px; font-weight:700; line-height:16px; text-align:center; color:var(--button-primary-text); background:var(--accent); }
+.filterPanel { position:fixed; inset:auto; margin:0; width:260px; padding:12px; border:1px solid var(--border-strong); border-radius:10px;
+  background:var(--surface-2); color:var(--text-primary); box-shadow:0 12px 32px color-mix(in srgb,var(--ink) 25%, transparent); }
+.filterPanel:popover-open { display:flex; flex-direction:column; gap:10px; }
+.filterField { display:flex; flex-direction:column; gap:4px; font-size:12px; color:var(--text-secondary); }
+.filterField select { width:100%; max-width:none !important; height:30px; }
+.filterFoot { display:flex; justify-content:flex-end; border-top:1px solid var(--border-subtle); padding-top:8px; }

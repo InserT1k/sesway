@@ -614,9 +614,11 @@ async function preferences(section = "general") {
     preferences();
   };
   dark.onchange = () => settings({ darkTerminal:dark.checked });
+  const theme = select({ dark:t('themeDark'),light:t('themeLight') },state.theme);
+  theme.onchange = () => settings({ theme:theme.value });
   const pages = {
-    general:el('div','stack',el('label','',t('language'),language),
-    button('theme',toggleTheme,'SunMoon'),button('bindings',editBindings,'Keyboard'),el('label','row',dark,t('darkTerminal')),
+    general:el('div','stack',el('div','settingsPair',el('label','',t('language'),language),el('label','',t('themeLabel'),theme)),
+    el('div','row settingLine',el('span','grow',t('bindingsLabel')),button('edit',editBindings,'Keyboard')),el('label','row',dark,t('darkTerminal')),
     el('label','row',pasteGuard,t('pasteProtection') + (pasteGuard.disabled ? ' · ' + t('managedPolicy') : '')),
     updateToggle(policy)),
     vault:await securityPane(policy),
@@ -663,7 +665,20 @@ function toggleSide() {
   }
 }
 
+// Labels hide only when the strip is too narrow: first on the less used tools, then on all of them.
+// Tooltips and accessible names stay.
+const toolsObserver = new ResizeObserver(() => fitTools());
+function fitTools() {
+  const strip = $('#sessionTools');
+  if (strip.hidden) return;
+  const overflow = () => strip.scrollWidth > strip.clientWidth + 1;
+  strip.classList.remove('compactTools','iconsOnly');
+  if (overflow()) strip.classList.add('compactTools');
+  if (overflow()) strip.classList.add('iconsOnly');
+}
+
 function render() {
+  toolsObserver.observe($('#sessionTools'));
   selected = state.profiles.find(p => p.id === selected?.id);
   const bar = $('#bar');
   const [field,go] = quickField();
@@ -685,13 +700,13 @@ function render() {
     const tab = active;
     if (!policy.disableTools && canElevate(tab.profile)) strip.append(sudoButton(tab));
     if (active.files) {
-      files.className = '';
+      files.className = 'keep';
       if (tab.queue) files.append(tab.queue.badge);
       strip.append(files);
     }
     if (!tab.profile.powerShell && !policy.disableTools) strip.append(
-      button('resources',() => monitor(tab),'Activity'),
-      button('liveLogs',() => logs(tab,'systemd',{ action:'journal' }),'ScrollText'),
+      button('resources',() => monitor(tab),'Activity','keep'),
+      button('liveLogs',() => logs(tab,'systemd',{ action:'journal' }),'ScrollText','keep'),
       button('linuxAdmin',() => admin(tab),'ServerCog'),button('linuxAudit',() => securityCheck(tab),'ShieldCheck'),
       button('Docker',() => docker(tab),'Boxes'),button('Kubernetes',() => kube(tab),'Network'));
     const color = button('highlight',() => {
@@ -707,6 +722,7 @@ function render() {
     strip.append(el('span','grow'),button('compose',() => compose(tab),'CodeXml'),color,
       button('search',() => shortcut('KeyF'),'Search','icon','Ctrl+Shift+F'));
   }
+  fitTools();
   if (active && !active.profile.id && !policy.disableProfiles) bar.append(button('save',() => edit(active.profile),'Save','icon'));
   for (const [op,symbol] of [['minimize','Minus'],['maximize','Square'],['quit','X']])
     bar.append(button(op === 'quit' ? 'close' : op,() => post({ op }),symbol,'icon caption'));

@@ -1,4 +1,4 @@
-import { el,button,input,t,call,confirmAction,state } from './ui.js';
+import { el,button,input,t,call,confirmAction,state,filterMenu } from './ui.js';
 import { sheet,choice,task,remote,target } from './workbench.js';
 import { logs } from './liveLogs.js';
 import { documentEditor } from './editor.js';
@@ -63,7 +63,7 @@ export function securityCheck(tab) {
     try { await call('saveText',{format:'json',text:JSON.stringify(report(tab),null,2)}); }
     catch(e) { if (e !== 'cancelled') ui.message(t(e)); }
   },'Download');
-  ui.toolbar.append(kind,filter,level,row(admin,'sudo'),run,button(L('Скрипт аудиту','Audit script'),async () => {
+  ui.toolbar.append(kind,filter,filterMenu([level]).node,row(admin,'sudo'),run,button(L('Скрипт аудиту','Audit script'),async () => {
     const view = sheet(tab,'linuxAudit','FileCode2');
     view.content.append(el('pre','scriptPreview',await call('linuxScript',{kind:'check'})));
   },'FileCode2','icon'));
@@ -212,7 +212,7 @@ export function guard(tab) {
       if (!['created','trial','reverted','accepted'].includes(flag)) throw 'linuxGuardError';
       if (tab.audit) tab.audit.stale = true;
       window.dispatchEvent(new Event('policyChanged'));
-      status.textContent = flag === 'trial' ? t('linuxTrial')+' · '+new Date(Date.now()+300000).toLocaleTimeString() :
+      status.textContent = flag === 'trial' ? t('linuxTrial')+' · '+new Date(Date.now()+300000).toLocaleTimeString(state.language) :
         L('Готово. Перевірте стан повторним аудитом.','Done. Run a fresh audit to verify.');
       host.value = key.value = '';
     },true);
@@ -227,8 +227,6 @@ export function guard(tab) {
 export function admin(tab) {
   const ui = sheet(tab,'linuxAdmin','ServerCog');
   const perform = task(ui);
-  if (!tab.profile.wsl && !tab.profile.legacy)
-    ui.toolbar.append(button('databasePorts',() => databasePorts(tab),'Database'));
   const section = choice('linuxAdmin',[
     ['linuxProcesses',L('Процеси','Processes')],['linuxServices','systemd'],
     ['linuxAccounts',L('Користувачі та групи','Accounts and groups')],
@@ -237,8 +235,10 @@ export function admin(tab) {
   ]);
   const filter = input(L('Пошук за PID, назвою чи станом','Search by PID, name or state'));
   filter.className = 'grow';
-  const reload = button('refresh',load,'RefreshCw');
-  ui.toolbar.append(section,filter,reload,button('databases',() => database(tab),'Database'));
+  const reload = button('refresh',load,'RefreshCw','icon');
+  ui.toolbar.append(section,filter,reload,el('span','toolSeparator'),button('databases',() => database(tab),'Database'));
+  if (!tab.profile.wsl && !tab.profile.legacy)
+    ui.toolbar.append(button('databasePorts',() => databasePorts(tab),'Cable'));
   const extras = el('div','workTools');
   ui.content.before(extras);
   ui.bottom.append(el('span','grow hint',L('Права поточного користувача','Current user permissions')),

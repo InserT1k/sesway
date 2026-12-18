@@ -20,8 +20,8 @@ window.addEventListener('session', async ({ detail }) => {
 export async function keyManager() {
   const list = el('div');
   const feedback = el('p','hint');
-  const actions = el('div','row',button('importKey', () => add('importKey'),'Import'),
-    button('generateKey', () => add('generateKey'),'Plus','primary'));
+  const actions = el('div','row wrap',button('generateKey', () => add('generateKey'),'Plus','primary'),
+    button('importKey', () => add('importKey'),'Import'));
   actions.style.flexWrap = 'wrap';
   actions.append(button('addAgent',async () => {
     if (await confirmAction('addAgent',t('externalKey'),'continue')) await run(() => call('addAgent'));

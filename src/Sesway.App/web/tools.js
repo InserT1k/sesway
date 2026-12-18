@@ -91,7 +91,7 @@ export async function tools() {
     }
   }
   await modal('tools',[method,target,dnsFields,sni,text,expected,spacesField,el('div','row',run,cancel),result,actions,
-    button('diagnostics',diagnostics,'Archive')],[['close','']],method);
+    el('div','row toolsFoot',el('span','grow hint',t('diagnosticsHint')),button('diagnostics',diagnostics,'Archive'))],[['close','']],method);
   if (run.disabled) await call('stopOperation');
 }
 
