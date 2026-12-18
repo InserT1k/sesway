@@ -197,6 +197,13 @@ public class ConnectionTests
             await files.Download("transfer.bin", result, (_, _) => { }, token);
             Assert.Equal(SHA256.HashData(data), SHA256.HashData(await File.ReadAllBytesAsync(result, token)));
 
+            var checkpoint = new TransferCheckpoint();
+            using var interrupted = new CancellationTokenSource();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => files.Download("transfer.bin", result,
+                (_,_) => interrupted.Cancel(),interrupted.Token,checkpoint:checkpoint));
+            Assert.Single(local.GetFiles(".hostdesk-*"));
+            await files.Download("transfer.bin",result,(_,_)=>{},token,checkpoint:checkpoint);
+            Assert.Equal(data,await File.ReadAllBytesAsync(result,token));
             var queuedTarget = LocalTargetState.Read(result);
             await File.WriteAllTextAsync(result, "preserve", token);
             await Assert.ThrowsAsync<IOException>(() =>

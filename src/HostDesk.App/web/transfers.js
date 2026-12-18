@@ -1,4 +1,5 @@
-import { el, button, call, icon, input, modal, t } from './ui.js';
+import { approveProduction,target } from './workbench.js';
+import { confirmAction, el, button, call, icon, input, modal, t } from './ui.js';
 
 function size(bytes) {
   if (bytes < 1024) return bytes+' B';
@@ -61,7 +62,7 @@ export function transfers(tab, refresh) {
       job.name = name.value;
       return run(job);
     }
-    if (choice === 'replace') return run(job,true);
+    if (choice === 'replace') { try { await approveProduction(tab); } catch { return; } return run(job,true); }
   }
 
   function draw(job) {
@@ -135,6 +136,9 @@ export function transfers(tab, refresh) {
   async function pick(name) {
     const folder = tab.path;
     const batch = await call('pickTransfer',{ id:tab.id,name });
+    enqueue(batch,name,folder);
+  }
+  function enqueue(batch,name,folder) {
     if (disposed) return;
     if (!jobs.size) panel.open = true;
     for (const item of batch) {
@@ -146,7 +150,12 @@ export function transfers(tab, refresh) {
     items.scrollTop = 0;
   }
 
-  return { panel,badge,progress,pick,update,dispose() {
+  return { panel,badge,progress,pick,update,async dropped(batch) {
+    const folder = tab.path;
+    if (await confirmAction('upload',target(tab)+' '+folder+'\n'+batch.map(f => f.name).join('\n'),'continue'))
+      enqueue(batch,null,folder);
+    else for (const job of batch) control(job,'dismiss');
+  },dispose() {
     disposed = true;
     panel.remove();
     jobs.clear();

@@ -1,10 +1,16 @@
 import { sessions } from './sessions.js';
-import { sheet,choice,target,task,approveProduction } from './workbench.js';
-import { editRemote, tailFile } from './editor.js';
+import { sheet,choice,target,task,remote,approveProduction } from './workbench.js';
+import { documentEditor, editRemote, tailFile } from './editor.js';
 import { $, el, button, input, icon, t, date, state, call, notify, modal, confirmAction } from './ui.js';
 
 const panel = $('#files');
 let shown;
+window.addEventListener('dragover',e => { if (e.dataTransfer.types.includes('Files')) e.preventDefault(); });
+window.addEventListener('drop',e => {
+  e.preventDefault();
+  if (shown?.entries && !shown.busy && panel.contains(e.target) && e.dataTransfer.files.length)
+    window.chrome.webview.postMessageWithAdditionalObjects({dropTab:shown.id},[...e.dataTransfer.files]);
+});
 
 export function hideFiles() {
   shown = null;
@@ -131,7 +137,32 @@ async function fileMenu(tab,file) {
     if (file.regular) actions.push(['relay','relay'],['editFile','editor'],['liveLogs','tail'],['viewFile','viewFile']);
     actions.push(['renameFile','renameFile'],['permissions','permissions'],['remove','removeFile']);
   }
+  if (!file.link && (file.directory || file.regular)) actions.push(['zip','zip']);
+  if (file.regular && !file.link && /\.zip$/i.test(file.name)) actions.push(['unzip','unzip']);
+  if (file.regular && !file.link && /^\/etc\/.+\.(conf|ini|cfg|properties)$/.test(path)) actions.push(['sudoEdit','sudo']);
   const choice = await modal('more',[el('pre','',path)],actions);
+  if (choice === 'sudo') {
+    if (!await confirmAction('sudoEdit',target(tab)+' · '+path+' · sudo -n','continue')) return;
+    return documentEditor(tab,{name:file.name,title:'sudo · '+path,config:true,
+      load:async signal => JSON.parse((await remote(tab,{action:'sudoRead',name:path},signal)).text),
+      write:async (value,snapshot) => {
+        await approveProduction(tab);
+        const result = await remote(tab,{action:'sudoWrite',name:path,value,revision:snapshot.revision});
+        refreshFiles(tab);
+        return JSON.parse(result.text);
+      }});
+  }
+  if (choice === 'zip' || choice === 'unzip') {
+    if (!await confirmAction(choice,target(tab)+' · '+path,'continue')) return;
+    const ui = sheet(tab,choice,'Archive',path);
+    await task(ui)(async signal => {
+      await approveProduction(tab);
+      await remote(tab,{action:choice,name:path},signal);
+      refreshFiles(tab);
+      ui.content.append(el('div','resourceBody',t('saved')));
+    },true);
+    return;
+  }
   if (choice === 'relay') return relay(tab,file);
   if (choice === 'editor') return editRemote(tab,file.name,() => refreshFiles(tab));
   if (choice === 'tail') return tailFile(tab,file.name);
@@ -180,6 +211,11 @@ function render(tab) {
       if (await modal('newFile',[name],[['cancel',''],['continue','yes','primary']],name,() => name.reportValidity()))
         editRemote(tab,name.value,() => refreshFiles(tab),true);
     },'FilePlus2','icon'),button('newFolder',() => manage(tab,'newFolder'),'FolderPlus','icon'),
+      button('twoPanels',() => commander(tab),'Columns2','icon'),
+      button('terminalFolder',async () => {
+        if (!tab.cwd) return notify('needOSC');
+        if (await confirmAction('terminalFolder',tab.cwd,'continue')) list(tab.cwd);
+      },'FolderSync','icon'),
       button('folderShell',() => changeFolder(tab),'Terminal','icon')),scroll);
   const queue = tab.queue.panel;
   tab.queue.update();
@@ -250,4 +286,103 @@ function render(tab) {
   filter.oninput = () => { tab.filter = filter.value; draw(); };
   hidden.onchange = () => { tab.hidden = hidden.checked; draw(); };
   draw();
+}
+
+export function commander(tab) {
+  const peers = sessions().filter(t => t !== tab && t.files && t.status === 'connected');
+  if (!peers.length) return notify('noSecond');
+  const ui = sheet(tab,'twoPanels','Columns2');
+  const peer = choice('twoPanels',peers.map(t => [t.id,target(t)]));
+  const selected = new Map();
+  const perform = task(ui);
+  const panes = el('div','twin');
+  const filter = input('filename');
+  const other = () => peers.find(t => t.id === peer.value);
+  ui.content.append(panes);
+  ui.toolbar.append(peer,filter,button('refresh',() => load(),'RefreshCw','icon'));
+  function render() {
+    panes.replaceChildren();
+    for (const s of [tab,other()]) {
+      const side = el('div','remotePane',el('strong','mono',target(s)),el('small','hint',s.path));
+      side.append(button('up',() => load(s,'..'),'ArrowUp'));
+      for (const f of (s.entries || []).filter(f => !f.link && (f.directory || f.regular) && f.name.toLowerCase().includes(filter.value.toLowerCase()))) {
+        const item = button(f.name,() => {
+          if (f.directory) return load(s,f.name);
+          selected.set(s,f);
+          for (const n of side.querySelectorAll('button')) n.classList.toggle('chosen',n === item);
+        },f.directory ? 'Folder' : 'File');
+        item.replaceChildren(item.firstChild,el('span','cut grow',f.name),el('small','hint',f.directory ? '' : String(f.size)));
+        item.classList.toggle('chosen',selected.get(s) === f);
+        side.append(item);
+      }
+      panes.append(side);
+    }
+  }
+  function load(source,path) {
+    return perform(async signal => {
+      for (const s of source ? [source] : [tab,other()]) {
+        if (s.busy) throw 'busy';
+        selected.delete(s);
+        const abort = () => call('cancel',{id:s.id});
+        signal.addEventListener('abort',abort);
+        try { await operate(s,'list',{path:path || s.path}); }
+        finally { signal.removeEventListener('abort',abort); }
+        if (signal.aborted) return;
+        if (s.error) throw s.error;
+      }
+      render();
+    });
+  }
+  async function copy(a,b,missing) {
+    if (!a.entries || !b.entries) return;
+    const names = new Set(b.entries.map(f => f.name));
+    const batch = missing ? a.entries.filter(f => f.regular && !f.link && !names.has(f.name)) : [selected.get(a)].filter(Boolean);
+    if (!batch.length) return ui.message(t('nothing'),'hint');
+    const summary = [target(b)+' '+b.path,batch.length+' · '+batch.reduce((n,f)=>n+f.size,0)+' B',...batch.slice(0,100).map(f=>f.name)];
+    if (!await confirmAction('relay',summary.join('\n'),'continue')) return;
+    let ok = false;
+    await perform(async signal => {
+      await approveProduction(b);
+      const stop = () => call('cancel',{id:a.id});
+      signal.addEventListener('abort',stop);
+      try {
+        for (const f of batch) {
+          if (signal.aborted) throw 'cancelled';
+          ui.heading.textContent = t('relay')+' · '+f.name;
+          await call('relay',{id:a.id,folder:a.path,name:f.name,destination:b.id,targetFolder:b.path,newName:f.name});
+        }
+        ok = true;
+      } finally { signal.removeEventListener('abort',stop); ui.heading.textContent = t('twoPanels'); }
+    },true);
+    if (ok) load(b);
+  }
+  async function compare() {
+    const pair = [tab,other()];
+    if (!pair.every(s => selected.has(s))) return ui.message(t('nothing'),'hint');
+    await perform(async signal => {
+      const files = await Promise.all(pair.map(s => call('readDocument',{id:s.id,name:selected.get(s).name,folder:s.path,tail:false})));
+      if (signal.aborted) return;
+      const view = sheet(tab,'compareEdits','GitCompare');
+      const [a,b] = files.map(f => f.text.split('\n'));
+      const diff = el('div','resourceBody');
+      view.content.append(diff);
+      const changes = [];
+      for (let i=0;i<Math.max(a.length,b.length);i++) if (a[i] !== b[i]) changes.push(i);
+      let page = 0;
+      const more = button('showMore',draw,'ChevronDown');
+      function draw() {
+        for (const i of changes.slice(page,page+100)) diff.append(el('div','changePair',
+          el('pre','error','− '+(i+1)+'  '+(a[i] ?? '')),el('pre','accent','+ '+(i+1)+'  '+(b[i] ?? ''))));
+        page += 100;
+        more.hidden = page >= changes.length;
+      }
+      view.bottom.append(el('strong','grow',changes.length+' · '+t('lines')),more);
+      draw();
+    });
+  }
+  peer.onchange = () => load();
+  filter.oninput = render;
+  ui.bottom.append(button('relay',() => copy(tab,other()),'ArrowRight'),button('relay',() => copy(other(),tab),'ArrowLeft'),
+    button('mirror',() => copy(tab,other(),true),'FolderSync'),button('compareEdits',compare,'GitCompare'));
+  load();
 }

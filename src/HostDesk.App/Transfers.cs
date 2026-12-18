@@ -11,17 +11,20 @@ internal sealed class Transfers
     {
         public CancellationTokenSource? Cancellation;
         public readonly object Gate = new();
+        public TransferCheckpoint Checkpoint { get; } = new();
         public TransferPause Pause { get; } = new();
     }
 
     private readonly ConcurrentDictionary<Guid, Job> jobs = new();
     private readonly SemaphoreSlim slots = new(3);
 
-    public object Pick(IDesktop desktop, RemoteFiles files, string? remote)
+    public object Pick(IDesktop desktop, RemoteFiles files, string? remote,string[]? dropped = null)
     {
         if (remote != null && !SafeName.Valid(remote)) throw new InvalidDataException();
         var folder = files.Directory;
-        var paths = remote == null ? desktop.OpenFiles() : [desktop.SaveFile(remote)];
+        var paths = dropped ?? (remote == null ? desktop.OpenFiles() : [desktop.SaveFile(remote)]);
+        if (dropped != null && paths.Any(path => !Path.IsPathFullyQualified(path) || path.StartsWith(@"\") ||
+            path.StartsWith("//") || !SafeName.Valid(Path.GetFileName(path)))) throw new InvalidDataException();
         if (jobs.Count + paths.Length > 500) throw new InvalidDataException();
         return paths.Select(path =>
         {
@@ -66,9 +69,9 @@ internal sealed class Transfers
                 {
                     progress(0,0);
                     if (job.Upload)
-                        await files.Upload(job.Local,progress,stop.Token,job.Pause,job.Folder,name,replace);
+                        await files.Upload(job.Local,progress,stop.Token,job.Pause,job.Folder,name,replace,job.Checkpoint);
                     else
-                        await files.Download(job.Name,job.Local,progress,stop.Token,job.Pause,job.Folder,job.TargetState);
+                        await files.Download(job.Name,job.Local,progress,stop.Token,job.Pause,job.Folder,job.TargetState,job.Checkpoint);
                 },stop.Token);
                 jobs.TryRemove(key,out _);
             }

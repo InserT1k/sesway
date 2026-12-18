@@ -19,6 +19,12 @@ public sealed record LocalTargetState(bool Exists, DateTime WriteTime, long Leng
     }
 }
 
+public sealed class TransferCheckpoint
+{
+    internal string? Temporary;
+    internal string? Stamp;
+}
+
 public sealed partial class RemoteFiles(SftpClient client)
 {
     public string Directory => client.WorkingDirectory;
@@ -95,10 +101,10 @@ public sealed partial class RemoteFiles(SftpClient client)
     }
 
     private static async Task Copy(Stream input, Stream output, long length, Action<long,long> progress,
-        CancellationToken token, TransferPause? pause)
+        CancellationToken token, TransferPause? pause,long offset = 0)
     {
         var buffer = new byte[65536];
-        long total = 0;
+        long total = offset;
         var timer = Stopwatch.StartNew();
         int count;
         while ((count = await input.ReadAsync(buffer, token)) != 0)
@@ -118,8 +124,26 @@ public sealed partial class RemoteFiles(SftpClient client)
         progress(total, length);
     }
 
+    private static async Task<long> ResumeOffset(Stream input,Stream target,CancellationToken token)
+    {
+        var count = target.Length;
+        if (count > input.Length) throw new IOException("remoteChanged");
+        var a = new byte[65536];
+        var b = new byte[a.Length];
+        long left = count;
+        while (left > 0)
+        {
+            var n = (int)Math.Min(left,a.Length);
+            await input.ReadExactlyAsync(a.AsMemory(0,n),token);
+            await target.ReadExactlyAsync(b.AsMemory(0,n),token);
+            if (!a.AsSpan(0,n).SequenceEqual(b.AsSpan(0,n))) throw new IOException("remoteChanged");
+            left -= n;
+        }
+        return count;
+    }
+
     public async Task Upload(string local, Action<long,long> progress, CancellationToken token,
-        TransferPause? pause = null, string? folder = null, string? destination = null, bool replace = false)
+        TransferPause? pause = null, string? folder = null, string? destination = null, bool replace = false,TransferCheckpoint? checkpoint = null)
     {
         var name = destination ?? Path.GetFileName(local);
         if (!SafeName.Valid(name)) throw new InvalidDataException();
@@ -132,17 +156,28 @@ public sealed partial class RemoteFiles(SftpClient client)
             if (!existing.IsRegularFile || existing.IsSymbolicLink) throw new InvalidDataException();
         }
         await using var source = File.OpenRead(local);
-        var temp = Child(folder,".hostdesk-" + Guid.NewGuid());
-        var target = await client.OpenAsync(temp, FileMode.CreateNew, FileAccess.Write, token);
+        var stamp = path+"|"+source.Length+"|"+File.GetLastWriteTimeUtc(local).Ticks;
+        var resume = checkpoint?.Temporary != null && checkpoint.Stamp == stamp &&
+            await client.ExistsAsync(checkpoint.Temporary,token);
+        var temp = resume ? checkpoint!.Temporary! : Child(folder,".hostdesk-" + Guid.NewGuid());
+        if (resume) Regular(await client.GetAsync(temp,token));
+        var target = await client.OpenAsync(temp,resume ? FileMode.Open : FileMode.CreateNew,FileAccess.ReadWrite,token);
+        if (checkpoint != null) { checkpoint.Stamp = stamp; checkpoint.Temporary = temp; }
         try
         {
-            await using (target) await Copy(source, target, source.Length, progress, token,pause);
+            await using (target)
+            {
+                if (!resume) client.ChangePermissions(temp,600);
+                var start = resume ? await ResumeOffset(source,target,token) : 0;
+                await Copy(source,target,source.Length,progress,token,pause,start);
+            }
             token.ThrowIfCancellationRequested();
             if (replace) client.RenameFile(temp,path,true);
             else await client.RenameFileAsync(temp,path,token);
         }
         catch
         {
+            if (checkpoint != null && (!client.IsConnected || token.IsCancellationRequested)) throw;
             try { await client.DeleteFileAsync(temp, CancellationToken.None); }
             catch (Exception) { /* Best effort after transport loss. */ }
             throw;
@@ -150,7 +185,7 @@ public sealed partial class RemoteFiles(SftpClient client)
     }
 
     public async Task Download(string name, string local, Action<long,long> progress, CancellationToken token,
-        TransferPause? pause = null, string? folder = null, LocalTargetState? targetState = null)
+        TransferPause? pause = null, string? folder = null, LocalTargetState? targetState = null,TransferCheckpoint? checkpoint = null)
     {
         if (!SafeName.Valid(name)) throw new InvalidDataException();
         var path = Child(folder ?? Directory,name);
@@ -158,16 +193,26 @@ public sealed partial class RemoteFiles(SftpClient client)
         if (attributes.IsSymbolicLink || !attributes.IsRegularFile) throw new InvalidDataException();
         var expected = targetState ?? LocalTargetState.Read(local);
         if (LocalTargetState.Read(local) != expected) throw new IOException("exists");
-        var temp = Path.Combine(Path.GetDirectoryName(local)!, ".hostdesk-" + Guid.NewGuid());
+        var stamp = path+"|"+attributes.Length+"|"+attributes.LastWriteTimeUtc.Ticks;
+        var resume = checkpoint?.Temporary != null && checkpoint.Stamp == stamp && LocalTargetState.Read(checkpoint.Temporary).Exists;
+        var temp = resume ? checkpoint!.Temporary! : Path.Combine(Path.GetDirectoryName(local)!, ".hostdesk-" + Guid.NewGuid());
         await using var source = await client.OpenAsync(path, FileMode.Open, FileAccess.Read, token);
-        var target = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None, 65536, true);
+        var target = new FileStream(temp,resume ? FileMode.Open : FileMode.CreateNew,FileAccess.ReadWrite,FileShare.None,65536,true);
+        if (checkpoint != null) { checkpoint.Stamp = stamp; checkpoint.Temporary = temp; }
         try
         {
-            await using (target) await Copy(source, target, attributes.Length, progress, token,pause);
+            await using (target)
+            {
+                var start = resume ? await ResumeOffset(source,target,token) : 0;
+                await Copy(source,target,attributes.Length,progress,token,pause,start);
+            }
             token.ThrowIfCancellationRequested();
             if (LocalTargetState.Read(local) != expected) throw new IOException("exists");
             File.Move(temp,local,expected.Exists);
         }
-        finally { File.Delete(temp); }
+        finally
+        {
+            if (checkpoint == null || client.IsConnected && !token.IsCancellationRequested) File.Delete(temp);
+        }
     }
 }

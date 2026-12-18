@@ -5,12 +5,17 @@ namespace HostDesk.Ssh;
 
 public static class LinuxTools
 {
-    private static string Resource(string name)
+    private static string Resource(string name,string extension = ".sh")
     {
-        using var source = typeof(LinuxTools).Assembly.GetManifestResourceStream("HostDesk.Ssh.Linux."+name+".sh")
+        using var source = typeof(LinuxTools).Assembly.GetManifestResourceStream("HostDesk.Ssh.Linux."+name+extension)
             ?? throw new InvalidDataException();
         using var reader = new StreamReader(source);
         return reader.ReadToEnd().ReplaceLineEndings("\n");
+    }
+    internal static string Python(string module,bool sudo = false)
+    {
+        var code = Resource(module,".py").Replace("'","'\"'\"'");
+        return (sudo ? "sudo -n -- " : "")+"/usr/bin/python3 -I -c '"+code+"'";
     }
     public static readonly string Check = Resource("check");
     public static readonly string Harden = Resource("harden");

@@ -45,6 +45,12 @@ public sealed record ServerPlan(string Command,string? Input = null,bool Changes
         var n = r.Lines.ToString(System.Globalization.CultureInfo.InvariantCulture);
         switch (r.Action)
         {
+            case "zip" or "unzip" or "sudoRead" or "sudoWrite":
+                if (!r.Name.StartsWith('/') || r.Name.Any(char.IsControl) || r.Value.Length > 524288)
+                    throw new InvalidDataException();
+                return new(LinuxTools.Python("files",r.Action.StartsWith("sudo",StringComparison.Ordinal)),
+                    JsonSerializer.Serialize(new { op=r.Action,path=r.Name,text=r.Value,revision=r.Revision }),
+                    r.Action != "sudoRead");
             case "script" when r.Value.Length is > 0 and <= 65536 && !r.Value.Contains('\0'):
                 return new("/bin/sh -s --",r.Value.ReplaceLineEndings("\n")+"\n",true,Log:true);
             case "metrics": return new(Snapshot);
@@ -231,7 +237,7 @@ internal static class ServerTools
                 _ when plan.Input == LinuxTools.Harden => "linuxGuardError",
                 _ when plan.Input == LinuxTools.Check => "metricsUnavailable",
                 _ when plan.Command == "/bin/sh -s --" => "serviceFailed",
-                _ when plan.Input != null => "patchFailed",
+                _ when plan.Input != null && plan.Command.Contains("patch configmap",StringComparison.Ordinal) => "patchFailed",
                 _ => "serviceFailed"
             });
         }

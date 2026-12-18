@@ -152,3 +152,9 @@ button.mini:hover { background:var(--surface-3); border-color:currentColor; }
 #panes.quad { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); grid-template-rows:repeat(2,minmax(0,1fr)); gap:3px; }
 #panes.quad .current { outline:1px solid var(--accent); outline-offset:-1px; }
 body.focusMode :is(#bar,#side,#left,footer,#sessionTools) { display:none; }
+.twin,.changePair { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+.twin { height:100%; padding:10px; }
+.remotePane { display:flex; flex-direction:column; gap:4px; padding:12px; overflow:auto; background:var(--surface-2); }
+.remotePane button { width:100%; flex:none; text-align:left; }
+.remotePane .chosen { color:var(--accent); border-color:var(--accent); }
+@media(max-width:650px) { .twin,.changePair { grid-template-columns:minmax(0,1fr); grid-template-rows:1fr 1fr; } }

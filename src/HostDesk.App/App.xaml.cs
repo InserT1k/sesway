@@ -63,7 +63,7 @@ public partial class App : Application
             var colors = await Read<JsonElement>("tokens.json");
             var background = colors.GetProperty(store.Current.Theme).GetProperty("surface.1").GetString()!;
             var color = Color.FromArgb(Convert.ToInt32(background[1..], 16) | unchecked((int)0xff000000));
-            view = new WebView2 { DefaultBackgroundColor = color, AllowExternalDrop = false };
+            view = new WebView2 { DefaultBackgroundColor = color, AllowExternalDrop = true };
             var root = new Grid { Children = { view } };
             rdp = new EmbeddedRdp(root);
             var passwords = new PasswordSafe(Local,
@@ -124,6 +124,13 @@ public partial class App : Application
                 if (args.Source != Address || exiting) return;
                 var raw = args.WebMessageAsJson;
                 // Let WebView2 finish its callback before opening any modal Windows dialogs.
+                if (args.AdditionalObjects is { Count: > 0 } items)
+                {
+                    var files = items.OfType<CoreWebView2File>().Select(f => f.Path).ToArray();
+                    if (files.Length == items.Count && files.Length <= 100)
+                        Dispatcher.InvokeAsync(() => controller.ReceiveDrop(raw,files));
+                    return;
+                }
                 Dispatcher.InvokeAsync(() => Dispatch(raw));
             };
             MainWindow.Closing += async (_, args) =>

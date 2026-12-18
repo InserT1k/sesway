@@ -525,5 +525,13 @@
   "category": "Category",
   "commandHistory": "Runs on this server",
   "variableHint": "Enter a sh command. Use unquoted {{name}} placeholders as individual arguments. Do not include passwords or tokens.",
-  "runMany": "Run on servers"
+  "runMany": "Run on servers",
+  "zip": "Create ZIP",
+  "unzip": "Extract into new folder",
+  "sudoEdit": "Edit via sudo · .bak copy",
+  "twoPanels": "Two SFTP panels",
+  "terminalFolder": "Go to terminal folder",
+  "needOSC": "Shell has not reported a path via OSC 7 yet.",
+  "mirror": "Copy missing files →",
+  "noSecond": "Open another SSH session with SFTP."
 }

@@ -353,6 +353,7 @@ window.addEventListener('session', event => {
       tab.profile = { ...tab.profile,keyPath:data };
       update('load');
       break;
+    case 'drop': if (tab.filesOpen && tab === active) tab.queue?.dropped(data); break;
     case 'connected':
       tab.algorithms = data.algorithms;
       tab.distribution = data.distribution;
@@ -361,7 +362,7 @@ window.addEventListener('session', event => {
       tab.status = kind;
       tab.files = data.files;
       if (!sessionPolicy.disableTools) autoRoutes(tab);
-      if (tab.files) tab.queue = transfers(tab,() => refreshFiles(tab));
+      if (tab.files) tab.queue ??= transfers(tab,() => refreshFiles(tab));
       renderTabs();
       if (tab.term) resize(tab);
       if (active === tab) tab.term?.focus();
@@ -408,8 +409,9 @@ async function connect(tab, auto = false) {
 async function start(tab,auto) {
   delete tab.audit;
   tab.samples = [];
-  tab.queue?.dispose();
-  tab.queue = null;
+  const source = JSON.stringify(tab.profile);
+  if (tab.queueProfile !== source) { tab.queue?.dispose(); tab.queue = null; }
+  tab.queueProfile = source;
   tab.status = 'connecting';
   tab.files = false;
   tab.filesOpen = false;
@@ -417,6 +419,7 @@ async function start(tab,auto) {
   tab.distribution = '';
   tab.path = tab.profile.directory || '.';
   tab.entries = null;
+  tab.cwd = '';
   if (tab.error) tab.term?.writeln('');
   else tab.term?.reset();
   if (auto && active !== tab) renderTabs();
@@ -429,7 +432,6 @@ async function start(tab,auto) {
   if (!tabs.has(tab.id)) return;
   tab.status = 'disconnected';
   tab.recording = false;
-  tab.queue?.dispose();
   tab.files = false;
   window.dispatchEvent(new Event('activeTab'));
   tab.filesOpen = false;
@@ -529,6 +531,14 @@ export function openTab(profile, label = "", now = true) {
   tab.observer = new ResizeObserver(() => { if (screen.clientWidth && screen.clientHeight) fit.fit(); });
   tab.observer.observe(screen);
   term.onResize(() => resize(tab));
+  term.parser.registerOscHandler(7,value => {
+    try {
+      const url = new URL(value);
+      const path = decodeURIComponent(url.pathname);
+      if (url.protocol === 'file:' && path.startsWith('/') && !/[\x00-\x1f\x7f]/.test(path)) tab.cwd = path;
+    } catch { }
+    return true;
+  });
   highlight(tab);
   term.onBell(() => {
     pane.classList.add('bell');

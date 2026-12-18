@@ -50,7 +50,7 @@ internal sealed class Controller(Store store, string local, Action<object> send,
         public Profile? Profile;
         public CancellationTokenSource? Transfer;
         public readonly ConcurrentDictionary<string,CancellationTokenSource> Tools = new();
-        public readonly Transfers Queue = new();
+        public Transfers Queue = new();
         public readonly SessionCapture Capture = new();
     }
 
@@ -140,6 +140,22 @@ internal sealed class Controller(Store store, string local, Action<object> send,
         SshException => "connectionError",
         _ => "failed"
     };
+
+    private readonly ConcurrentDictionary<string,(Profile Profile,Transfers Queue)> resume = new();
+    public void ReceiveDrop(string raw,string[] paths)
+    {
+        if (desktop.IsLocked || raw.Length > 1024) return;
+        try
+        {
+            var input = JsonSerializer.Deserialize<JsonElement>(raw,Store.Json);
+            if (!input.TryGetProperty("dropTab",out var name) || name.ValueKind != JsonValueKind.String) return;
+            var id = name.GetString()!;
+            if (!tabs.TryGetValue(id,out var tab) || tab.Connection?.Files is not {} files) return;
+            var batch = tab.Queue.Pick(desktop,files,null,paths);
+            send(new {kind="drop",id,data=batch});
+        }
+        catch (Exception) { send(new {kind="dropError"}); }
+    }
 
     public void Receive(JsonElement message)
     {
@@ -568,9 +584,12 @@ internal sealed class Controller(Store store, string local, Action<object> send,
                     if (LaunchProfile().Rdp != null) throw new InvalidDataException();
                     var tab = new Tab();
                     if (!tabs.TryAdd(id, tab)) throw new InvalidOperationException();
-                    await Run(id, tab, LaunchProfile(), message);
+                    var launched = LaunchProfile();
+                    if (resume.TryGetValue(id,out var saved) && saved.Profile == launched) tab.Queue = saved.Queue;
+                    resume[id] = (launched,tab.Queue);
+                    await Run(id, tab, launched, message);
                     break;
-                case "close": current?.Lifetime.Cancel(); break;
+                case "close": current?.Lifetime.Cancel(); resume.TryRemove(id,out _); break;
                 case "cancel": current?.Transfer?.Cancel(); break;
                 case "input":
                 case "resize":

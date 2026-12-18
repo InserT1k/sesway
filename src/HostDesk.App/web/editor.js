@@ -40,6 +40,7 @@ export async function documentEditor(tab,{ name,title,load,write,create = false,
   const count = el('small','hint');
   const exact = input('case','','checkbox');
   const backup = input('backupBeforeSave','','checkbox');
+  backup.checked = !composer && !config && /(?:\.(?:conf|cfg|ini|ya?ml|toml|properties|json)|^nginx\.conf)$/i.test(name);
   const save = button(composer ? 'sendCommand' : 'save',commit,composer ? 'Send' : 'Save','primary','Ctrl+S');
   const local = button('saveLocal',async () => {
     try { await call('saveText',{ text:value() }); }
