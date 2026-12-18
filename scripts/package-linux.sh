@@ -30,6 +30,8 @@ install -m 644 "$root/packaging/linux/com.sesway.Sesway.desktop" "$deb/usr/share
 install -m 644 "$root/docs/brand/sesway-mark.svg" "$deb/usr/share/icons/hicolor/scalable/apps/com.sesway.Sesway.svg"
 install -m 644 "$root/docs/brand/sesway-256.png" "$deb/usr/share/icons/hicolor/256x256/apps/com.sesway.Sesway.png"
 install -m 644 "$root/LICENSE" "$deb/usr/share/doc/sesway/copyright"
+install -d "$deb/etc/apparmor.d"
+install -m 644 "$root/packaging/linux/apparmor-sesway" "$deb/etc/apparmor.d/sesway"
 find "$deb/opt/sesway" -type d -exec chmod 755 {} + ; find "$deb/opt/sesway" -type f -exec chmod 644 {} + ; chmod 755 "$deb/opt/sesway/sesway"
 size=$(du -sk "$deb" | cut -f1)
 cat > "$deb/DEBIAN/control" <<CONTROL
@@ -47,6 +49,24 @@ Description: SSH, SFTP, RDP and PowerShell sessions in one window
  Sesway keeps server profiles, opens SSH terminals with SFTP, Docker and
  Kubernetes tools, and starts RDP sessions in the system RDP client.
 CONTROL
+echo /etc/apparmor.d/sesway > "$deb/DEBIAN/conffiles"
+cat > "$deb/DEBIAN/postinst" <<'POSTINST'
+#!/bin/sh
+set -e
+if [ "$1" = configure ] && command -v apparmor_parser >/dev/null 2>&1 && [ -d /sys/kernel/security/apparmor ]; then
+  apparmor_parser -r -T -W /etc/apparmor.d/sesway || true
+fi
+POSTINST
+cat > "$deb/DEBIAN/postrm" <<'POSTRM'
+#!/bin/sh
+set -e
+if [ "$1" = remove ] || [ "$1" = purge ]; then
+  if command -v apparmor_parser >/dev/null 2>&1 && [ -d /sys/kernel/security/apparmor ]; then
+    printf 'profile sesway {}\n' | apparmor_parser -R >/dev/null 2>&1 || true
+  fi
+fi
+POSTRM
+chmod 755 "$deb/DEBIAN/postinst" "$deb/DEBIAN/postrm"
 dpkg-deb --root-owner-group --build "$deb" "$output/sesway_${version}_amd64.deb" >/dev/null
 (cd "$output" && sha256sum "sesway-$version-linux-x64.tar.gz" "sesway_${version}_amd64.deb" > SHA256SUMS-linux.txt)
 echo "$output/sesway-$version-linux-x64.tar.gz"

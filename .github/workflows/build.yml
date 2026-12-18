@@ -210,8 +210,32 @@ jobs:
           fi
           echo "APP_VERSION=$version" >> "$GITHUB_ENV"
       - run: dotnet publish src/Sesway.Linux -c Release --no-restore -p:Version=$APP_VERSION -o artifacts/linux
+      - id: package
+        run: |
+          scripts/package-linux.sh "$APP_VERSION" artifacts/linux artifacts/linux-packages
+          echo "tar=artifacts/linux-packages/sesway-$APP_VERSION-linux-x64.tar.gz" >> "$GITHUB_OUTPUT"
+          echo "deb=artifacts/linux-packages/sesway_${APP_VERSION}_amd64.deb" >> "$GITHUB_OUTPUT"
+      - name: Install the Debian package and start it with the userns restriction on
+        run: |
+          sudo apt-get install -y ./${{ steps.package.outputs.deb }}
+          test -x /usr/bin/sesway && test -f /opt/sesway/web/index.html && test -f /usr/share/applications/com.sesway.Sesway.desktop
+          sudo aa-status | grep -qx '   sesway' || { sudo aa-status; exit 1; }
+          cat > artifacts/installed.sh <<'SH'
+          export HOME=$(mktemp -d) GSK_RENDERER=cairo LIBGL_ALWAYS_SOFTWARE=1 SESWAY_TRACE=1
+          eval "$(printf test | gnome-keyring-daemon --unlock --components=secrets)"
+          sesway > artifacts/installed.log 2>&1 &
+          sleep 15
+          kill -0 $! || { cat artifacts/installed.log; exit 1; }
+          grep -q 'sesway: navigate' artifacts/installed.log || { cat artifacts/installed.log; exit 1; }
+          ! grep -q 'bwrap\|dbus-proxy' artifacts/installed.log || { cat artifacts/installed.log; exit 1; }
+          kill $!
+          SH
+          xvfb-run -a -s '-screen 0 1400x900x24' dbus-run-session -- bash artifacts/installed.sh
+          sudo apt-get remove -y sesway
       - name: Smoke test GTK window, WebKitGTK bridge, keyring and terminal
         run: |
+          # The test build runs from the workspace, outside the AppArmor profile of the package.
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           dotnet build src/Sesway.Linux -c Release --no-restore -p:LinuxSmoke=true -o artifacts/linux-smoke
           cat > artifacts/smoke.sh <<'SH'
           set -e
@@ -221,16 +245,6 @@ jobs:
           grep -q '^SMOKE PASS' artifacts/linux-smoke.log
           SH
           xvfb-run -a -s '-screen 0 1400x900x24' dbus-run-session -- bash artifacts/smoke.sh
-      - id: package
-        run: |
-          scripts/package-linux.sh "$APP_VERSION" artifacts/linux artifacts/linux-packages
-          echo "tar=artifacts/linux-packages/sesway-$APP_VERSION-linux-x64.tar.gz" >> "$GITHUB_OUTPUT"
-          echo "deb=artifacts/linux-packages/sesway_${APP_VERSION}_amd64.deb" >> "$GITHUB_OUTPUT"
-      - name: Install the Debian package and start it once
-        run: |
-          sudo apt-get install -y ./${{ steps.package.outputs.deb }}
-          test -x /usr/bin/sesway && test -f /opt/sesway/web/index.html && test -f /usr/share/applications/com.sesway.Sesway.desktop
-          sudo apt-get remove -y sesway
       - name: Upload Linux packages
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
