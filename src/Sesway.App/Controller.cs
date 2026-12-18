@@ -693,10 +693,10 @@ internal sealed class Controller(Store store, string local, Action<object> send,
                         {
                             tabs.TryRemove(id,out _);
                             remoteTab.Lifetime.Dispose();
-                            if (check?.Temporary is { } once)
+                            if (check?.Temporary is { } oneTime)
                             {
-                                try { desktop.ForgetRdp(profile.Host,profile.Port,once); }
-                                catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Security.SecurityException) { }
+                                try { desktop.ForgetRdp(profile.Host,profile.Port,oneTime); }
+                                catch (Exception trustError) when (trustError is IOException or UnauthorizedAccessException or System.Security.SecurityException) { }
                             }
                         }
                         break;
@@ -767,12 +767,12 @@ internal sealed class Controller(Store store, string local, Action<object> send,
                         return w with { RdpCertificates = pins };
                     }));
                     // Withdraw the acceptance Sesway handed to the Windows client for this server.
-                    var forgotten = Get("endpoint");
-                    var split = forgotten.LastIndexOf(':');
-                    if (split > 0 && int.TryParse(forgotten[(split+1)..],out var forgottenPort))
+                    var unpinned = Get("endpoint");
+                    var unpinnedSplit = unpinned.LastIndexOf(':');
+                    if (unpinnedSplit > 0 && int.TryParse(unpinned[(unpinnedSplit+1)..],out var unpinnedPort))
                     {
-                        try { desktop.ForgetRdp(forgotten[..split],forgottenPort); }
-                        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Security.SecurityException
+                        try { desktop.ForgetRdp(unpinned[..unpinnedSplit],unpinnedPort); }
+                        catch (Exception trustError) when (trustError is IOException or UnauthorizedAccessException or System.Security.SecurityException
                             or InvalidDataException) { }
                     }
                     break;
@@ -1009,7 +1009,7 @@ internal sealed class Controller(Store store, string local, Action<object> send,
                 desktop.TrustRdp(profile.Host,profile.Port,c.Sha1);
                 return true;
             }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Security.SecurityException
+            catch (Exception trustError) when (trustError is IOException or UnauthorizedAccessException or System.Security.SecurityException
                 or InvalidDataException or FormatException or NotSupportedException)
             {
                 return false;

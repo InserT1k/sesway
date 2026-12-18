@@ -266,7 +266,7 @@ form[aria-busy=true] { cursor:progress; }
 .connectionStrip.linking .stripPulse { background:var(--accent); box-shadow:0 0 7px var(--accent); animation:strip 1.6s infinite ease-in-out; }
 .stripText { flex:none; color:var(--text-primary); font-weight:500; white-space:nowrap; }
 .stripEndpoint { flex:1; min-width:0; color:var(--text-secondary); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.connectionActions.compact { margin:0; flex:none; flex-wrap:nowrap; gap:6px; }
+.connectionActions.compact { margin:0 0 0 auto; flex:none; flex-wrap:nowrap; gap:6px; }
 .connectionActions.compact button { min-width:0; min-height:0; height:26px; padding:0 9px; gap:5px; font-size:12px; }
 .connectionActions.compact button svg { width:14px; height:14px; }
 @keyframes strip { 50% { opacity:.35; } }
