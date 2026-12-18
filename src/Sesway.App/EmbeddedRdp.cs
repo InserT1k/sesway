@@ -75,8 +75,41 @@ internal sealed class EmbeddedRdp(Grid root)
     // Far outside any monitor. The window stays visible to the ActiveX control.
     private static readonly Thickness Parked = new(-30000,-30000,0,0);
 
+    [DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr window,out Bounds rect);
+    [DllImport("user32.dll")] private static extern int SetWindowRgn(IntPtr window,IntPtr region,bool redraw);
+    [DllImport("gdi32.dll")] private static extern IntPtr CreateRectRgn(int left,int top,int right,int bottom);
+    [DllImport("gdi32.dll")] private static extern int CombineRgn(IntPtr target,IntPtr first,IntPtr second,int mode);
+    [DllImport("gdi32.dll")] private static extern bool DeleteObject(IntPtr value);
+    [StructLayout(LayoutKind.Sequential)] private struct Bounds { public int Left, Top, Right, Bottom; }
+    private string clipped = "";
+
+    // WebView2 composes its page with DirectComposition, which DWM draws above sibling child
+    // windows whatever their z-order. Cut the visible RDP rectangle out of the WebView2
+    // window so the remote screen (a logon banner, for example) can be seen and clicked.
+    private void Clip(WindowsFormsHost? host)
+    {
+        if (root.Children.Count == 0 || root.Children[0] is not System.Windows.Interop.HwndHost web || web.Handle == IntPtr.Zero) return;
+        if (host == null || host.Handle == IntPtr.Zero || !GetWindowRect(host.Handle,out var hole) || !GetWindowRect(web.Handle,out var page))
+        {
+            if (clipped.Length != 0) SetWindowRgn(web.Handle,IntPtr.Zero,true);
+            clipped = "";
+            return;
+        }
+        int x = hole.Left - page.Left, y = hole.Top - page.Top, right = hole.Right - page.Left, bottom = hole.Bottom - page.Top;
+        var key = $"{x},{y},{right},{bottom}";
+        if (key == clipped) return;
+        // A region far larger than any window, so resizing the window never clips the page.
+        var region = CreateRectRgn(-32768,-32768,32767,32767);
+        var cut = CreateRectRgn(x,y,right,bottom);
+        CombineRgn(region,region,cut,4); // RGN_DIFF
+        DeleteObject(cut);
+        if (SetWindowRgn(web.Handle,region,true) == 0) DeleteObject(region);
+        else clipped = key;
+    }
+
     public void Refresh()
     {
+        WindowsFormsHost? shown = null;
         foreach (var (id,host) in hosts)
         {
             if (Locked || visible != id || bounds.Width < 100 || bounds.Height < 80)
@@ -97,12 +130,19 @@ internal sealed class EmbeddedRdp(Grid root)
             host.IsEnabled = true;
             host.Visibility = Visibility.Visible;
             Raise(host);
-            // WPF and WebView2 may re-order their child windows during layout.
+            shown = host;
+            // WPF and WebView2 may re-order their child windows during layout. The host window
+            // only reaches its new place after layout, so cut the page out afterwards.
             _ = host.Dispatcher.InvokeAsync(() =>
             {
-                if (!Locked && visible==id && hosts.GetValueOrDefault(id)==host) Raise(host);
+                if (!Locked && visible==id && hosts.GetValueOrDefault(id)==host)
+                {
+                    Raise(host);
+                    Clip(host);
+                }
             },System.Windows.Threading.DispatcherPriority.Loaded);
         }
+        if (shown == null) Clip(null);
     }
 
     public async Task Run(string id,Profile p,RdpCredential credential, Action connected,CancellationToken token,Func<Task> loggedIn,
@@ -233,6 +273,7 @@ internal sealed class EmbeddedRdp(Grid root)
             }
             hosts.Remove(id);
             root.Children.Remove(host);
+            if (hosts.Count == 0 || visible == id) Clip(null);
         }
     }
 }
