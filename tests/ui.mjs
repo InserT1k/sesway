@@ -136,6 +136,8 @@ try {
   await page.keyboard.press('F11');
   await click('Огляд сесій');
   await page.locator('.fleetCard').nth(1).locator('.metricGauge').first().waitFor();
+  await page.locator('.fleetTable').getByText('Critical').first().waitFor();
+  await page.locator('.fleetCard').getByText(/Load 1 2 3/).first().waitFor();
   await capture('dashboard');
   await page.locator('.fleetCard input:visible').first().check();
   await page.locator('.workBottom select').selectOption('linuxProcesses');

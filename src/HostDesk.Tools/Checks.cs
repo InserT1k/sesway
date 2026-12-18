@@ -42,6 +42,19 @@ public static class Checks
         {
             switch (operation)
             {
+                case "web":
+                    if (!Uri.TryCreate(host,UriKind.Absolute,out var addressToCheck) ||
+                        addressToCheck.Scheme is not ("http" or "https") || addressToCheck.UserInfo != "" ||
+                        addressToCheck.Query != "" || addressToCheck.Fragment != "") throw new InvalidDataException();
+                    using (var client = new HttpClient(new HttpClientHandler
+                        {AllowAutoRedirect=false,UseCookies=false,UseProxy=false}))
+                    using (var request = new HttpRequestMessage(HttpMethod.Get,addressToCheck))
+                    using (var response = await client.SendAsync(request,HttpCompletionOption.ResponseHeadersRead,ct))
+                    {
+                        output = "HTTP "+(int)response.StatusCode;
+                        status = (int)response.StatusCode < 400 ? "success" : "unreachable";
+                    }
+                    break;
                 case "dns":
                     (status,output) = await DnsChecks.Query(host,options,ct);
                     break;

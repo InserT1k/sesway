@@ -30,7 +30,7 @@ module.exports = (accept,reject,{ command }) => {
   }
   if (command.startsWith('LC_ALL=C ps ')) return send('1001 web 1.2 4.1 12:30 nginx\n');
   if (command.includes('/proc/meminfo')) return send([
-    'cpu 1000 400','mem 16777216 2400000','disk 104857600 101000000 97% /var',
+    'load 1 2 3','network 123 456','io 111 222','temp 49','swap 100 1024','cpu 1000 400','mem 16777216 2400000','disk 104857600 101000000 97% /var',
     'disk 52428800 20480000 40% /','user admin pts/0 2026-01-04 12:00 (10.10.0.2)',
     'user deploy pts/1 2026-01-04 13:20 (10.10.0.3)','up 12 days, 6 hours','cpu 1100 465'
   ].join('\n'));

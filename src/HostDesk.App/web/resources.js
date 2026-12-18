@@ -1,18 +1,18 @@
-import { el,t,call,button,icon,state } from './ui.js';
+import { el,t,call,button,icon,state,input,modal,remember,preference,confirmAction } from './ui.js';
 import { remote,sheet,choice,target } from './workbench.js';
 
 const local = {};
 const options = { warn:80,critical:95,seconds:10,highlight:true };
 try { Object.assign(options,JSON.parse(localStorage.getItem('monitorOptions') || '{}')); } catch { }
 let panel,shown;
-const unit = kb => kb >= 1048576 ? (kb/1048576).toFixed(1)+' GiB' : Math.round(kb/1024)+' MiB';
+const unit = kb => kb < 1024 ? kb.toFixed(1)+' KiB' : kb >= 1048576 ? (kb/1048576).toFixed(1)+' GiB' : Math.round(kb/1024)+' MiB';
 const tone = value => value == null ? 'hint' : value >= options.critical ? 'error' : value >= options.warn ? 'warning' : 'accent';
 const percent = p => p == null ? '—' : p+'%';
 const ratio = (a,b) => b > 0 ? Math.min(100,Math.max(0,Math.round(100*a/b))) : null;
 
 export function parseMetrics(text) {
   const cpus = [],disks = [],users = [],sessions = [];
-  let memory,uptime;
+  let memory,uptime,swap,load,temp,network,io;
   for (const line of text.split(/\r?\n/)) {
     const [kind,a,b,p,...name] = line.split(/\s+/);
     if (kind === 'cpu' && Number.isFinite(+a) && Number.isFinite(+b)) cpus.push([+a,+b]);
@@ -21,6 +21,11 @@ export function parseMetrics(text) {
       disks.push({ usage:parseInt(p),used:+b,total:+a,name:name.join(' ') });
     if (kind === 'user') users.push(line.slice(5));
     if (kind === 'session') sessions.push(line.slice(8));
+    if (kind === 'swap' && +b > 0) swap = {usage:ratio(+a,+b),used:+a,total:+b};
+    if (kind === 'load') load = [a,b,p].join(' ');
+    if (kind === 'temp') temp = Math.max(temp || 0,+a);
+    if (kind === 'network') network = [+a,+b];
+    if (kind === 'io') io = [+a,+b];
     if (kind === 'up') uptime = line;
   }
   if (!users.length && sessions.length) users.push(...sessions.splice(0));
@@ -28,7 +33,7 @@ export function parseMetrics(text) {
   const total = cpus.length >= 2 ? cpus[1][0]-cpus[0][0] : 0;
   const cpu = total > 0 ? ratio(total-(cpus[1][1]-cpus[0][1]),total) : null;
   disks.sort((a,b) => b.usage-a.usage);
-  return { cpu,memory,disks,users,sessions,uptime,at:new Date() };
+  return { cpu,memory,disks,users,sessions,uptime,swap,load,temp,network,io,at:new Date() };
 }
 
 async function refresh(source,signal) {
@@ -39,7 +44,17 @@ async function refresh(source,signal) {
     const text = source === local ? await call('localResources') : (await remote(source,{ action:'metrics' },signal)).text;
     if (generation !== source.started) return;
     const sample = parseMetrics(text);
+    const previous = source.metrics;
+    const seconds = previous && (sample.at-previous.at)/1000;
+    for (const key of ['network','io']) {
+      if (sample[key] && previous?.[key] && seconds > 0) {
+        sample[key+'Rate'] = sample[key].map((v,i) => v >= previous[key][i] ? unit((v-previous[key][i])/seconds/1024)+'/s' : '—').join(' / ');
+      }
+    }
     source.metrics = sample;
+    const hot = [sample.cpu,sample.memory?.usage,sample.disks[0]?.usage].some(v => v >= options.critical);
+    if (options.alerts && hot && !source.critical) call('alert',{text:target(source === local ? null : source)+' · Critical ≥ '+options.critical+'%'}).catch(() => {});
+    source.critical = hot;
     source.samples ??= [];
     source.samples.push({at:Date.now(),cpu:sample.cpu});
     if (source.samples.length > 17280) source.samples.shift();
@@ -85,7 +100,7 @@ function draw(source) {
   const block = el('div','resourceBody',el('div','row',el('h3','grow',t('loadStats')),
     el('small','hint',m.at.toLocaleTimeString(state.language))),
     el('div','gauges',gauge('CPU',m.cpu,m.uptime || ''),gauge('RAM',m.memory?.usage,capacity(m.memory))),
-    trend,el('h3','',t('volumes')),el('div','gauges',...m.disks.map(d => gauge(d.name,d.usage,capacity(d)))),
+    trend,extraMetrics(m),el('h3','',t('volumes')),el('div','gauges',...m.disks.map(d => gauge(d.name,d.usage,capacity(d)))),
     el('h3','',t('sessions')+' · '+m.users.length));
   if (m.users.length) block.append(el('pre','',m.users.join('\n')));
   else block.append(el('p','hint',t('noUsers')));
@@ -189,7 +204,14 @@ export function dashboard(getSessions) {
   const alert = el('span','warning');
   const reload = button('refresh',poll,'RefreshCw','icon');
   ui.toolbar.append(el('label','row',t('refreshRate'),interval),span,el('span','grow'),alert,reload);
-  ui.content.append(grid);
+  const matrix = el('table','fleetTable');
+  const services = el('div','serviceList');
+  const checks = preference('endpoints',[]);
+  const alerts = input('notifications','','checkbox');
+  alerts.checked = !!options.alerts;
+  alerts.onchange = () => { options.alerts = alerts.checked; persist(); };
+  ui.toolbar.append(el('label','row',alerts,t('notifications')),button('addProbe',addProbe,'Plus'));
+  ui.content.append(el('div','matrix',matrix),services,grid);
   ui.bottom.append(el('span','grow hint',t('readOnlyGroup')),actions,run);
   let timer;
   for (const source of sources) {
@@ -210,6 +232,23 @@ export function dashboard(getSessions) {
   }
   function show() {
     let count = 0;
+    const rows = [el('tr','',...[t('host'),'CPU','RAM',t('volumes'),'Ping',t('status')].map(name => el('th','',name)))];
+    const inventory = [...sources];
+    const connected = new Set(sources.map(s => s.profile?.id));
+    for (const profile of state.profiles) if (!connected.has(profile.id)) inventory.push({profile});
+    for (const s of inventory) {
+      const m = s.metrics;
+      const values = [m?.cpu,m?.memory?.usage,m?.disks[0]?.usage];
+      const probe = checks.find(p => p.host === s.profile?.host && p.method === 'ping');
+      const port = checks.find(p => p.host === s.profile?.host && p.method === 'tcp' && p.port === s.profile?.port);
+      const online = s === local || s.status === 'connected' || port?.ok || probe?.ok;
+      const status = values.some(v => v >= options.critical) ? 'Critical' : online ? 'Online' :
+        port?.ok === false || probe?.ok === false ? 'Offline' : t('unknownHost');
+      rows.push(el('tr','',el('td','',s === local ? t('thisPC') : s.profile.name),
+        ...values.map(v => el('td',tone(v),percent(v))),el('td','',probe?.output || '—'),
+        el('td',status === 'Online' ? 'accent' : status === 'Critical' || status === 'Offline' ? 'error' : 'hint',status)));
+    }
+    matrix.replaceChildren(...rows);
     for (const [s,card] of cards) {
       card.replaceChildren();
       if (s !== local && s.status !== 'connected') { card.append(t('disconnected')); continue; }
@@ -228,7 +267,7 @@ export function dashboard(getSessions) {
         bar.style.height = Math.max(2,peak)+'%';
         trend.append(bar);
       }
-      card.append(gauge('CPU',m.cpu,m.uptime || ''),trend,gauge('RAM',m.memory?.usage,capacity(m.memory)),
+      card.append(extraMetrics(m),gauge('CPU',m.cpu,m.uptime || ''),trend,gauge('RAM',m.memory?.usage,capacity(m.memory)),
         gauge(d?.name || t('volumes'),d?.usage,capacity(d)),el('small','hint',t('sessions')+' '+m.users.length+' · '+m.at.toLocaleTimeString()));
     }
     alert.textContent = count ? '≥ '+options.warn+'% · '+count : '';
@@ -238,6 +277,25 @@ export function dashboard(getSessions) {
     if (reload.disabled || ui.signal.aborted) return;
     reload.disabled = true;
     const queue = [...sources];
+    const checksQueue = [...checks];
+    async function check() {
+      while (checksQueue.length && !ui.signal.aborted) {
+        const item = checksQueue.shift();
+        const id = crypto.randomUUID();
+        const stop = () => call('stopProbe',{id}).catch(() => {});
+        ui.signal.addEventListener('abort',stop,{once:true});
+        try {
+          const r = await call('probe',{id,host:item.host,method:item.method,port:item.port});
+          item.ok = ['success','open'].includes(r.status);
+          item.output = item.method === 'tls' ? t(r.status)+' '+(r.text.match(/-?\d+ d\)/)?.[0].slice(0,-1) || '') : r.text || t(r.status);
+        } catch(e) { item.ok = false; item.output = t(e); }
+        finally { ui.signal.removeEventListener('abort',stop); }
+        if (options.alerts && !item.ok && !item.warned && !ui.signal.aborted)
+          call('alert',{text:item.host+' · '+item.method+' · '+item.output}).catch(() => {});
+        item.warned = !item.ok;
+        showChecks();
+      }
+    }
     async function worker() {
       while (queue.length && !ui.signal.aborted) {
         const s = queue.shift();
@@ -245,10 +303,39 @@ export function dashboard(getSessions) {
         show();
       }
     }
-    await Promise.all([worker(),worker(),worker()]);
+    await Promise.all([worker(),worker(),worker(),check(),check()]);
+    show();
     reload.disabled = false;
     if (+interval.value && !ui.signal.aborted) timer = setTimeout(poll,1000*Number(interval.value));
   }
+  async function addProbe() {
+    const method = choice('addProbe',['ping','tcp','tls',['web','HTTP(S)']]);
+    const host = input('host',sources.find(s => s.profile && !s.profile.wsl)?.profile.host || '');
+    const port = input('port',443,'number');
+    port.min = 1; port.max = 65535;
+    method.onchange = () => { port.hidden = ['ping','web'].includes(method.value); };
+    method.onchange();
+    if (!await modal('addProbe',[method,host,port,el('p','hint',t('probeHint'))],[['cancel',''],['save','yes','primary']],host)) return;
+    if (checks.length >= 100 || !host.value.trim() || /[?#@\s]/.test(host.value.trim()) || !port.reportValidity()) return ui.message(t('invalid'));
+    checks.push({method:method.value,host:host.value.trim(),port:+port.value || 443});
+    await saveChecks();
+    poll();
+  }
+  async function saveChecks() {
+    await remember('endpoints',checks.map(({host,method,port}) => ({host,method,port})));
+    showChecks();
+  }
+  function showChecks() {
+    services.replaceChildren();
+    for (const item of checks) services.append(el('div','serviceRow',el('strong','grow',item.method.toUpperCase()+' · '+item.host+
+      (['tcp','tls'].includes(item.method) ? ':'+item.port : '')),el('span',item.ok ? 'accent' : 'warning',item.output || '…'),
+      button('remove',async () => {
+        if (!await confirmAction('remove',item.host,'remove')) return;
+        checks.splice(checks.indexOf(item),1);
+        await saveChecks(); show();
+      },'Trash2','icon')));
+  }
+  showChecks();
   async function diagnose() {
     const view = sheet(null,actions.selectedOptions[0].text,'ListChecks');
     const action = actions.value;
@@ -271,4 +358,11 @@ export function dashboard(getSessions) {
   span.onchange = show;
   show();
   poll();
+}
+
+function extraMetrics(m) {
+  return el('small','hint',[
+    m.load && 'Load '+m.load,m.swap && 'Swap '+capacity(m.swap),m.temp && m.temp+' °C',
+    m.networkRate && 'RX/TX '+m.networkRate,m.ioRate && 'Disk R/W '+m.ioRate
+  ].filter(Boolean).join(' · '));
 }

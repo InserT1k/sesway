@@ -144,5 +144,19 @@ internal sealed class Desktop(Window window, EmbeddedRdp rdp, PasswordSafe passw
         return privacy;
     }
 
+    private readonly System.Windows.Forms.NotifyIcon tray = new()
+    {
+        Icon = System.Drawing.SystemIcons.Warning, Text = "HostDesk"
+    };
+    public void Alert(string text)
+    {
+        if (!tray.Visible)
+        {
+            tray.Visible = true;
+            window.Closed += (_,_) => tray.Dispose();
+        }
+        tray.ShowBalloonTip(8000,"HostDesk",text,System.Windows.Forms.ToolTipIcon.Warning);
+    }
+
     public void Copy(string text) => Clipboard.SetText(text);
 }

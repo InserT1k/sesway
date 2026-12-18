@@ -12,6 +12,21 @@ namespace HostDesk.Tests;
 public sealed class NetworkTests
 {
     [Fact]
+    public async Task WebsiteCheckReportsRedirectWithoutFollowingIt()
+    {
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        using var server = new TcpListener(IPAddress.Loopback,0);
+        server.Start();
+        var address = "http://127.0.0.1:"+((IPEndPoint)server.LocalEndpoint).Port+"/";
+        var result = Checks.Run("web",address,80,"","",null,limit.Token);
+        using var client = await server.AcceptTcpClientAsync(limit.Token);
+        var stream = client.GetStream();
+        await stream.ReadExactlyAsync(new byte[4],limit.Token);
+        await stream.WriteAsync("HTTP/1.1 302 Found\r\nLocation: /again\r\nContent-Length: 0\r\n\r\n"u8.ToArray(),limit.Token);
+        Assert.Equal("HTTP 302",(await result).Text);
+        Assert.False(server.Pending());
+    }
+    [Fact]
     public async Task ResolvesLoopbackAndConnectsOnlyToSelectedPort()
     {
         using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(10));

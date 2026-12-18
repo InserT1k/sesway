@@ -23,6 +23,7 @@ internal interface IDesktop
     string[] OpenFiles() => [OpenFile()];
     string SaveFile(string name);
     string ReadClipboard();
+    void Alert(string text) { }
     void Copy(string text);
     bool CapturePrivacy(bool? enabled) => false;
     KeyVault? Vault => null;
@@ -58,6 +59,7 @@ internal sealed class Controller(Store store, string local, Action<object> send,
     private sealed record Pending(bool Output,TaskCompletionSource<string> Completion);
     private readonly ConcurrentDictionary<Guid, Pending> requests = new();
     private readonly List<Task> jobs = [];
+    private readonly ConcurrentDictionary<string,CancellationTokenSource> probes = new();
     private readonly Journal journal = new(local);
     private readonly Dictionary<Guid,Profile> sharedProfiles = (shared ?? []).ToDictionary(p => p.Id);
     private CancellationTokenSource? operation;
@@ -86,6 +88,7 @@ internal sealed class Controller(Store store, string local, Action<object> send,
     public async Task Stop()
     {
         operation?.Cancel();
+        foreach (var probe in probes.Values) probe.Cancel();
         foreach (var tab in tabs.Values) tab.Lifetime.Cancel();
         foreach (var pending in requests.Values) pending.Completion.TrySetCanceled();
         await Task.WhenAny(Task.WhenAll(jobs), Task.Delay(5000));
@@ -222,6 +225,26 @@ internal sealed class Controller(Store store, string local, Action<object> send,
                     break;
                 case "stopTool":
                     if (current != null && current.Tools.TryGetValue(Get("requestId"),out var running)) running.Cancel();
+                    break;
+                case "alert":
+                    desktop.Alert(Get("text")[..Math.Min(200,Get("text").Length)]);
+                    break;
+                case "stopProbe":
+                    if (probes.TryGetValue(id,out var pendingProbe)) pendingProbe.Cancel();
+                    break;
+                case "probe":
+                    using (var probe = new CancellationTokenSource(TimeSpan.FromSeconds(10)))
+                    {
+                        if (probes.Count >= 8 || !probes.TryAdd(id,probe)) throw new ServerError("busy");
+                        try
+                        {
+                            var type = Get("method");
+                            if (type is not ("ping" or "tcp" or "tls" or "web")) throw new InvalidDataException();
+                            data = await Task.Run(() => Checks.Run(type,Get("host"),message.GetProperty("port").GetInt32(),
+                                "","",null,probe.Token));
+                        }
+                        finally { probes.TryRemove(id,out _); }
+                    }
                     break;
                 case "capturePrivacy":
                     data = desktop.CapturePrivacy(message.TryGetProperty("enabled",out var enabled) ? enabled.GetBoolean() : null);

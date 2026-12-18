@@ -545,5 +545,9 @@
   "clusterTree": "Cluster tree",
   "groupLogs": "Group pod logs",
   "rollback": "Roll back workload",
-  "revision": "Revision"
+  "revision": "Revision",
+  "notifications": "Alerts",
+  "addProbe": "Add check",
+  "unknownHost": "Unchecked",
+  "probeHint": "Checks run from this PC while the dashboard is open. Use a URL without credentials or query strings."
 }

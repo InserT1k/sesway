@@ -24,6 +24,13 @@ public sealed record ServerPlan(string Command,string? Input = null,bool Changes
         who 2>/dev/null | awk '{print "user",$0}'
         if command -v loginctl >/dev/null; then loginctl list-sessions --no-legend --no-pager 2>/dev/null | awk '{print "session",$0}'; fi
         uptime -p 2>/dev/null || :
+        awk '{print "load",$1,$2,$3}' /proc/loadavg
+        awk '/^SwapTotal:/ {t=$2} /^SwapFree:/ {print "swap",t-$2,t}' /proc/meminfo
+        awk -F'[: ]+' 'NR>2 && $0 !~ /lo:/ {sub(/^ +/,""); down+=$2; up+=$10} END {printf "network %.0f %.0f\n",down,up}' /proc/net/dev
+        awk '$3~/^(sd[a-z]+|vd[a-z]+|xvd[a-z]+|nvme[0-9]+n[0-9]+|mmcblk[0-9]+)$/ {r+=$6; w+=$10} END {printf "io %.0f %.0f\n",r*512,w*512}' /proc/diskstats
+        for f in /sys/class/thermal/thermal_zone*/temp /sys/class/hwmon/hwmon*/temp*_input; do
+          if test -r "$f"; then awk '$1>0 && $1<150000 {print "temp",$1/1000}' "$f" 2>/dev/null; fi
+        done
         sleep 0.3
         awk '/^cpu / {printf "cpu %.0f %.0f\n", $2+$3+$4+$5+$6+$7+$8+$9,$5+$6; exit}' /proc/stat
         """;
