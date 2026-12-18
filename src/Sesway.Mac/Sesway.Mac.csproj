@@ -23,6 +23,11 @@
     <DefineConstants>$(DefineConstants);SESWAY_MAC</DefineConstants>
     <!-- No paid Apple developer account: the bundle gets an ad-hoc signature in packaging. -->
     <EnableCodeSigning>false</EnableCodeSigning>
+    <!-- The shared controller uses reflection-based JSON, so nothing is trimmed (same as the
+         Windows and Linux builds). -->
+    <LinkMode>None</LinkMode>
+    <EnableTrimAnalyzer>false</EnableTrimAnalyzer>
+    <SuppressTrimAnalysisWarnings>true</SuppressTrimAnalysisWarnings>
     <CreatePackage>false</CreatePackage>
   </PropertyGroup>
   <ItemGroup>
