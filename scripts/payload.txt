@@ -279,6 +279,7 @@ web/exchange.js
 web/files.js
 web/highlight.js
 web/index.html
+web/journal.js
 web/keys.js
 web/linux.js
 web/liveLogs.js
