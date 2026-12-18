@@ -12,12 +12,28 @@ public sealed record Rdp(string Domain = "", string Gateway = "", string Screen 
             throw new InvalidDataException();
     }
 
+    public (string Domain,string User) Identity(string value)
+    {
+        var user = value.Trim();
+        var parts = user.Split('\\');
+        if (parts.Length>2 || parts.Any(string.IsNullOrWhiteSpace)) throw new InvalidDataException();
+        if (parts.Length==2)
+        {
+            if (Domain.Length>0 && !Domain.Equals(parts[0],StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException();
+            return (parts[0],parts[1]);
+        }
+        if (user.Contains('@')) return ("",user);
+        return (Domain,user);
+    }
+
     public string Render(Profile profile)
     {
         profile.Validate();
         Validate();
         var address = profile.Host.Contains(':') ? $"[{profile.Host}]" : profile.Host;
-        var user = Domain == "" ? profile.User : Domain + "\\" + profile.User;
+        var identity = Identity(profile.User);
+        var user = identity.Domain == "" ? identity.User : identity.Domain + "\\" + identity.User;
         return string.Join("\r\n",
             $"full address:s:{address}:{profile.Port}",
             $"username:s:{user}",

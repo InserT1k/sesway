@@ -7,6 +7,19 @@ namespace HostDesk.Tests;
 public class ExchangeTests
 {
     [Fact]
+    public void RdpAcceptsQualifiedAccountsWithoutDuplicatingTheDomain()
+    {
+        var rdp = new Rdp(Domain:"LAB");
+        Assert.Equal(("LAB","tester"),rdp.Identity("tester"));
+        Assert.Equal(("LAB","tester"),rdp.Identity(@"LAB\tester"));
+        Assert.Equal(("","tester@example.test"),rdp.Identity("tester@example.test"));
+        Assert.Equal((".","local"),new Rdp().Identity(@".\local"));
+        Assert.Throws<InvalidDataException>(() => rdp.Identity(@"OTHER\tester"));
+        var profile = new Profile("QA","localhost",@"LAB\tester",3391,Rdp:rdp);
+        Assert.Contains("username:s:LAB\\tester\r\n",rdp.Render(profile));
+    }
+
+    [Fact]
     public void LocalIncludesAreOrderedAndCyclesFailClosed()
     {
         var dir = Directory.CreateTempSubdirectory();

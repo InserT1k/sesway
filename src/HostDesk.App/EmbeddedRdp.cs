@@ -33,6 +33,12 @@ internal sealed class EmbeddedRdp(Grid root)
         Refresh();
     }
 
+    private static void Raise(WindowsFormsHost host)
+    {
+        if (host.IsVisible && host.Handle != IntPtr.Zero)
+            SetWindowPos(host.Handle,IntPtr.Zero,0,0,0,0,0x13);
+    }
+
     public void Refresh()
     {
         foreach (var (id,host) in hosts)
@@ -46,29 +52,38 @@ internal sealed class EmbeddedRdp(Grid root)
             host.Width = bounds.Width;
             host.Height = bounds.Height;
             host.Visibility = Visibility.Visible;
-            if (host.Handle != IntPtr.Zero) SetWindowPos(host.Handle,IntPtr.Zero,0,0,0,0,0x13);
+            Raise(host);
+            // WPF and WebView2 may re-order their child windows during layout.
+            _ = host.Dispatcher.InvokeAsync(() =>
+            {
+                if (!Locked && visible==id && hosts.GetValueOrDefault(id)==host) Raise(host);
+            },System.Windows.Threading.DispatcherPriority.Loaded);
         }
     }
 
     public async Task Run(string id,Profile p,string password,Action connected,CancellationToken token,Func<Task> loggedIn,
-        bool testOnly = false)
+        bool testOnly = false,Action<string>? phase = null)
     {
         var settings = p.Rdp!;
         var type = Type.GetTypeFromProgID("MsRdpClient10NotSafeForScripting")
             ?? Type.GetTypeFromProgID("MsRdpClient9NotSafeForScripting")
             ?? Type.GetTypeFromCLSID(new Guid("A0C63C30-F08D-4AB4-907C-34905D770C7D"))
             ?? throw new FileNotFoundException(null,"mstsc.exe");
-        using var client = new Client(type.GUID.ToString());
+        using var client = new Client(type.GUID.ToString()) { Dock=Forms.DockStyle.Fill };
         using var host = new WindowsFormsHost
         {
             HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top,
             Width = 640, Height = 480, Child = client
         };
         var end = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var transportReady = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Action onConnected = () => transportReady.TrySetResult();
         var login = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         object? instance = null;
         Action onLogin = () => login.TrySetResult();
         Action<int> disconnected = reason => end.TrySetResult(reason);
+        Action<int> fatal = code => end.TrySetResult(-Math.Abs(code));
+        Panel.SetZIndex(host,10);
         hosts.Add(id,host);
         try
         {
@@ -79,8 +94,9 @@ internal sealed class EmbeddedRdp(Grid root)
             Refresh();
             dynamic rdp = instance;
             rdp.Server = p.Host;
-            rdp.UserName = p.User;
-            if (settings.Domain.Length > 0) rdp.Domain = settings.Domain;
+            var identity = settings.Identity(p.User);
+            rdp.UserName = identity.User;
+            if (identity.Domain.Length > 0) rdp.Domain = identity.Domain;
             rdp.DesktopWidth = settings.Width;
             rdp.DesktopHeight = settings.Height;
             rdp.ColorDepth = 32;
@@ -92,7 +108,10 @@ internal sealed class EmbeddedRdp(Grid root)
             advanced.RedirectClipboard = settings.Clipboard;
             advanced.RedirectDrives = settings.Drives;
             advanced.ConnectToAdministerServer = settings.Admin;
-            advanced.ClearTextPassword = password;
+            advanced.EnableAutoReconnect = false;
+            advanced.singleConnectionTimeout = 30;
+            advanced.overallConnectionTimeout = 45;
+            if (password.Length != 0) advanced.ClearTextPassword = password;
             if (settings.Gateway != "")
             {
                 dynamic transport = rdp.TransportSettings2;
@@ -100,20 +119,44 @@ internal sealed class EmbeddedRdp(Grid root)
                 transport.GatewayUsageMethod = (uint)1;
                 transport.GatewayProfileUsageMethod = (uint)1;
             }
+            ComEventsHelper.Combine(instance,Events,2,onConnected);
+            ComEventsHelper.Combine(instance,Events,10,fatal);
             ComEventsHelper.Combine(instance,Events,3,onLogin);
             ComEventsHelper.Combine(instance,Events,4,disconnected);
             if (testOnly) return;
             token.ThrowIfCancellationRequested();
+            phase?.Invoke("rdpOpening");
             rdp.Connect();
-            await Task.WhenAny(login.Task,end.Task).WaitAsync(TimeSpan.FromMinutes(3),token);
-            if (!login.Task.IsCompleted) throw new IOException("rdpFailed");
-            connected();
-            await loggedIn();
-            await end.Task.WaitAsync(token);
+            Refresh();
+            await Task.WhenAny(transportReady.Task,login.Task,end.Task).WaitAsync(TimeSpan.FromSeconds(50),token);
+            if (!end.Task.IsCompleted && !login.Task.IsCompleted)
+            {
+                phase?.Invoke("rdpSigningIn");
+                Refresh();
+                await Task.WhenAny(login.Task,end.Task).WaitAsync(TimeSpan.FromSeconds(120),token);
+            }
+            if (login.Task.IsCompletedSuccessfully && !end.Task.IsCompleted)
+            {
+                connected();
+                Refresh();
+                await loggedIn();
+            }
+            int reason = await end.Task.WaitAsync(token);
+            if (login.Task.IsCompletedSuccessfully && reason is 0 or 1 or 2 or 3) return;
+            int extended = 0;
+            string description = "";
+            try
+            {
+                extended = (int)rdp.ExtendedDisconnectReason;
+                if (reason > 0) description = (string)rdp.GetErrorDescription((uint)reason,(uint)extended) ?? "";
+            }
+            catch (Exception) { /* Some Windows clients only provide the numeric code. */ }
+            throw new RdpFailure(reason,extended,description);
         }
-        catch (Exception e) when (!testOnly && e is not OperationCanceledException and not TimeoutException)
+        catch (TimeoutException) { throw new RdpFailure(0,0,"",true); }
+        catch (Exception e) when (!testOnly && e is not OperationCanceledException and not RdpFailure)
         {
-            throw new IOException("rdpFailed");
+            throw new RdpFailure(e.HResult,0,"");
         }
         finally
         {
@@ -121,6 +164,8 @@ internal sealed class EmbeddedRdp(Grid root)
             {
                 try
                 {
+                    ComEventsHelper.Remove(instance,Events,2,onConnected);
+                    ComEventsHelper.Remove(instance,Events,10,fatal);
                     ComEventsHelper.Remove(instance,Events,3,onLogin);
                     ComEventsHelper.Remove(instance,Events,4,disconnected);
                     dynamic control = instance;
