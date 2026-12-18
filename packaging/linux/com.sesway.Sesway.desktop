@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name=Sesway
+GenericName=Remote connections
+GenericName[uk]=Віддалені підключення
+Comment=SSH, SFTP, RDP and PowerShell sessions in one window
+Comment[uk]=Сесії SSH, SFTP, RDP і PowerShell в одному вікні
+Exec=sesway
+Icon=com.sesway.Sesway
+Terminal=false
+Categories=Network;RemoteAccess;System;
+Keywords=ssh;sftp;rdp;terminal;server;
+StartupWMClass=com.sesway.Sesway
+SingleMainWindow=true

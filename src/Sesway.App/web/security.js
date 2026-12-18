@@ -1,4 +1,4 @@
-import { preference,update,notify,el, button, input, t, state, call, settings, modal, confirmAction } from './ui.js';
+import { preference,update,notify,el, button, input, t, state, call, settings, modal, confirmAction, system } from './ui.js';
 
 export async function configure(changing = false) {
   const current = input('currentMaster','','password');
@@ -43,7 +43,8 @@ export async function securityPane(policy) {
       catch (e) { privacy.checked = !privacy.checked; error.textContent = t(e); }
       finally { privacy.disabled = false; }
     };
-    pane.append(el('label','row',privacy,t('capturePrivacy')),el('p','hint',t('privacyHint')),error);
+    if (system.capturePrivacy) pane.append(el('label','row',privacy,t('capturePrivacy')),el('p','hint',t('privacyHint')));
+    pane.append(error);
     if (!policy.disableProfiles) pane.append(el('div','row',
       ...['backupSettings','restoreSettings'].map(op => button(op,async () => {
         const password = input('master','','password');
@@ -73,7 +74,7 @@ export async function securityPane(policy) {
       catch(e) { hello.checked = !hello.checked; error.textContent = t(e); }
       finally { hello.disabled = false; }
     };
-    pane.append(el('label','row',hello,t('useHello')));
+    if (system.hello) pane.append(el('label','row',hello,t('useHello')));
     const minutes = el('select');
     for (const n of [0,1,5,10,15,30,60]) minutes.add(new Option(n ? n+' '+t('minutes') : t('manual'),n));
     minutes.value = state.lockMinutes;

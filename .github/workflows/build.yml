@@ -1,4 +1,4 @@
-name: Build Sesway for Windows
+name: Build Sesway for Windows and Linux
 on:
   push:
     branches: ['**']
@@ -184,9 +184,79 @@ jobs:
         with:
           name: Sesway-Windows-smoke
           path: artifacts/smoke
+  linux:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5
+        with:
+          global-json-file: global.json
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: '24'
+      - run: sudo apt-get update
+      - run: sudo apt-get install -y libgtk-4-1 libwebkitgtk-6.0-4 libsecret-1-0 gnome-keyring xvfb dbus-x11
+      - run: npm ci --ignore-scripts
+      - run: npm run assets
+      - run: dotnet restore src/Sesway.Linux --locked-mode
+      - name: Resolve release version
+        run: |
+          version=$(dotnet msbuild src/Sesway.Linux -nologo -getProperty:Version | tr -d '[:space:]')
+          if [[ $GITHUB_REF_TYPE == tag ]]; then
+            [[ $GITHUB_REF_NAME =~ ^v([0-9]+\.[0-9]+\.[0-9]+)$ ]] || { echo 'Expected vMAJOR.MINOR.PATCH'; exit 1; }
+            version=${BASH_REMATCH[1]}
+          fi
+          echo "APP_VERSION=$version" >> "$GITHUB_ENV"
+      - run: dotnet publish src/Sesway.Linux -c Release --no-restore -p:Version=$APP_VERSION -o artifacts/linux
+      - id: package
+        run: |
+          scripts/package-linux.sh "$APP_VERSION" artifacts/linux artifacts/linux-packages
+          echo "tar=artifacts/linux-packages/sesway-$APP_VERSION-linux-x64.tar.gz" >> "$GITHUB_OUTPUT"
+          echo "deb=artifacts/linux-packages/sesway_${APP_VERSION}_amd64.deb" >> "$GITHUB_OUTPUT"
+      - name: Install the Debian package and start it with the userns restriction on
+        run: |
+          sudo apt-get install -y ./${{ steps.package.outputs.deb }}
+          test -x /usr/bin/sesway && test -f /opt/sesway/web/index.html && test -f /usr/share/applications/com.sesway.Sesway.desktop
+          sudo aa-status | grep -qx '   sesway' || { sudo aa-status; exit 1; }
+          cat > artifacts/installed.sh <<'SH'
+          export HOME=$(mktemp -d) GSK_RENDERER=cairo LIBGL_ALWAYS_SOFTWARE=1 SESWAY_TRACE=1
+          eval "$(printf test | gnome-keyring-daemon --unlock --components=secrets)"
+          sesway > artifacts/installed.log 2>&1 &
+          sleep 15
+          kill -0 $! || { cat artifacts/installed.log; exit 1; }
+          grep -q 'sesway: navigate' artifacts/installed.log || { cat artifacts/installed.log; exit 1; }
+          ! grep -q 'bwrap\|dbus-proxy' artifacts/installed.log || { cat artifacts/installed.log; exit 1; }
+          kill $!
+          SH
+          xvfb-run -a -s '-screen 0 1400x900x24' dbus-run-session -- bash artifacts/installed.sh
+          sudo apt-get remove -y sesway
+      - name: Smoke test GTK window, WebKitGTK bridge, keyring and terminal
+        run: |
+          # The test build runs from the workspace, outside the AppArmor profile of the package.
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          dotnet build src/Sesway.Linux -c Release --no-restore -p:LinuxSmoke=true -o artifacts/linux-smoke
+          cat > artifacts/smoke.sh <<'SH'
+          set -e
+          export HOME=$(mktemp -d) GSK_RENDERER=cairo LIBGL_ALWAYS_SOFTWARE=1
+          eval "$(printf test | gnome-keyring-daemon --unlock --components=secrets)"
+          timeout 120 artifacts/linux-smoke/sesway | tee artifacts/linux-smoke.log
+          grep -q '^SMOKE PASS' artifacts/linux-smoke.log
+          SH
+          xvfb-run -a -s '-screen 0 1400x900x24' dbus-run-session -- bash artifacts/smoke.sh
+      - name: Upload Linux packages
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: Sesway-linux-x64
+          path: |
+            ${{ steps.package.outputs.tar }}
+            ${{ steps.package.outputs.deb }}
+            artifacts/linux-packages/SHA256SUMS-linux.txt
+          if-no-files-found: error
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [verify, windows]
+    needs: [verify, windows, linux]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -195,9 +265,12 @@ jobs:
         with:
           pattern: Sesway-win-x64-*
           merge-multiple: true
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: Sesway-linux-x64
       - name: Create draft release
         run: |
           notes="**Code signing policy:** https://github.com/$GITHUB_REPOSITORY/blob/main/CODE_SIGNING.md · **Privacy policy:** https://github.com/$GITHUB_REPOSITORY/blob/main/PRIVACY.md"
-          gh release create "$GITHUB_REF_NAME" *.zip *.msi --repo "$GITHUB_REPOSITORY" --verify-tag --draft --notes "$notes" --generate-notes
+          gh release create "$GITHUB_REF_NAME" *.zip *.msi *.tar.gz *.deb --repo "$GITHUB_REPOSITORY" --verify-tag --draft --notes "$notes" --generate-notes
         env:
           GH_TOKEN: ${{ github.token }}

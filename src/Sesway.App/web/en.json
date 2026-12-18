@@ -807,5 +807,9 @@
   "noSnippetsHint": "Save a command you run often and start it here on one or several servers.",
   "diagnosticsHint": "An archive for a bug report. You review its contents before saving.",
   "event.gateway.ok": "Connected through a bastion",
-  "event.gateway.fail": "Could not connect through a bastion"
+  "event.gateway.fail": "Could not connect through a bastion",
+  "noRdpClient": "No RDP client found. Install FreeRDP (xfreerdp3) or Remmina.",
+  "rdpExternalOnly": "On this system RDP opens in the system RDP client (FreeRDP or Remmina).",
+  "keyringMissing": "The system keyring that protects Sesway data is unavailable. Unlock or start your keyring (GNOME Keyring or KWallet) and open Sesway again.",
+  "startupLinux": "Cannot start Sesway. Check that WebKitGTK 6 and GTK 4 are installed and the files of the app are intact."
 }

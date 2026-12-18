@@ -6,6 +6,9 @@ Sesway поширюється за GPL-3.0-or-later (див. LICENSE). Нижч�
 Microsoft.Extensions.Logging.Abstractions 8.0.3 і DependencyInjection.Abstractions 8.0.2
 за MIT, Microsoft.Web.WebView2 SDK 1.0.4402.50 за BSD-3-Clause,
 DnsClient.NET 1.8.0 за Apache-2.0 (Copyright 2017–2024 MichaCo).
+Linux-версія додатково використовує Gir.Core 0.8.1 (GirCore.Gtk-4.0, GirCore.WebKit-6.0 та залежні пакети) за MIT.
+GTK 4, WebKitGTK 6, GLib і libsecret (LGPL-2.1-or-later) не входять до пакета: вони встановлюються системою
+як окремі бібліотеки й підключаються динамічно.
 
 Локальні ресурси у web/vendor постачаються з відповідними файлами LICENSE.
 Використано CodeMirror 6 та Lezer (MIT, перелік включених модулів і ліцензій у web/vendor/codemirror-LICENSE.txt), xterm.js 6.0.0, addon-fit 0.11.0 та addon-search 0.16.0 (MIT),
@@ -182,6 +185,31 @@ THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ---------------------------------------------------------
 
+## Gir.Core
+
+The MIT License (MIT)
+
+Copyright (c) 2020 Gir-Core
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
 ## Пакування
 
 Для підготовки MSI на Windows використовується зовнішня утиліта WiX Toolset 5.0.2 (MS-RL). До складу виконуваного застосунку утиліта не входить.
+Пакети для Linux (.deb і .tar.gz) збирає скрипт scripts/package-linux.sh стандартними dpkg-deb і tar.

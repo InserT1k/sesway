@@ -13,7 +13,7 @@ import { logViewer } from './journal.js';
 import { keyManager } from './keys.js';
 import { exchange } from './exchange.js';
 import { releaseNotice, updateToggle } from './release.js';
-import { $, el, t, call, icon, logo, button, input, modal, confirmAction, notify, state, settings, update, post, init, date } from './ui.js';
+import { $, el, t, call, icon, logo, button, input, modal, confirmAction, notify, state, settings, update, post, init, date, system } from './ui.js';
 import { platform,environmentBadge,compactMode } from './appearance.js';
 import { detach,workspaces,gridView,sessions,home, active, openTab, restoreLayout, setSessionPolicy, renderTabs, split, switchPane, rename, saveBuffer, recordSession, closeTab, cycle, shortcut } from './sessions.js';
 import { toggleFiles, showFiles } from './files.js';
@@ -158,11 +158,13 @@ async function edit(profile = {},preset = '') {
   const linux = wslFields(profile.wsl);
   const protocol = preset || (profile.wsl ? 'wsl' : profile.rdp ? 'rdp' : ps ? (ps.remote ? 'remotePS' : 'localPS') : 'ssh');
   const kind = select({ ssh:'SSH', rdp:'RDP', localPS:t('localPS'), wsl:'WSL', remotePS:t('remotePS') },protocol);
+  if (!system.wsl && protocol !== 'wsl') kind.querySelector('option[value="wsl"]')?.remove();
   for (const option of kind.options) {
     option.disabled = option.value === 'wsl' ? policy.disableWsl : option.value === 'rdp' ? policy.disableRdp : option.value.endsWith('PS') && policy.disablePowerShell;
     if (option.disabled) option.text += ' · ' + t('managedPolicy');
   }
-  const shell = select({ auto:t('auto'),pwsh:'pwsh.exe',powershell:'powershell.exe' },ps?.shell || 'auto');
+  const shell = select(system.os === 'windows' ? { auto:t('auto'),pwsh:'pwsh.exe',powershell:'powershell.exe' }
+    : { auto:t('auto'),pwsh:'pwsh' },ps?.shell || 'auto');
   const folder = input('folder',ps?.folder);
   const ssl = input('ssl','','checkbox');
   ssl.checked = ps?.ssl ?? true;
@@ -211,6 +213,12 @@ async function edit(profile = {},preset = '') {
   }
   kind.onchange = () => { password.value = ''; toggleProtocol(); controls.port.value = kind.value === 'remotePS' ? (ssl.checked ? 5986 : 5985) : remote.hidden ? 22 : 3389; };
   options.external.onchange = toggleProtocol;
+  // Only Windows has the embedded client; elsewhere RDP always opens in the system's RDP app.
+  if (!system.embeddedRdp) {
+    options.external.checked = true;
+    options.external.disabled = true;
+    options.external.parentElement.title = t('rdpExternalOnly');
+  }
   controls.auth.addEventListener('change',() => { password.value = ''; });
   password.autocomplete = 'new-password';
   const help = el('p','hint protocolHint');
@@ -515,7 +523,9 @@ function renderHome() {
   const empty = $('#empty');
   const title = el('div','row',el('h1','grow',t('connections')),button('new',() => edit(),'Plus','primary'));
   const launchers = el('div','launchers');
-  for (const [type,glyph] of [['ssh','Terminal'],['rdp','Monitor'],['localPS','SquareTerminal'],['wsl','PanelTopDashed']]) {
+  const types = [['ssh','Terminal'],['rdp','Monitor'],['localPS','SquareTerminal'],['wsl','PanelTopDashed']]
+    .filter(([type]) => type !== 'wsl' || system.wsl);
+  for (const [type,glyph] of types) {
     const action = el('button','launcher',el('span','glyph',icon(glyph)),
       el('div','grow',el('strong','',t(type)),el('small','',t(type+'Short'))),icon('ArrowUpRight'));
     if (type === 'wsl') {
@@ -641,7 +651,7 @@ async function preferences(section = "general") {
       el('p','','Copyright © 2026 Dmytro Kulish'),el('p','hint',t('licenseNotice')),
       el('div','row',el('code','grow cut',repository),button('copyLink',() => call('copy',{ text:repository }),'Copy','icon')),
       el('div','row',button('licenses',() => call('revealLicense').catch(notify),'Scale')),
-      el('h3','',t('offlineUpdate')),build.signature === 'signed' ? updateActions : el('p','hint',t('updateSigned')))
+      ...(system.offlineUpdate ? [el('h3','',t('offlineUpdate')),build.signature === 'signed' ? updateActions : el('p','hint',t('updateSigned'))] : []))
   };
   const menu = el('div','segments');
   const panel = el('div','options');
@@ -788,8 +798,8 @@ function commands() {
     settings:preferences,keys:keyManager,log:logViewer,bindings:editBindings
   };
   if (!policy.disableTools) Object.assign(actions,{tools,dashboard:() => dashboard(sessions)});
-  if (!policy.disableWsl) Object.assign(actions,{ wsl:() => launchWsl(launch),wslChoose:() => launchWsl(launch,true) });
-  if (!policy.disablePowerShell) actions.elevate = () => call('elevate');
+  if (!policy.disableWsl && system.wsl) Object.assign(actions,{ wsl:() => launchWsl(launch),wslChoose:() => launchWsl(launch,true) });
+  if (!policy.disablePowerShell && system.elevate) actions.elevate = () => call('elevate');
   if (!policy.disableProfiles) Object.assign(actions,{ new:() => edit(),exchange });
   if (active) Object.assign(actions,{
     closeTab:() => closeTab(active),nextTab:() => cycle(false),previousTab:() => cycle(true),
