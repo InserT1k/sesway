@@ -9,8 +9,10 @@ version=$1 app=$(cd "$2" && pwd) output=$3
 root=$(cd "$(dirname "$0")/.." && pwd)
 [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Expected MAJOR.MINOR.PATCH" >&2; exit 1; }
 contents=$app/Contents
-[[ -x $contents/MacOS/Sesway && -f $contents/Resources/web/index.html && -f $contents/Resources/licenses/LICENSE.txt && -f $contents/Resources/AppIcon.icns ]] \
-  || { echo "Incomplete app bundle" >&2; exit 1; }
+for need in MacOS/Sesway Resources/web/index.html Resources/web/vendor/xterm.js Resources/licenses/LICENSE.txt \
+    Resources/licenses/dotnet-license.txt Resources/AppIcon.icns; do
+  [[ -f $contents/$need ]] || { echo "Incomplete app bundle: $need is missing" >&2; find "$contents" -maxdepth 2 >&2; exit 1; }
+done
 [[ $(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$contents/Info.plist") == "$version" ]] \
   || { echo "Bundle version does not match $version" >&2; exit 1; }
 # Both architectures in the main executable.

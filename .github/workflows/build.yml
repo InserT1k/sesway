@@ -287,7 +287,7 @@ jobs:
       - run: dotnet build src/Sesway.Mac -c Release --no-restore -p:Version=$APP_VERSION
       - id: package
         run: |
-          app=$(find src/Sesway.Mac/bin/Release -maxdepth 3 -name Sesway.app -type d | head -1)
+          app=$(find src/Sesway.Mac/bin/Release -maxdepth 2 -name Sesway.app -type d | head -1)
           scripts/package-macos.sh "$APP_VERSION" "$app" artifacts/macos
       - name: Open the disk image and start the signed app
         run: |
@@ -307,7 +307,7 @@ jobs:
       - name: Smoke test AppKit window, WKWebView bridge, Keychain and terminal
         run: |
           dotnet build src/Sesway.Mac -c Release --no-restore -p:MacSmoke=true -p:IntermediateOutputPath=obj/smoke/ -p:OutputPath=bin/smoke/
-          app=$(find src/Sesway.Mac/bin/smoke -maxdepth 3 -name Sesway.app -type d | head -1)
+          app=$(find src/Sesway.Mac/bin/smoke -maxdepth 2 -name Sesway.app -type d | head -1)
           codesign --force --deep --sign - "$app"
           SESWAY_SMOKE_SCREENSHOT=$PWD/artifacts/macos-window.png timeout 180 "$app/Contents/MacOS/Sesway" | tee artifacts/macos-smoke.log
           grep -q '^SMOKE PASS' artifacts/macos-smoke.log
