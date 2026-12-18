@@ -195,6 +195,9 @@ jobs:
         with:
           pattern: Sesway-win-x64-*
           merge-multiple: true
-      - run: gh release create "$GITHUB_REF_NAME" *.zip *.msi --repo "$GITHUB_REPOSITORY" --verify-tag --draft --generate-notes
+      - name: Create draft release
+        run: |
+          notes="**Code signing policy:** https://github.com/$GITHUB_REPOSITORY/blob/main/CODE_SIGNING.md · **Privacy policy:** https://github.com/$GITHUB_REPOSITORY/blob/main/PRIVACY.md"
+          gh release create "$GITHUB_REF_NAME" *.zip *.msi --repo "$GITHUB_REPOSITORY" --verify-tag --draft --notes "$notes" --generate-notes
         env:
           GH_TOKEN: ${{ github.token }}
