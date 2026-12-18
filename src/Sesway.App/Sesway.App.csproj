@@ -22,6 +22,7 @@
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4402.50" />
     <Content Include="web/*.js;web/*.css;web/*.html;web/en.json;web/uk.json;web/tokens.json;web/build.json;web/vendor/*.js;web/vendor/*.css;web/vendor/*.woff2;web/vendor/*-LICENSE.txt" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../../THIRD-PARTY-NOTICES.md" Link="THIRD-PARTY-NOTICES.md" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../../LICENSE" Link="LICENSE.txt" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <PropertyGroup Condition="'$(WindowsSmoke)' == 'true'">
     <DefineConstants>$(DefineConstants);WINDOWS_SMOKE</DefineConstants>

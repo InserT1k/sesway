@@ -1,5 +1,7 @@
 # Сторонні компоненти Sesway
 
+Sesway поширюється за GPL-3.0-or-later (див. LICENSE). Нижче наведено компоненти інших авторів, які мають власні ліцензії.
+
 Код застосунку використовує SSH.NET 2026.0.1, BouncyCastle.Cryptography 2.7.0,
 Microsoft.Extensions.Logging.Abstractions 8.0.3 і DependencyInjection.Abstractions 8.0.2
 за MIT, Microsoft.Web.WebView2 SDK 1.0.4402.50 за BSD-3-Clause,
@@ -7,7 +9,7 @@ DnsClient.NET 1.8.0 за Apache-2.0 (Copyright 2017–2024 MichaCo).
 
 Локальні ресурси у web/vendor постачаються з відповідними файлами LICENSE.
 Використано CodeMirror 6 та Lezer (MIT, перелік включених модулів і ліцензій у web/vendor/codemirror-LICENSE.txt), xterm.js 6.0.0, addon-fit 0.11.0 та addon-search 0.16.0 (MIT),
-Lucide 1.93.0 (ISC та MIT) і Cascadia Mono 5.3.1 (OFL-1.1, пакет Fontsource).
+js-yaml 4.3.3 (MIT), Lucide 1.93.0 (ISC та MIT) і Cascadia Mono 5.3.1 (OFL-1.1, пакет Fontsource).
 Windows-пакети містять .NET Desktop Runtime і Microsoft Edge WebView2 Fixed Version Runtime.
 Файли ліцензій і повідомлень Microsoft зберігаються в складі оригінальних компонентів.
 Умови розповсюдження WebView2 наведено в [документації Microsoft](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/distribution).
