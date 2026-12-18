@@ -22,9 +22,11 @@ public partial class App : Application
     private static readonly string Local = AppFolders.Local;
     private readonly Store store = EncryptedStore(AppFolders.Roaming);
 #endif
+    private static readonly string? installerLanguage = InstallerLanguage.Read();
     private static Store EncryptedStore(string path) => new(path,
         bytes => ProtectedData.Protect(bytes,null,DataProtectionScope.CurrentUser),
-        bytes => ProtectedData.Unprotect(bytes,null,DataProtectionScope.CurrentUser));
+        bytes => ProtectedData.Unprotect(bytes,null,DataProtectionScope.CurrentUser),
+        InterfaceLanguage.Initial(installerLanguage, System.Globalization.CultureInfo.CurrentUICulture));
     private readonly string assets = Path.Combine(AppContext.BaseDirectory, "web");
     private FileStream? instance;
     private Dictionary<string,string> messages = [];
@@ -51,8 +53,9 @@ public partial class App : Application
         try
         {
             await Task.Run(VerifyInterface);
-            messages = uk = await Read<Dictionary<string,string>>("uk.json");
+            uk = await Read<Dictionary<string,string>>("uk.json");
             en = await Read<Dictionary<string,string>>("en.json");
+            messages = store.Current.Language == "en" ? en : uk;
             palette = await Read<JsonElement>("tokens.json");
             Directory.CreateDirectory(Local);
             try { instance = File.Open(Path.Combine(Local, "instance"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None); }
@@ -60,6 +63,10 @@ public partial class App : Application
             await Task.Run(() => store.Load(() => Dispatcher.Invoke(() =>
                 new AppDialog(null,palette.GetProperty("dark"),Text("recoverTitle"),Text("recover"),
                     Text("recoverAction"),Text("cancel")).ShowDialog() == true)));
+            if (InterfaceLanguage.FromInstaller(installerLanguage, InstallerLanguage.LastApplied(Local)) is { } chosen
+                && chosen != store.Current.Language)
+                store.Update(w => w with { Language = chosen });
+            InstallerLanguage.Remember(Local, installerLanguage);
             messages = store.Current.Language == "en" ? en : uk;
             // Do not inherit debug pipes, browser flags or a different browser/profile directory.
             foreach (var key in new[] { "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS","WEBVIEW2_PIPE_FOR_SCRIPT_DEBUGGER",

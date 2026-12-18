@@ -80,6 +80,32 @@ public sealed class WorkspaceTests : IDisposable
     }
 
     [Fact]
+    public void LanguageFollowsInstallerThenWindowsThenSettings()
+    {
+        var ukrainian = System.Globalization.CultureInfo.GetCultureInfo("uk-UA");
+        var german = System.Globalization.CultureInfo.GetCultureInfo("de-DE");
+        Assert.Equal("uk", InterfaceLanguage.Initial(null, ukrainian));
+        Assert.Equal("en", InterfaceLanguage.Initial("auto", german));
+        Assert.Equal("en", InterfaceLanguage.Initial("en", ukrainian));
+        Assert.Equal("uk", InterfaceLanguage.Initial("uk", german));
+        Assert.Equal("en", InterfaceLanguage.Initial("fr", german));
+        Assert.Equal("en", InterfaceLanguage.FromInstaller("en", null));
+        Assert.Equal("uk", InterfaceLanguage.FromInstaller("uk", "en"));
+        Assert.Null(InterfaceLanguage.FromInstaller("en", "en"));
+        Assert.Null(InterfaceLanguage.FromInstaller("auto", null));
+        Assert.Null(InterfaceLanguage.FromInstaller(null, "uk"));
+
+        var store = new Store(root.FullName, language:"en");
+        store.Load(() => false);
+        Assert.Equal("en", store.Current.Language);
+        store.Update(w => w with { Language = "uk" });
+        var reopened = new Store(root.FullName, language:"en");
+        reopened.Load(() => false);
+        Assert.Equal("uk", reopened.Current.Language);
+        Assert.Equal("uk", new Store(root.FullName, language:"xx").Current.Language);
+    }
+
+    [Fact]
     public void BackupRestoresLastGoodStateOnlyWithConsent()
     {
         var store = new Store(root.FullName);
