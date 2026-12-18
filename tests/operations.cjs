@@ -12,6 +12,12 @@ module.exports = (accept,reject,{ command }) => {
     channel.exit(status);
     channel.end();
   };
+  if (command.includes('kubectl process alive')) {
+    channel.on('data',() => {});
+    channel.on('end',() => send(''));
+    channel.write('5432\n');
+    return;
+  }
   if (command.startsWith('psql -X')) {
     channel.on('data',() => {});
     channel.on('end',() => send('QA row'));

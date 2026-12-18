@@ -135,6 +135,21 @@ public class ConnectionTests
             }
             session.StopForwards();
             Assert.Empty(session.DatabasePorts("list",0));
+            var pod = new ServerRequest("podForward","qa","default","app",Value:"80");
+            Assert.Throws<InvalidDataException>(() => Session.PodCommand(pod with {Value="65536"}));
+            Assert.Throws<InvalidDataException>(() => Session.PodCommand(pod with {Name="bad name"}));
+            var route = await session.ForwardPod(pod,token);
+            Assert.Equal(route,Assert.Single(session.ChangeRoute("list",null)));
+            using (var socket = new TcpClient())
+            {
+                await socket.ConnectAsync("127.0.0.1",(int)route.Bind,token);
+                await socket.GetStream().WriteAsync(new byte[] {43},token);
+                byte[] reply = new byte[1];
+                await socket.GetStream().ReadExactlyAsync(reply,token);
+                Assert.Equal(43,reply[0]);
+            }
+            session.StopForwards();
+            Assert.Empty(session.ChangeRoute("list",null));
             using (var viaAuth = Auth())
             using (var inner = await Session.Open(profile,viaAuth,_ => true,80,24,token,session))
             {

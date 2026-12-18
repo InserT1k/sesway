@@ -14,6 +14,7 @@ internal sealed class TestDesktop(string folder) : IDesktop
     public WslCatalog WslList() => Environment.GetEnvironmentVariable("HOSTDESK_TEST_WSL") == "empty"
         ? new(true,[],"") : new(true,["Debian","Ubuntu-24.04"],"Ubuntu-24.04");
     public PasswordSafe Passwords { get; } = new(folder, bytes => bytes, bytes => bytes);
+    public Task<string> Resources() => Task.FromResult("cpu 10 5\ncpu 110 80\nmem 8192 4096\ndisk 100 60 60% C:\n");
     public string OpenFile() => Path.Combine(folder, "payload.bin");
     public string SaveFile(string name) => Path.Combine(folder, "received.bin");
     public string ReadClipboard() => "line1\nline2";

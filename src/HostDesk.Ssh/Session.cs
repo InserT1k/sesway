@@ -181,6 +181,8 @@ public sealed partial class Session : ITerminal
                 finally { current.Dispose(); }
             }
             forwards.Clear();
+            foreach (var source in starting.Concat(podRoutes.Values).ToArray()) source.Cancel();
+            podRoutes.Clear();
             foreach (var tunnel in tunnels.Values) RemoveForward(tunnel);
             tunnels.Clear();
         }

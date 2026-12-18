@@ -230,6 +230,10 @@ try {
   await openTool('Kubernetes');
   await page.locator('.serviceRow').getByText('web-gateway').waitFor();
   await capture('kubernetes');
+  await click('Port Forward');
+  await click('Продовжити');
+  await page.locator('.workFeedback').getByText(/127\.0\.0\.1:\d+ → web-gateway:80/).waitFor();
+  await page.locator('.workFeedback button').click();
   await click('Дерево кластера');
   await page.locator('dialog details summary').filter({hasText:'frontend'}).first().waitFor();
   await dismiss();

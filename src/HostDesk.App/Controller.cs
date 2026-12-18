@@ -251,6 +251,23 @@ internal sealed class Controller(Store store, string local, Action<object> send,
                 case "capturePrivacy":
                     data = desktop.CapturePrivacy(message.TryGetProperty("enabled",out var enabled) ? enabled.GetBoolean() : null);
                     break;
+                case "podForward":
+                    if (current?.Connection is not Session podTransport || current.Profile?.Legacy != false)
+                        throw new InvalidDataException();
+                    audit = true;
+                    var pod = message.GetProperty("request").Deserialize<ServerRequest>(Store.Json)!;
+                    var podId = Get("requestId");
+                    using (var pendingPod = CancellationTokenSource.CreateLinkedTokenSource(current.Lifetime.Token))
+                    {
+                        if (!current.Tools.TryAdd(podId,pendingPod)) throw new ServerError("busy");
+                        try
+                        {
+                            data = await Task.Run(() => podTransport.ForwardPod(pod,pendingPod.Token),pendingPod.Token);
+                            if (desktop.IsLocked) await Task.Run(podTransport.StopForwards);
+                        }
+                        finally { current.Tools.TryRemove(podId,out _); }
+                    }
+                    break;
                 case "tunnel":
                     if (current?.Connection is not Session transport || current.Profile?.Legacy != false)
                         throw new InvalidDataException();

@@ -22,7 +22,13 @@ public sealed partial class Session
         lock (forwards)
         {
             ObjectDisposedException.ThrowIf(disposed != 0,this);
-            if (verb == "list") return tunnels.Keys.ToArray();
+            Route[] Active() => [..tunnels.Keys,..podRoutes.Keys];
+            if (verb == "list") return Active();
+            if (verb == "stop" && route != null && podRoutes.Remove(route,out var pod))
+            {
+                pod.Cancel();
+                return Active();
+            }
             if (route == null) throw new InvalidDataException();
             route.Validate();
             if (verb == "stop" && tunnels.Remove(route,out var old)) RemoveForward(old);
@@ -43,7 +49,7 @@ public sealed partial class Session
                 catch { RemoveForward(forward); throw; }
             }
             else throw new InvalidDataException();
-            return tunnels.Keys.ToArray();
+            return Active();
         }
     }
 

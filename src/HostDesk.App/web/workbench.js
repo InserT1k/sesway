@@ -95,8 +95,11 @@ export function task(ui) {
     ui.toolbar.inert = ui.content.inert = write;
     ui.message(t('busy'),'hint',cancel);
     try {
-      await run(current.signal);
-      if (pending === current && !current.signal.aborted) ui.message();
+      const onSuccess = await run(current.signal);
+      if (pending === current && !current.signal.aborted) {
+        if (typeof onSuccess === 'function') onSuccess();
+        else ui.message();
+      }
     } catch (e) {
       if (pending !== current || ui.signal.aborted) return;
       if (write) ui.message(t(e)+' '+t('verifyResult'));

@@ -1,5 +1,5 @@
-import { el,input,icon,button,t,confirmAction,modal } from './ui.js';
-import { sheet,choice,remote,task,target } from './workbench.js';
+import { call,el,input,icon,button,t,confirmAction,modal } from './ui.js';
+import { approveProduction,sheet,choice,remote,task,target } from './workbench.js';
 import { openConfig } from './files.js';
 import { compose,documentEditor } from './editor.js';
 import { logs } from './liveLogs.js';
@@ -305,6 +305,27 @@ export function kube(tab) {
             },'Terminal'));
           }
           actions.push(action('Port Forward',async () => {
+            if (!tab.profile.wsl && !tab.profile.legacy) {
+              const suggested = spec.containers.flatMap(c => c.ports || []).find(p => !p.protocol || p.protocol === 'TCP');
+              const port = input('port',String(suggested?.containerPort || 80),'number');
+              port.min = 1; port.max = 65535; port.required = true;
+              const value = await chooseValue('Port Forward',[scope.context,scope.namespace,name,t('podPortHint')].join(' · '),port);
+              if (!value) return;
+              return perform(async signal => {
+                await approveProduction(tab);
+                if (signal.aborted) return;
+                const requestId = crypto.randomUUID();
+                const stop = () => call('stopTool',{id:tab.id,requestId}).catch(() => {});
+                signal.addEventListener('abort',stop,{once:true});
+                try {
+                  const route = await call('podForward',{id:tab.id,requestId,request:{...request,action:'podForward',value}});
+                  const close = () => call('tunnel',{id:tab.id,action:'stop',route});
+                  if (signal.aborted) { await close(); return; }
+                  return () => ui.message('127.0.0.1:'+route.bind+' → '+name+':'+value+' · '+t('tunnels'),'accent',
+                    button('close',async () => { try { await close(); ui.message(); } catch(e) { ui.message(t(e),'error'); } },'Square'));
+                } finally { signal.removeEventListener('abort',stop); }
+              });
+            }
             const field = input('8080:80','8080:80');
             const ports = await chooseValue('Port Forward',name,field);
             if (!ports || !/^\d{1,5}:\d{1,5}$/.test(ports) || ports.split(':').some(n => +n < 1 || +n > 65535)) return;

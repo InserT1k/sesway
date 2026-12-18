@@ -561,5 +561,6 @@
   "tabIcon": "Tab icon",
   "automatic": "Automatic",
   "detach": "Detach or dock terminal",
-  "privacyDetach": "Disable capture exclusion before detaching."
+  "privacyDetach": "Disable capture exclusion before detaching.",
+  "podPortHint": "Pod TCP port. An available Windows port will be assigned. Stop in SSH tunnels."
 }

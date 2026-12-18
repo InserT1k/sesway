@@ -17,7 +17,7 @@ public sealed record Policy(bool DisableProfiles = false, bool DisableRdp = fals
         if (DisableProfiles && operation is "backupSettings" or "restoreSettings" or "save" or "import" or "remove" or "folder" ||
             DisablePasswordSaving && operation is "saveSecret" or "copySecret" ||
             DisableRdp && operation == "rdp" ||
-            DisableTools && operation is "check" or "server" or "localResources" or "linuxScript" or "catalog" or "probe" or "alert" or "databasePorts" or "tunnel" ||
+            DisableTools && operation is "check" or "server" or "localResources" or "linuxScript" or "catalog" or "probe" or "alert" or "databasePorts" or "tunnel" or "podForward" ||
             DisableUpdates && operation == "offlineUpdate" ||
             DisableLegacy && operation == "connect" && profile?.Legacy == true ||
             DisableWsl && (operation == "wslList" || operation == "connect" && profile?.Wsl != null) ||
