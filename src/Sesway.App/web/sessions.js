@@ -633,8 +633,11 @@ async function start(tab,auto,once) {
   if (auto && active !== tab) renderTabs();
   else activate(tab);
   const { cols, rows } = tab.term || {};
+  // The remote desktop opens at the size of this tab in physical pixels, without margins.
+  const area = tab.profile.rdp ? tab.screen.getBoundingClientRect() : null;
+  const pixels = area && { width:Math.round(area.width*devicePixelRatio), height:Math.round(area.height*devicePixelRatio) };
   try {
-    await call(tab.profile.rdp ? 'rdp' : 'connect', { id:tab.id, profile:tab.profile, cols, rows, once });
+    await call(tab.profile.rdp ? 'rdp' : 'connect', { id:tab.id, profile:tab.profile, cols, rows, once, ...pixels });
     tab.error = tab.profile.wsl ? 'wslEnded' : 'disconnected';
   } catch (error) { tab.error = error; }
   clearTimeout(tab.revealTimer);

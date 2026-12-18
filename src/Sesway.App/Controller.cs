@@ -651,6 +651,14 @@ internal sealed class Controller(Store store, string local, Action<object> send,
                     var profile = LaunchProfile();
                     var rdp = profile.Rdp ?? throw new InvalidDataException();
                     profile.Validate();
+                    // "Full" opens the embedded desktop at the tab size. Window mode keeps the profile size.
+                    if (!rdp.External && rdp.Screen != "window" && message.TryGetProperty("width",out var tabWidth) && tabWidth.TryGetInt32(out var pixelWidth)
+                        && message.TryGetProperty("height",out var tabHeight) && tabHeight.TryGetInt32(out var pixelHeight)
+                        && pixelWidth >= 200 && pixelHeight >= 200)
+                    {
+                        rdp = rdp with { Width = Math.Min(pixelWidth,8192) & ~1, Height = Math.Min(pixelHeight,8192) };
+                        profile = profile with { Rdp = rdp };
+                    }
                     try { rdp.Identity(profile.User); }
                     catch (InvalidDataException) { throw new ServerError("rdpAccount"); }
                     if (!rdp.External)

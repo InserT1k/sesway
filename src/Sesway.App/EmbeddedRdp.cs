@@ -19,6 +19,9 @@ internal sealed class EmbeddedRdp(Grid root)
 
     private static readonly Guid Events = new("336d5562-efa8-482e-8cb3-c5c0fc7a7db6");
     private readonly Dictionary<string,WindowsFormsHost> hosts = [];
+    // Signed-in sessions that follow the tab size ("full" screen mode).
+    private readonly Dictionary<string,Action<int,int>> resizers = [];
+    private System.Windows.Threading.DispatcherTimer? resize;
     private string visible = "";
     private Rect bounds;
     public bool Locked { get; set; }
@@ -31,6 +34,18 @@ internal sealed class EmbeddedRdp(Grid root)
         visible = id;
         bounds = new(x,y,width,height);
         Refresh();
+        if (!resizers.ContainsKey(id) || width < 200 || height < 200) return;
+        // Ask the server for a matching desktop once the tab stops changing size.
+        resize ??= new System.Windows.Threading.DispatcherTimer(TimeSpan.FromMilliseconds(600),
+            System.Windows.Threading.DispatcherPriority.Background,(_,_) =>
+            {
+                resize!.Stop();
+                if (Locked || !resizers.TryGetValue(visible,out var apply) || bounds.Width < 200 || bounds.Height < 200) return;
+                var scale = PresentationSource.FromVisual(root)?.CompositionTarget?.TransformToDevice.M11 ?? 1;
+                apply((int)Math.Round(bounds.Width*scale),(int)Math.Round(bounds.Height*scale));
+            },root.Dispatcher);
+        resize.Stop();
+        resize.Start();
     }
 
     private static void Raise(WindowsFormsHost host)
@@ -234,6 +249,22 @@ internal sealed class EmbeddedRdp(Grid root)
             if (login.Task.IsCompletedSuccessfully && !end.Task.IsCompleted)
             {
                 connected();
+                if (settings.Screen != "window")
+                {
+                    int lastWidth = settings.Width, lastHeight = settings.Height;
+                    resizers[id] = (width,height) =>
+                    {
+                        width = Math.Min(width,8192) & ~1;
+                        height = Math.Min(height,8192);
+                        if (width == lastWidth && height == lastHeight) return;
+                        try
+                        {
+                            rdp.UpdateSessionDisplaySettings((uint)width,(uint)height,(uint)width,(uint)height,0u,100u,100u);
+                            (lastWidth,lastHeight) = (width,height);
+                        }
+                        catch (Exception) { /* Older servers keep the first size; smart sizing scales it. */ }
+                    };
+                }
                 Refresh();
                 await loggedIn();
             }
@@ -272,6 +303,7 @@ internal sealed class EmbeddedRdp(Grid root)
                 catch (Exception) { /* The native client may have already disconnected. */ }
             }
             hosts.Remove(id);
+            resizers.Remove(id);
             root.Children.Remove(host);
             if (hosts.Count == 0 || visible == id) Clip(null);
         }
