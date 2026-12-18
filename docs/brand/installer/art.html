@@ -1,0 +1,38 @@
+<!doctype html>
+<!-- Source of the installer pictures. Render with: node docs/brand/installer/render.mjs -->
+<meta charset="utf-8">
+<style>
+@font-face{font-family:Onest;src:url(../../../site/assets/fonts/onest-latin-wght-normal.woff2) format('woff2');font-weight:100 900}
+*{margin:0;box-sizing:border-box}
+body{background:#fff}
+.art{position:relative;overflow:hidden;background:#fff}
+#dialog{width:493px;height:312px}
+#banner{width:493px;height:58px}
+.side{position:absolute;left:0;top:0;width:164px;height:312px;background:#10281e;overflow:hidden}
+.route{position:absolute;left:-80px;top:124px;width:300px;height:300px}
+.side .mark{position:absolute;left:24px;top:28px;width:52px;height:52px}
+.word{position:absolute;left:24px;top:92px;font:600 25px/1 Onest,sans-serif;letter-spacing:-.4px;color:#e3eee8}
+.url{position:absolute;left:25px;top:125px;font:500 11px/1 Onest,sans-serif;letter-spacing:.2px;color:#a6bdb1}
+#banner .mark{position:absolute;right:14px;top:11px;width:36px;height:36px}
+</style>
+<svg width="0" height="0" style="position:absolute">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#7cecbd"/><stop offset="1" stop-color="#3fcf92"/></linearGradient>
+    <symbol id="mark" viewBox="0 0 256 256">
+      <rect x="8" y="8" width="240" height="240" rx="58" fill="url(#bg)"/>
+      <path d="M182 78H110a25 25 0 0 0 0 50h36a25 25 0 0 1 0 50H74" fill="none" stroke="#10281e" stroke-width="24" stroke-linecap="round" stroke-linejoin="round"/>
+      <circle cx="186" cy="78" r="20" fill="#10281e"/>
+      <circle cx="70" cy="178" r="20" fill="#10281e"/>
+      <circle cx="70" cy="178" r="8" fill="#5ee2a9"/>
+    </symbol>
+  </defs>
+</svg>
+<div id="dialog" class="art">
+  <div class="side">
+    <svg class="route" viewBox="0 0 256 256"><path d="M182 78H110a25 25 0 0 0 0 50h36a25 25 0 0 1 0 50H74" fill="none" stroke="#173a2c" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/><circle cx="186" cy="78" r="7" fill="#173a2c"/><circle cx="70" cy="178" r="7" fill="#1f5640"/></svg>
+    <svg class="mark"><use href="#mark"/></svg>
+    <div class="word">Sesway</div>
+    <div class="url">sesway.com</div>
+  </div>
+</div>
+<div id="banner" class="art"><svg class="mark"><use href="#mark"/></svg></div>

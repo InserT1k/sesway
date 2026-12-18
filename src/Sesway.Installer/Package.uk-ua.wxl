@@ -1,0 +1,7 @@
+<WixLocalization Culture="uk-UA" Codepage="1251" xmlns="http://wixtoolset.org/schemas/v4/wxl">
+  <String Id="DowngradeError" Value="Уже встановлено новішу версію Sesway." />
+  <String Id="LanguageDlgTitle" Value="Мова інтерфейсу" />
+  <String Id="LanguageDlgDescription" Value="Оберіть мову Sesway." />
+  <String Id="LanguageAuto" Value="Автоматично, як у Windows" />
+  <String Id="LanguageHint" Value="Автоматично: українська в українській Windows, інакше англійська. Мову можна змінити пізніше в налаштуваннях." />
+</WixLocalization>
