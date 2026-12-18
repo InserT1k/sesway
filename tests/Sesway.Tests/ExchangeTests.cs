@@ -24,6 +24,19 @@ public class ExchangeTests
             Assert.DoesNotContain(secret,credential.ToString()!);
         }
         Assert.False(RdpCredential.Entered("",true,false).Remember);
+        // A certificate verified by Sesway and handed to Windows never falls back to warning mode.
+        var verified = RdpCredential.Entered(secret,false,true,true);
+        Assert.Equal(1u,verified.AuthenticationLevel);
+        Assert.False(verified.Remember);
+    }
+
+    [Fact]
+    public void RdpWindowsTrustUsesTheHostNameOnly()
+    {
+        Assert.Equal("desktop.example.test",Rdp.WindowsServerKey(" Desktop.Example.Test "));
+        Assert.Equal("192.0.2.10",Rdp.WindowsServerKey("192.0.2.10"));
+        foreach (var bad in new[] { "", "a\\b", "a/b", "a*", "a\nb" })
+            Assert.Throws<InvalidDataException>(() => Rdp.WindowsServerKey(bad));
     }
 
     [Fact]

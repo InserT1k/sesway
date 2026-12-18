@@ -667,15 +667,13 @@ try {
   await page.keyboard.press('Escape');
   await page.locator('.pane.current .connectionPanel').getByRole('button',{name:'Reconnect'}).click();
   await click('Trust in Sesway');
+  // One check in Sesway: the confirmed certificate goes to the Windows client and the
+  // saved password works without another prompt, now and on the next sign-in.
   for (let i=0;i<2;i++) {
     if (i) await privateLogin();
-    await page.getByText(/matches the fingerprint saved/).waitFor();
-    assert.equal(pins()['localhost:3389'],'A'.repeat(64));
-    assert.equal(await page.locator('dialog input[type=checkbox]').count(),0);
-    assert.equal(await signIn.inputValue(),'');
-    await signIn.fill(randomBytes(12).toString('hex'));
-    await page.locator('dialog button.primary').click();
     await endDesktop();
+    assert.equal(pins()['localhost:3389'],'A'.repeat(64));
+    assert.equal(await signIn.count(),0);
     assert.ok(vault().equals(trustedVault));
   }
   await privateLogin();

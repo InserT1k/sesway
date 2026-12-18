@@ -642,6 +642,8 @@ internal sealed class Controller(Store store, string local, Action<object> send,
                         var remoteTab = new Tab(desktop) { Profile = profile };
                         bool strict = false;
                         RdpCheck? check = null;
+                        // Only a credential that reached Windows and did not sign in counts as rejected.
+                        bool attempted = false, online = false;
                         if (!tabs.TryAdd(id,remoteTab)) throw new InvalidOperationException();
                         try
                         {
@@ -665,7 +667,7 @@ internal sealed class Controller(Store store, string local, Action<object> send,
                             if (rdp.Gateway == "" && store.Current.RdpCertificates.GetValueOrDefault(profile.Endpoint) != check.Pin)
                                 throw new ServerError("rdpPinChanged");
                             strict = credential.AuthenticationLevel == Rdp.RequireAuthentication;
-                            bool online = false;
+                            attempted = true;
                             await desktop.Embed(id,profile,credential,() =>
                             {
                                 online = true;
@@ -680,13 +682,13 @@ internal sealed class Controller(Store store, string local, Action<object> send,
                         }
                         catch (RdpFailure failure)
                         {
-                            rejected[profile.Id] = 0;
+                            if (!online) rejected[profile.Id] = 0;
                             send(new {kind="rdpFailure",id,data=new {failure.Reason,failure.Extended,failure.Detail,failure.Timeout,strict}});
                             throw;
                         }
                         catch
                         {
-                            rejected[profile.Id] = 0;
+                            if (attempted && !online) rejected[profile.Id] = 0;
                             throw;
                         }
                         finally
