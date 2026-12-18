@@ -16,7 +16,8 @@ internal static class RdpPrompt
     [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr window,out int process);
     [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr window);
     [DllImport("user32.dll",CharSet=CharSet.Unicode)] private static extern int GetClassName(IntPtr window,StringBuilder name,int length);
-    [DllImport("user32.dll")] private static extern int GetDlgCtrlID(IntPtr window);
+    [DllImport("user32.dll",CharSet=CharSet.Unicode)] private static extern int GetWindowText(IntPtr window,StringBuilder text,int length);
+    [DllImport("user32.dll")] private static extern bool IsWindowEnabled(IntPtr window);
     [DllImport("user32.dll")] private static extern bool PostMessage(IntPtr window,int message,IntPtr w,IntPtr l);
 
     private static string Class(IntPtr window)
@@ -40,16 +41,25 @@ internal static class RdpPrompt
                 return false;
             },IntPtr.Zero);
             if (dialog == IntPtr.Zero) continue;
-            var buttons = new List<int>();
+            // mstscax uses custom control IDs, not the MessageBox IDYES/IDNO
+            // constants. Check the enabled captions in the English CI image.
+            var buttons = new List<string>();
             EnumChildWindows(dialog,(handle,_) =>
             {
-                if (Class(handle)=="Button" && IsWindowVisible(handle)) buttons.Add(GetDlgCtrlID(handle));
+                if (Class(handle)=="Button" && IsWindowVisible(handle) && IsWindowEnabled(handle))
+                {
+                    var text = new StringBuilder(180);
+                    GetWindowText(handle,text,text.Capacity);
+                    buttons.Add(text.ToString().Replace("&","").Trim());
+                }
                 return true;
             },IntPtr.Zero);
             PostMessage(dialog,0x10,IntPtr.Zero,IntPtr.Zero); // WM_CLOSE
-            var ids = string.Join(",",buttons);
-            File.WriteAllText(Path.Combine(report,"rdp-prompt.txt"),"Windows dialog button IDs: "+ids);
-            if (!buttons.Contains(6) || !buttons.Contains(7)) throw new InvalidOperationException("Expected RDP Yes/No. Buttons "+ids);
+            var labels = string.Join(" | ",buttons);
+            File.WriteAllText(Path.Combine(report,"rdp-prompt.txt"),"ActiveX loopback dialog buttons: "+labels);
+            if (!buttons.Contains("Yes") || !buttons.Contains("No") ||
+                !buttons.Any(b => b.Contains("certificate",StringComparison.OrdinalIgnoreCase)))
+                throw new InvalidOperationException("Expected RDP certificate warning with Yes/No. Buttons "+labels);
             return;
         }
     }

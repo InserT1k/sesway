@@ -9,6 +9,9 @@ if (!$process.WaitForExit(90000)) {
     Write-Host "::error::Native smoke timed out"
     throw 'Smoke timeout'
 }
+if (Test-Path 'artifacts/smoke/rdp-prompt.txt') {
+    Write-Host "::notice::$(Get-Content artifacts/smoke/rdp-prompt.txt -TotalCount 1)"
+}
 if ($process.ExitCode -ne 0 -or !(Test-Path 'artifacts/smoke/passed.txt')) {
     if (Test-Path 'artifacts/smoke/error.txt') { Write-Host "::error::$(Get-Content artifacts/smoke/error.txt -TotalCount 1)" }
     throw 'Native Windows smoke failed'
