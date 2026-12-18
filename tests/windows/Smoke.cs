@@ -124,7 +124,7 @@ public partial class App
                 protocol.value = 'localPS';
                 protocol.dispatchEvent(new Event('change'));
                 document.querySelector('dialog input').value = 'Windows PowerShell';
-                document.querySelector('dialog .primary').click();
+                document.querySelector('dialog button[value=save]').click();
                 """);
             step = "Saving the local profile";
             await WaitFor("document.querySelector('#tree .item') && !document.querySelector('dialog')");
