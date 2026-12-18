@@ -226,7 +226,7 @@ let lastBounds = '';
 function placeRdp() {
   if (!state) return;
   let rect;
-  if (active?.profile.rdp && ['connected','connecting'].includes(active.status) &&
+  if (active?.profile.rdp && (active.status === 'connected' || (active.status === 'connecting' && active.showScreen)) &&
       !$('dialog[open],.context') && !(innerWidth <= 768 && !$('#side').hidden)) {
     rect = active.screen.getBoundingClientRect();
   }
@@ -241,6 +241,92 @@ new MutationObserver(() => {
   if (active?.profile.rdp) placeRdp();
 }).observe(document.body,{ childList:true,subtree:true,attributes:true,attributeFilter:['open','hidden'] });
 window.addEventListener('resize',placeRdp);
+// Keep the terminal mounted at its real size while connecting. The RDP HWND
+// is shown on login or when the operator explicitly opens the sign-in screen.
+function connectionPanel(tab) {
+  const {profile:p, banner, status} = tab;
+  const connecting = status === 'connecting';
+  const restored = status === 'restored';
+  const retry = !!tab.retryTimer;
+  const details = tab.rdpFailure;
+  const stamp = JSON.stringify([status,tab.rdpStage,tab.error,retry,tab.showScreen,
+    tab.label,p.name,state.language,details]);
+  if (banner.stamp === stamp) return;
+  banner.stamp = stamp;
+  const focused = banner.ownerDocument.activeElement;
+  const focusInside = banner.contains(focused) || tab.screen.contains(focused);
+  banner.hidden = status === 'connected';
+  banner.replaceChildren();
+  tab.screen.inert = !banner.hidden && !tab.showScreen;
+  if (banner.hidden) return;
+
+  const changeView = () => {
+    tab.showScreen = !tab.showScreen;
+    connectionPanel(tab);
+    if (p.rdp) placeRdp();
+  };
+  const actions = el('div','connectionActions');
+  const showSession = p.rdp && connecting && tab.rdpStage === 'rdpSigningIn';
+  const showBuffer = tab.term && tab.everConnected && status === 'disconnected';
+  if (connecting) {
+    actions.append(button('cancel',() => closeTab(tab),'X'));
+  } else {
+    actions.append(button(restored ? 'resumeTab' : 'reconnect',() => connect(tab),
+      restored ? 'Play' : 'RotateCw','primary'));
+    if (!restored && p.rdp && !p.shared) {
+      actions.append(button('rdpExternal',async () => {
+        if (!await confirmAction('rdpExternal',describe(p),'connect')) return;
+        try { await update('rdp',{profile:{...p,rdp:{...p.rdp,external:true}}}); }
+        catch(e) { notify(e); }
+      },'ExternalLink'));
+    }
+    if (retry) actions.append(button('stopRetry',() => {
+      clearTimeout(tab.retryTimer);
+      tab.retryTimer = null;
+      renderTabs();
+    },'X'));
+  }
+  if (showSession || showBuffer) {
+    actions.append(button(tab.showScreen ? 'connectionView' : showSession ? 'rdpView' : 'readTerminal',
+      changeView,tab.showScreen ? 'Info' : showSession ? 'Monitor' : 'Terminal'));
+  }
+  banner.classList.toggle('screenOpen',!!tab.showScreen);
+  if (tab.showScreen) {
+    banner.append(actions);
+  } else {
+    const protocol = p.rdp ? 'RDP' : p.wsl ? 'WSL' : p.powerShell ? 'PowerShell' : 'SSH';
+    const endpoint = p.rdp ? (p.host.includes(':') ? '['+p.host+']' : p.host)+':'+p.port : describe(p,tab.distribution);
+    const ended = ['disconnected','wslEnded','cancelled'].includes(tab.error);
+    const failed = !connecting && !restored && !retry && !ended;
+    const mode = connecting || retry ? 'linking' : restored ? 'standby' : failed ? 'failed' : 'ended';
+    const route = el('div','connectionRoute',el('span','routeDevice',icon('Laptop')),
+      el('span','routeTrack',el('i')),el('span','routeHub',icon(failed ? 'Unplug' : ended && !retry ? 'CircleStop' :
+        p.rdp ? 'Monitor' : p.powerShell ? 'SquareTerminal' : 'Terminal')),
+      el('span','routeTrack',el('i')),el('span','routeDevice',icon(p.wsl || p.powerShell && !p.powerShell.remote ? 'AppWindow' : 'Server')));
+    route.setAttribute('aria-hidden','true');
+    const identity = el('div','connectionEndpoint',el('span','',protocol),el('bdi','mono',endpoint));
+    const title = el('h2','',tab.label || p.name);
+    const message = el('div','connectionMessage',t(connecting ? tab.rdpStage || 'connectingNow' :
+      retry ? 'autoReconnect' : restored ? 'restored' : failed ? 'sessionFailed' : 'sessionClosed'));
+    message.setAttribute('role','status');
+    const content = el('div','connectionBody '+mode,route,title,identity,message);
+    if (details && !connecting) {
+      const code = details.reason < 0 ? '0x'+(details.reason >>> 0).toString(16).toUpperCase() : details.reason;
+      const reason = details.timeout ? t('rdpTimeout') :
+        ['RDP '+code+' · '+details.extended,details.detail || t('rdpFailed')].join('\n');
+      content.append(el('div','connectionDetail rdpDetail',reason));
+    } else if (!connecting && !restored && tab.error && tab.error !== 'disconnected') {
+      content.append(el('div','connectionDetail',t(tab.error)));
+    }
+    content.append(actions);
+    banner.append(content);
+  }
+  if (focusInside) {
+    const button = [...actions.children].find(node => node.title === focused.title);
+    (button || actions.firstChild).focus({preventScroll:true});
+  }
+}
+
 export function renderTabs() {
   $('#tabs').replaceChildren();
   const tiled = grid && active?.term && innerWidth > 768 && tabs.size > 1;
@@ -293,36 +379,7 @@ export function renderTabs() {
     tab.pane.hidden = !tab.floating && !current && !visible.includes(tab) && !(divided && tab === companion);
     tab.pane.classList.toggle('current',current);
     if (tab.term) tab.term.options.theme = theme();
-    tab.banner.replaceChildren();
-    if (tab.profile.rdp) {
-      const detail = tab.screen.querySelector('.rdpDetail');
-      const failure = tab.rdpFailure;
-      detail.textContent = '';
-      if (failure && tab.status === 'disconnected') {
-        const code = failure.reason < 0 ? '0x'+(failure.reason >>> 0).toString(16).toUpperCase() : failure.reason;
-        detail.textContent = failure.timeout ? t('rdpTimeout') :
-          ['RDP '+code+' · '+failure.extended, failure.detail || t('rdpFailed')].join('\n');
-      }
-    }
-    if (tab.status === 'disconnected' || tab.status === 'restored') {
-      tab.banner.append(el('span',tab.profile.wsl ? 'grow wslError' : 'cut grow',t(tab.retryTimer ? 'autoReconnect' : tab.error ?? 'restored')),
-        button(tab.status === 'restored' ? 'resumeTab' : 'reconnect', () => connect(tab), 'RotateCw'));
-      if (tab.profile.rdp && !tab.profile.shared && tab.status === 'disconnected')
-        tab.banner.append(button('rdpExternal',async () => {
-          if (!await confirmAction('rdpExternal',describe(tab.profile),'connect')) return;
-          try {
-            await update('rdp',{profile:{...tab.profile,rdp:{...tab.profile.rdp,external:true}}});
-          } catch(e) { notify(e); }
-        },'ExternalLink'));
-      if (tab.retryTimer) tab.banner.append(button('stopRetry', () => {
-        clearTimeout(tab.retryTimer);
-        tab.retryTimer = null;
-        renderTabs();
-      },'X'));
-    } else if (tab.status === 'connecting') {
-      tab.banner.append(el('span','grow',t(tab.rdpStage || 'connecting')),button('cancel', () => closeTab(tab), 'X'));
-    }
-    tab.banner.hidden = !tab.banner.childElementCount;
+    connectionPanel(tab);
   }
   placeRdp();
   status();
@@ -343,7 +400,8 @@ function activate(tab, save = true) {
   renderTabs();
   if (tab) {
     tab.fit?.fit();
-    tab.term?.focus();
+    if (tab.banner.hidden) tab.term?.focus();
+    else tab.banner.querySelector('button')?.focus({preventScroll:true});
     if (tab.filesOpen) showFiles(tab);
   }
   window.dispatchEvent(new Event('activeTab'));
@@ -496,7 +554,10 @@ async function connect(tab, auto = false) {
 }
 
 async function start(tab,auto) {
-  tab.rdpStage = 'connecting';
+  const previousError = tab.error;
+  tab.error = null;
+  tab.showScreen = false;
+  tab.rdpStage = '';
   tab.rdpFailure = null;
   tab.isRoot = false;
   tab.sudoUntil = 0;
@@ -515,7 +576,7 @@ async function start(tab,auto) {
   tab.path = tab.profile.directory || '.';
   tab.entries = null;
   tab.cwd = '';
-  if (tab.error) tab.term?.writeln('');
+  if (previousError) tab.term?.writeln('');
   else tab.term?.reset();
   if (auto && active !== tab) renderTabs();
   else activate(tab);
@@ -527,6 +588,7 @@ async function start(tab,auto) {
   if (!tabs.has(tab.id)) return;
   tab.sudoPrompt?.close();
   tab.sudoUntil = 0;
+  tab.showScreen = false;
   tab.status = 'disconnected';
   tab.recording = false;
   tab.files = false;
@@ -583,8 +645,8 @@ export async function search(tab) {
 export function openTab(profile, label = "", now = true) {
   if (profile.rdp) {
     const id = crypto.randomUUID();
-    const screen = el('div','remoteDesktop',icon('Monitor'),el('strong','',profile.name),el('span','mono',profile.host+':'+profile.port),el('div','rdpDetail'));
-    const banner = el('div','row');
+    const screen = el('div','remoteDesktop');
+    const banner = el('div','connectionPanel');
     const pane = el('div','pane',banner,screen);
     const observer = new ResizeObserver(placeRdp);
     const tab = { id,profile,label,pane,banner,screen,observer,started:Date.now(),status:'restored' };
@@ -606,13 +668,13 @@ export function openTab(profile, label = "", now = true) {
   term.loadAddon(fit);
   term.loadAddon(finder);
   const screen = el('div','terminal');
-  const banner = el('div','row');
+  const banner = el('div','connectionPanel');
   const pane = el('div','pane',banner,screen);
   $('#panes').append(pane);
   $('#empty').hidden = true;
   term.open(screen);
   const id = crypto.randomUUID();
-  const tab = { id, term, fit, search:finder, profile, pane, banner, label,started:Date.now(),status:'restored' };
+  const tab = { id, term, fit, search:finder, profile, pane, banner, screen, label,started:Date.now(),status:'restored' };
   pane.ondragover = event => { if (grabbed && orientation) event.preventDefault(); };
   pane.ondrop = event => {
     event.preventDefault();

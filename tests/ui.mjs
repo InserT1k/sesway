@@ -71,8 +71,49 @@ try {
   });
   await page.locator('dialog input[type=password]').fill(randomBytes(12).toString('hex'));
   await page.locator('dialog button.primary').click();
+  const connection = page.locator('.pane.current .connectionPanel');
+  const connectionButton = name => connection.getByRole('button',{name,exact:true});
+  async function centered() {
+    const box = await page.locator('.pane.current').boundingBox();
+    const content = await connection.locator('.connectionBody').boundingBox();
+    assert.ok(Math.abs((box.x+box.width/2)-(content.x+content.width/2))<3);
+    assert.ok(Math.abs((box.y+box.height/2)-(content.y+content.height/2))<3);
+    assert.ok(await connection.evaluate(el => el.scrollWidth <= el.clientWidth));
+  }
+  await connection.getByText(/Установлення з’єднання/).waitFor();
+  await centered();
+  assert.ok(await connection.locator('.routeTrack i').first().evaluate(el => el.getAnimations().length > 0));
+  await capture('connecting');
   await page.getByText(/очікування входу в Windows/).waitFor();
+  await connectionButton('Показати екран RDP').click();
+  await connectionButton('Стан підключення').click();
+  await centered();
   await page.locator('.rdpDetail').filter({hasText:'516'}).waitFor();
+  await centered();
+  await capture('disconnected');
+  await page.setViewportSize({width:390,height:480});
+  await page.emulateMedia({reducedMotion:'reduce'});
+  await page.keyboard.press('Control+Shift+L');
+  await page.waitForSelector('body.light');
+  await centered();
+  await capture('connection-light');
+  await connectionButton('Підключити знову').click();
+  await page.locator('dialog input[type=password]').fill(randomBytes(12).toString('hex'));
+  await page.locator('dialog button.primary').click();
+  await connectionButton('Скасувати').waitFor();
+  assert.equal(await connection.locator('.routeTrack i').first().evaluate(el => el.getAnimations().length),0);
+  await connectionButton('Скасувати').click();
+  await page.locator('#empty').waitFor();
+  await page.setViewportSize({width:1280,height:800});
+  await page.emulateMedia({reducedMotion:'no-preference'});
+  await page.keyboard.press('Control+Shift+L');
+  await page.waitForSelector('body.dark');
+  await page.evaluate(async () => {
+    const {openTab} = await import('/sessions.js');
+    openTab({name:'RDP fixture',host:'127.0.0.1',port:3391,user:'tester',rdp:{}});
+  });
+  await page.locator('dialog input[type=password]').fill(randomBytes(12).toString('hex'));
+  await page.locator('dialog button.primary').click();
   await page.getByRole('button',{name:'Відкрити в mstsc'}).click();
   await page.keyboard.press('Escape');
   await page.locator('.tab.active button.icon').first().click();
@@ -91,6 +132,16 @@ try {
   await page.locator('dialog select').selectOption('Debian');
   await page.locator('dialog button.primary').click();
   await page.locator('.xterm-rows').getByText(/Debian/).first().waitFor();
+  await page.evaluate(async () => {
+    const {active} = await import('/sessions.js');
+    await (await import('/ui.js')).call('close',{id:active.id});
+  });
+  await connectionButton('Показати термінал').click();
+  await page.locator('.xterm-rows').getByText(/Debian/).first().waitFor();
+  assert.ok(await page.locator('.pane.current > .terminal').evaluate(el => !el.inert));
+  await connectionButton('Стан підключення').click();
+  await connectionButton('Підключити знову').click();
+  await page.locator('.tab.active').getByText('Активна').waitFor();
   await closeShell();
   await click('Нова папка');
   await nameField().fill('Operations');
@@ -131,6 +182,7 @@ try {
   await page.locator('footer .metric.error').getByText('97%').waitFor();
   await page.locator('footer .metric.warning').waitFor();
   await capture('terminal');
+  assert.equal(await connection.isVisible(),false);
   const menuArea = page.locator('#tree');
   await menuArea.click({button:'right',position:{x:6,y:Math.floor((await menuArea.boundingBox()).height-8)}});
   await page.getByRole('menu').waitFor();
@@ -527,6 +579,7 @@ try {
   await page.locator('dialog input[type=password]').waitFor();
   await page.locator('dialog').getByRole('button',{name:'Cancel',exact:true}).click();
   await page.locator('.tab.active').getByText('Disconnected').waitFor();
+  await page.locator('.connectionPanel').filter({hasText:'desktop-lab'}).getByRole('button',{name:'Reconnect'}).waitFor();
   await page.locator('.tab.active button.icon').click();
   assert.equal(await page.locator('.remoteDesktop').count(),0);
   await page.locator('#tabs > button').click();

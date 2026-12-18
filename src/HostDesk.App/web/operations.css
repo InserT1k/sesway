@@ -169,6 +169,3 @@ body.focusMode :is(#bar,#side,#left,footer,#sessionTools) { display:none; }
 #sessionTools button.sudoActive, #sessionTools button.sudoActive svg { color:var(--warning); font-variant-numeric:tabular-nums; }
 #sessionTools button.sudoActive { background:color-mix(in srgb,var(--warning) 11%,transparent); }
 .sudoDescription { overflow-wrap:anywhere; max-height:20vh; overflow:auto; }
-.rdpDetail { max-width:min(560px,90%); padding:12px; white-space:pre-wrap; overflow-wrap:anywhere; overflow:auto; text-align:center; }
-.pane:has(.remoteDesktop) > .row { flex-wrap:wrap; }
-.pane:has(.remoteDesktop) > .row .grow { min-width:90px; }

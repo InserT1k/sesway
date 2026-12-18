@@ -27,9 +27,9 @@ internal sealed class TestDesktop(string folder) : IDesktop
         Func<Task> loggedIn,Action<string> phase)
     {
         phase("rdpOpening");
-        await Task.Delay(50,token);
+        await Task.Delay(850,token);
         phase("rdpSigningIn");
-        await Task.Delay(300,token);
+        await Task.Delay(1600,token);
         throw new RdpFailure(516,0,"Fixture connection closed");
     }
     public void LaunchRdp(string content) => throw new NotSupportedException();
