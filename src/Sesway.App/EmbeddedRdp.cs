@@ -69,6 +69,38 @@ internal sealed class EmbeddedRdp(Grid root)
 
     private const string DialogClass = "#" + "32770"; // standard Windows dialog window class
 
+    [DllImport("user32.dll")] private static extern IntPtr MonitorFromWindow(IntPtr window,uint flags);
+    [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr window);
+
+    // Move a Windows dialog of this process that opened outside every monitor to the middle of Sesway.
+    private void Surface(DateTime until)
+    {
+        bool found = false;
+        var owner = Window.GetWindow(root);
+        var main = owner == null ? IntPtr.Zero : new System.Windows.Interop.WindowInteropHelper(owner).Handle;
+        EnumWindows((handle,_) =>
+        {
+            GetWindowThreadProcessId(handle,out var process);
+            var name = new System.Text.StringBuilder(16);
+            if (process == Environment.ProcessId && IsWindowVisible(handle) && GetClassName(handle,name,name.Capacity) > 0
+                && name.ToString() == DialogClass)
+            {
+                found = true;
+                if (MonitorFromWindow(handle,0) == IntPtr.Zero && main != IntPtr.Zero
+                    && GetWindowRect(handle,out var box) && GetWindowRect(main,out var frame))
+                {
+                    int width = box.Right - box.Left, height = box.Bottom - box.Top;
+                    SetWindowPos(handle,IntPtr.Zero,frame.Left + (frame.Right - frame.Left - width) / 2,
+                        frame.Top + (frame.Bottom - frame.Top - height) / 2,0,0,0x15); // NOSIZE | NOZORDER | NOACTIVATE
+                }
+                SetForegroundWindow(handle);
+            }
+            return true;
+        },IntPtr.Zero);
+        if (!found && DateTime.UtcNow < until)
+            _ = Task.Delay(50).ContinueWith(_ => root.Dispatcher.InvokeAsync(() => Surface(until)),TaskScheduler.Default);
+    }
+
     // Close the Windows certificate warning of this process (WM_CLOSE answers "No").
     // The dialog is modal, so this runs again from its message loop until it is gone.
     private void Dismiss(DateTime until)
@@ -225,6 +257,13 @@ internal sealed class EmbeddedRdp(Grid root)
         bool refused = false;
         Action onWarning = () =>
         {
+            if (!credential.Guarded)
+            {
+                // Windows asks the operator itself. The dialog is centred on the session window,
+                // which may be parked outside the screen while signing in, so bring it into view.
+                _ = root.Dispatcher.InvokeAsync(() => Surface(DateTime.UtcNow.AddSeconds(5)),System.Windows.Threading.DispatcherPriority.Send);
+                return;
+            }
             refused = true;
             _ = root.Dispatcher.InvokeAsync(() => Dismiss(DateTime.UtcNow.AddSeconds(5)),System.Windows.Threading.DispatcherPriority.Send);
         };
@@ -266,7 +305,7 @@ internal sealed class EmbeddedRdp(Grid root)
             // Fail closed before supplying a credential, including when the control rejected a setting.
             if ((uint)advanced.AuthenticationLevel != credential.AuthenticationLevel || (bool)advanced.EnableCredSspSupport != credential.CredSsp)
                 throw new InvalidOperationException();
-            if (credential.Guarded) ComEventsHelper.Combine(instance,Events,18,onWarning);
+            ComEventsHelper.Combine(instance,Events,18,onWarning);
             if (credential.Password.Length != 0) advanced.ClearTextPassword = credential.Password;
             ComEventsHelper.Combine(instance,Events,2,onConnected);
             ComEventsHelper.Combine(instance,Events,10,fatal);
@@ -330,7 +369,7 @@ internal sealed class EmbeddedRdp(Grid root)
             {
                 try
                 {
-                    if (credential.Guarded) ComEventsHelper.Remove(instance,Events,18,onWarning);
+                    ComEventsHelper.Remove(instance,Events,18,onWarning);
                     ComEventsHelper.Remove(instance,Events,2,onConnected);
                     ComEventsHelper.Remove(instance,Events,10,fatal);
                     ComEventsHelper.Remove(instance,Events,3,onLogin);
