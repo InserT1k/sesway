@@ -15,6 +15,9 @@
          libraries stay beside it instead of being unpacked into %TEMP% on every machine. -->
     <PublishSingleFile>true</PublishSingleFile>
     <IncludeNativeLibrariesForSelfExtract>false</IncludeNativeLibrariesForSelfExtract>
+    <!-- The analyzer pulls Microsoft.NET.ILLink.Tasks into packages.lock.json at the exact runtime patch,
+         which would break locked restore on every SDK update. The code passed it when this was enabled. -->
+    <EnableSingleFileAnalyzer>false</EnableSingleFileAnalyzer>
     <Version>0.11.0</Version>
   </PropertyGroup>
   <ItemGroup>
