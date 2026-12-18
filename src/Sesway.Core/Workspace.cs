@@ -143,7 +143,7 @@ public sealed record Workspace
             || RdpCertificates.Any(pair => pair.Key.Length is 0 or > 1030 || pair.Key.Any(char.IsControl)
                 || pair.Value is not { Length:64 } || !pair.Value.All(char.IsAsciiHexDigit))
             || Hosts.Any(h => h.Value is null || string.IsNullOrEmpty(h.Value.Sha256))
-            || Language is not ("uk" or "en") || Theme is not ("dark" or "light")
+            || !InterfaceLanguage.IsSupported(Language) || Theme is not ("dark" or "light")
             || Sidebar is < 200 or > 420 || Files is < 240 or > 800)
             throw new InvalidDataException();
         foreach (var profile in Profiles)
@@ -156,13 +156,15 @@ public sealed record Workspace
     }
 }
 
-public sealed class Store(string directory, Func<byte[],byte[]>? protect = null, Func<byte[],byte[]>? unprotect = null)
+// language is the interface language for a workspace that does not exist yet (first start).
+public sealed class Store(string directory, Func<byte[],byte[]>? protect = null, Func<byte[],byte[]>? unprotect = null, string language = "uk")
 {
+    private readonly string initialLanguage = InterfaceLanguage.IsSupported(language) ? language : "uk";
     public static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { MaxDepth = 12 };
     private readonly string path = Path.Combine(directory, "workspace.json");
     private const int Limit = 8 * 1024 * 1024;
     private readonly object gate = new();
-    public Workspace Current { get; private set; } = new();
+    public Workspace Current { get; private set; } = new() { Language = InterfaceLanguage.IsSupported(language) ? language : "uk" };
 
     private static readonly byte[] Header = "HDW2"u8.ToArray();
     private Workspace Read(string file)
@@ -187,7 +189,7 @@ public sealed class Store(string directory, Func<byte[],byte[]>? protect = null,
         catch (Exception e) when (e is JsonException or InvalidDataException or FileNotFoundException)
         {
             if (!recover()) throw new OperationCanceledException();
-            var restored = File.Exists(path + ".bak") ? Read(path + ".bak") : new Workspace();
+            var restored = File.Exists(path + ".bak") ? Read(path + ".bak") : new Workspace { Language = initialLanguage };
             if (File.Exists(path)) File.Move(path, path + ".bad-" + Guid.NewGuid());
             Update(_ => restored);
         }

@@ -107,6 +107,7 @@ jobs:
       - name: Smoke test WPF, bundled runtimes and PowerShell
         run: ./tests/windows/run.ps1
       - run: dotnet tool install --global wix --version 5.0.2 --allow-roll-forward
+      - run: wix extension add -g WixToolset.UI.wixext/5.0.2
       - id: package
         run: ./scripts/package.ps1 -Version $env:APP_VERSION
         env:

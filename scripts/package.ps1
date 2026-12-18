@@ -34,7 +34,7 @@ try {
     @{ version=$Version; signature=$mode } | ConvertTo-Json | Set-Content "$publish/web/build.json" -Encoding utf8
     node scripts/check-package.mjs $publish
     if ($LASTEXITCODE) { throw 'Package inventory check failed.' }
-    wix build src/Sesway.Installer/Package.wxs -arch x64 -d "Version=$Version" -d "Publish=$publish" -o "$name.msi" 2>&1 | ForEach-Object {
+    wix build src/Sesway.Installer/Package.wxs -arch x64 -ext WixToolset.UI.wixext -d "Version=$Version" -d "Publish=$publish" -o "$name.msi" 2>&1 | ForEach-Object {
         Write-Host $_
         if ($_ -match 'error (WIX|ICE)') { Write-Host "::error::$_" }
     }

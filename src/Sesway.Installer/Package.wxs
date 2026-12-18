@@ -1,12 +1,83 @@
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
   <Package Name="Sesway" Manufacturer="Sesway" Version="$(var.Version)"
-           UpgradeCode="D972777D-D1C1-41BC-A542-F4CC06682622" Scope="perMachine">
+           UpgradeCode="D972777D-D1C1-41BC-A542-F4CC06682622" Scope="perMachine" Codepage="1251">
+    <!-- Codepage 1251 holds both the English setup texts and the Ukrainian language names. -->
     <MajorUpgrade DowngradeErrorMessage="A newer version of Sesway is installed." />
     <MediaTemplate EmbedCab="yes" />
     <Icon Id="Sesway.ico" SourceFile="$(sys.SOURCEFILEDIR)..\Sesway.App\Sesway.ico" />
     <Property Id="ARPPRODUCTICON" Value="Sesway.ico" />
+
+    <!-- Interface language: auto (Windows display language), en or uk. Silent installs can pass
+         LANGUAGE=en or LANGUAGE=uk; an upgrade keeps the previous choice. -->
+    <Property Id="LANGUAGE" Secure="yes" />
+    <Property Id="SAVEDLANGUAGE">
+      <RegistrySearch Id="SavedLanguage" Root="HKLM" Key="Software\Sesway" Name="Language" Type="raw" Bitness="always64" />
+    </Property>
+    <SetProperty Id="LANGUAGE" Action="RestoreLanguage" Value="[SAVEDLANGUAGE]" After="AppSearch" Sequence="both"
+                 Condition="NOT LANGUAGE AND SAVEDLANGUAGE" />
+    <SetProperty Id="LANGUAGE" Action="DefaultLanguage" Value="auto" After="RestoreLanguage" Sequence="both"
+                 Condition="LANGUAGE &lt;&gt; &quot;en&quot; AND LANGUAGE &lt;&gt; &quot;uk&quot;" />
+
+    <UI Id="SeswayUI">
+      <TextStyle Id="WixUI_Font_Normal" FaceName="Tahoma" Size="8" />
+      <TextStyle Id="WixUI_Font_Bigger" FaceName="Tahoma" Size="12" />
+      <TextStyle Id="WixUI_Font_Title" FaceName="Tahoma" Size="9" Bold="yes" />
+      <Property Id="DefaultUIFont" Value="WixUI_Font_Normal" />
+
+      <DialogRef Id="ErrorDlg" />
+      <DialogRef Id="FatalError" />
+      <DialogRef Id="FilesInUse" />
+      <DialogRef Id="MsiRMFilesInUse" />
+      <DialogRef Id="PrepareDlg" />
+      <DialogRef Id="ProgressDlg" />
+      <DialogRef Id="ResumeDlg" />
+      <DialogRef Id="UserExit" />
+      <DialogRef Id="WelcomeDlg" />
+
+      <Dialog Id="LanguageDlg" Width="370" Height="270" Title="[ProductName] Setup">
+        <Control Id="Next" Type="PushButton" X="236" Y="243" Width="56" Height="17" Default="yes" Text="!(loc.WixUINext)" />
+        <Control Id="Back" Type="PushButton" X="180" Y="243" Width="56" Height="17" Text="!(loc.WixUIBack)" />
+        <Control Id="Cancel" Type="PushButton" X="304" Y="243" Width="56" Height="17" Cancel="yes" Text="!(loc.WixUICancel)">
+          <Publish Event="SpawnDialog" Value="CancelDlg" />
+        </Control>
+        <Control Id="BannerBitmap" Type="Bitmap" X="0" Y="0" Width="370" Height="44" TabSkip="no" Text="WixUI_Bmp_Banner" />
+        <Control Id="Title" Type="Text" X="15" Y="6" Width="300" Height="15" Transparent="yes" NoPrefix="yes"
+                 Text="{\WixUI_Font_Title}Interface language · Мова інтерфейсу" />
+        <Control Id="Description" Type="Text" X="25" Y="23" Width="300" Height="15" Transparent="yes" NoPrefix="yes"
+                 Text="Choose the language of Sesway. · Оберіть мову Sesway." />
+        <Control Id="BannerLine" Type="Line" X="0" Y="44" Width="370" Height="0" />
+        <Control Id="Languages" Type="RadioButtonGroup" X="25" Y="62" Width="320" Height="66" Property="LANGUAGE">
+          <RadioButtonGroup Property="LANGUAGE">
+            <RadioButton Value="auto" X="0" Y="0" Width="320" Height="18" Text="Automatic, as in Windows · Автоматично, як у Windows" />
+            <RadioButton Value="en" X="0" Y="22" Width="320" Height="18" Text="English" />
+            <RadioButton Value="uk" X="0" Y="44" Width="320" Height="18" Text="Українська" />
+          </RadioButtonGroup>
+        </Control>
+        <Control Id="Hint" Type="Text" X="25" Y="140" Width="320" Height="60" NoPrefix="yes"
+                 Text="Automatic uses Ukrainian on Ukrainian Windows and English otherwise. You can change the language later in Settings.&#13;&#10;&#13;&#10;Автоматично: українська в українській Windows, інакше англійська. Мову можна змінити пізніше в налаштуваннях." />
+        <Control Id="BottomLine" Type="Line" X="0" Y="234" Width="370" Height="0" />
+      </Dialog>
+
+      <Publish Dialog="ExitDialog" Control="Finish" Event="EndDialog" Value="Return" Order="999" />
+      <Publish Dialog="WelcomeDlg" Control="Next" Event="NewDialog" Value="LanguageDlg" Condition="NOT Installed" />
+      <Publish Dialog="WelcomeDlg" Control="Next" Event="NewDialog" Value="VerifyReadyDlg" Condition="Installed AND PATCH" />
+      <Publish Dialog="LanguageDlg" Control="Back" Event="NewDialog" Value="WelcomeDlg" />
+      <Publish Dialog="LanguageDlg" Control="Next" Event="NewDialog" Value="VerifyReadyDlg" />
+      <Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="LanguageDlg" Order="1" Condition="NOT Installed" />
+      <Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="MaintenanceTypeDlg" Order="2" Condition="Installed AND NOT PATCH" />
+      <Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="WelcomeDlg" Order="2" Condition="Installed AND PATCH" />
+      <Publish Dialog="MaintenanceWelcomeDlg" Control="Next" Event="NewDialog" Value="MaintenanceTypeDlg" />
+      <Publish Dialog="MaintenanceTypeDlg" Control="RepairButton" Event="NewDialog" Value="VerifyReadyDlg" />
+      <Publish Dialog="MaintenanceTypeDlg" Control="RemoveButton" Event="NewDialog" Value="VerifyReadyDlg" />
+      <Publish Dialog="MaintenanceTypeDlg" Control="Back" Event="NewDialog" Value="MaintenanceWelcomeDlg" />
+      <Property Id="ARPNOMODIFY" Value="1" />
+    </UI>
+    <UIRef Id="WixUI_Common" />
     <StandardDirectory Id="ProgramFiles64Folder">
       <Directory Id="INSTALLDIR" Name="Sesway">
+        <Component Id="InterfaceLanguage" Guid="0F8F6B35-6C1E-4C55-9C43-7D1B7F2A4E21">
+          <RegistryValue Root="HKLM" Key="Software\Sesway" Name="Language" Type="string" Value="[LANGUAGE]" KeyPath="yes" />
+        </Component>
         <Directory Id="BundledWebView2Directory" Name="WebView2Runtime">
           <Component Id="WebView2RendererPermissions" Guid="647A35D7-ECDE-43D9-A27C-6F13F2500542">
             <CreateFolder>
@@ -29,6 +100,7 @@
       <Files Directory="BundledWebView2Directory" Include="$(var.Publish)\WebView2Runtime\**" />
       <ComponentRef Id="WebView2RendererPermissions" />
       <ComponentRef Id="MenuShortcut" />
+      <ComponentRef Id="InterfaceLanguage" />
     </Feature>
   </Package>
 </Wix>

@@ -10,6 +10,11 @@ function Invoke-Installer([string]$Operation,[string]$Path,[string]$Name,[string
     $process = Start-Process -FilePath "$env:SystemRoot\System32\msiexec.exe" -Wait -PassThru -ArgumentList $arguments
     if ($process.ExitCode -ne 0) { throw "Windows Installer step $Name failed ($($process.ExitCode))." }
 }
+function Assert-Language([string]$Expected) {
+    $key = [Microsoft.Win32.RegistryKey]::OpenBaseKey('LocalMachine','Registry64').OpenSubKey('Software\Sesway')
+    $value = if ($key) { $key.GetValue('Language') }
+    if ($value -ne $Expected) { throw "Installer language is '$value', expected '$Expected'." }
+}
 function Assert-BundledRuntimes {
     foreach ($file in 'Sesway.App.exe','coreclr.dll','hostfxr.dll','WebView2Runtime\msedgewebview2.exe') {
         if (!(Test-Path (Join-Path $installed $file) -PathType Leaf)) { throw "Installed payload is missing $file." }
@@ -28,6 +33,7 @@ $remove = $package
 try {
     Invoke-Installer '/i' $package 'install'
     Assert-BundledRuntimes
+    Assert-Language 'auto'
     node scripts/check-package.mjs $installed installed
     if ($LASTEXITCODE) { throw 'MSI did not reproduce the audited payload.' }
     $shortcut = Join-Path $env:ProgramData 'Microsoft\Windows\Start Menu\Programs\Sesway.lnk'
@@ -37,12 +43,13 @@ try {
         $nextVersion = "$($v.Major).$($v.Minor).$($v.Build + 1)"
         $upgrade = Join-Path $PWD 'artifacts/installer-upgrade.msi'
         $publish = (Resolve-Path artifacts/app).Path
-        wix build src/Sesway.Installer/Package.wxs -arch x64 -d "Version=$nextVersion" -d "Publish=$publish" -o $upgrade
+        wix build src/Sesway.Installer/Package.wxs -arch x64 -ext WixToolset.UI.wixext -d "Version=$nextVersion" -d "Publish=$publish" -o $upgrade
         if ($LASTEXITCODE) { throw 'Could not build upgrade package.' }
-        Invoke-Installer '/i' $upgrade 'upgrade' 'NOSHORTCUT=1'
+        Invoke-Installer '/i' $upgrade 'upgrade' 'NOSHORTCUT=1 LANGUAGE=en'
         $remove = $upgrade
         Assert-BundledRuntimes
         if (Test-Path $shortcut) { throw 'The NOSHORTCUT property was ignored.' }
+        Assert-Language 'en'
     }
 }
 finally {
