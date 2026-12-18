@@ -8,6 +8,30 @@ public class LinuxTests
 {
     private static readonly Profile Admin = new("Host","test","admin",Auth:"key");
     [Fact]
+    public void MonitoringIsPortableAndUnprivileged()
+    {
+        string script = ServerPlan.Build(new("metrics")).Command;
+        Assert.DoesNotContain('\r',script);
+        Assert.DoesNotContain("sudo",script);
+        Assert.Contains("/proc/meminfo",script);
+        Assert.False(Privileges.Requires("metrics",true));
+    }
+
+    [Fact]
+    public void PrivilegesAreLimitedToReviewedTools()
+    {
+        foreach (var action in new[]{"script","dockerManage","linuxQuery","linuxCron","patch","metrics","zip"})
+            Assert.False(Privileges.Requires(action,true));
+        Assert.True(Privileges.Requires("sudoWrite",false));
+        Assert.True(Privileges.Requires("linuxService",false));
+        Assert.False(Privileges.Requires("journal",false));
+        Assert.True(Privileges.Requires("journal",true));
+        Assert.Throws<InvalidDataException>(() => (Admin with { Sudo="ssh" }).Validate());
+        Assert.Throws<InvalidDataException>(() => (Admin with { Sudo="other" }).Validate());
+        Assert.Equal("auto",Admin.Sudo);
+    }
+
+    [Fact]
     public void TunnelBoundsAndWorkspaceMigration()
     {
         new Route("socks",1080,"127.0.0.1",1).Validate();

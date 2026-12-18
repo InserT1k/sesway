@@ -12,9 +12,10 @@ public sealed record ServerRequest(string Action,string Context = "",string Name
 public sealed record ServerPlan(string Command,string? Input = null,bool Changes = false,bool Log = false,string Projection = "")
 {
     // Machine data only. No interactive shell output gets mixed into these channels.
-    public const string Snapshot = """
-        export LC_ALL=C
-        test -r /proc/stat && test -r /proc/meminfo || exit 125
+    public static readonly string Snapshot = """
+        export LC_ALL=C PATH=/usr/sbin:/usr/bin:/sbin:/bin
+        command -v awk >/dev/null || exit 125
+        test -r /proc/stat || test -r /proc/meminfo || exit 125
         awk '/^cpu / {printf "cpu %.0f %.0f\n", $2+$3+$4+$5+$6+$7+$8+$9,$5+$6; exit}' /proc/stat
         awk '/^MemTotal:/ {total=$2} /^MemAvailable:/ {avail=$2} END {if(total && avail!="") print "mem", total,avail}' /proc/meminfo
         df -lkP -x tmpfs -x devtmpfs -x squashfs -x overlay 2>/dev/null | awk 'NR>1 {printf "disk %s %s %s",$2,$3,$5; for(i=6;i<=NF;i++) printf " %s",$i; print ""}'
@@ -33,7 +34,8 @@ public sealed record ServerPlan(string Command,string? Input = null,bool Changes
         done
         sleep 0.3
         awk '/^cpu / {printf "cpu %.0f %.0f\n", $2+$3+$4+$5+$6+$7+$8+$9,$5+$6; exit}' /proc/stat
-        """;
+        exit 0
+        """.ReplaceLineEndings("\n");
 
     public static ServerPlan Build(ServerRequest r)
     {
@@ -60,12 +62,12 @@ public sealed record ServerPlan(string Command,string? Input = null,bool Changes
         var n = r.Lines.ToString(System.Globalization.CultureInfo.InvariantCulture);
         switch (r.Action)
         {
-            case "zip" or "unzip" or "sudoRead" or "sudoWrite":
+            case "zip" or "unzip" or "sudoRead" or "sudoWrite" or "sudoList" or "sudoMode":
                 if (!r.Name.StartsWith('/') || r.Name.Any(char.IsControl) || r.Value.Length > 524288)
                     throw new InvalidDataException();
                 return new(LinuxTools.Python("files",r.Action.StartsWith("sudo",StringComparison.Ordinal)),
                     JsonSerializer.Serialize(new { op=r.Action,path=r.Name,text=r.Value,revision=r.Revision }),
-                    r.Action != "sudoRead");
+                    r.Action is not ("sudoRead" or "sudoList"));
             case "script" when r.Value.Length is > 0 and <= 65536 && !r.Value.Contains('\0'):
                 return new("/bin/sh -s --",r.Value.ReplaceLineEndings("\n")+"\n",true,Log:true);
             case "metrics": return new(Snapshot);
@@ -272,6 +274,7 @@ internal static class ServerTools
             bool Has(string needle) => error.Contains(needle,StringComparison.OrdinalIgnoreCase);
             throw new ServerError(status switch
             {
+                _ when Has("hostdesk:unsafeFile") && plan.Input?.StartsWith("{\"op\":\"sudo",StringComparison.Ordinal) == true => "sudoUnsafe",
                 _ when Has("hostdesk:newSession") => "linuxNewSession",
                 _ when Has("hostdesk:noTrial") => "linuxNoTrial",
                 _ when Has("hostdesk:pending") => "linuxPending",
@@ -281,7 +284,7 @@ internal static class ServerTools
                 _ when Has("sudo:") || Has("password is required") => "linuxPrivilege",
                 127 => "cliMissing",
                 _ when Has("freezer not supported") => "noFreezer",
-                125 when plan.Command == ServerPlan.Snapshot => "metricsUnavailable",
+                _ when plan.Command == ServerPlan.Snapshot => "metricsUnavailable",
                 _ when Has("forbidden") || Has("permission denied") || Has("unauthorized") => "denied",
                 _ when Has("conflict") || Has("test failed") || Has("test operation") => "remoteChanged",
                 _ when Has("notfound") || Has("no such container") => "resourceGone",

@@ -10,6 +10,33 @@ public sealed class WorkspaceTests : IDisposable
     private static readonly HostKey Key = new("ssh-ed25519", "SHA256:fixture", "test", DateTimeOffset.UtcNow);
 
     [Fact]
+    public void SudoIsBoundToUserHostKeyAndRouteAcrossRotation()
+    {
+        var profile = Profile with {Id=Guid.NewGuid(), Auth="key"};
+        var master = Guid.NewGuid().ToString();
+        byte[] secret = System.Text.Encoding.UTF8.GetBytes(Guid.NewGuid().ToString());
+        using var safe = new PasswordSafe(root.FullName,b => b.ToArray(),b => b.ToArray());
+        safe.Configure("",master);
+        safe.SaveSudo(profile,Key.Sha256,secret);
+        safe.Save(profile,Guid.NewGuid().ToString());
+        Assert.Equal(secret,safe.ReadSudo(profile,Key.Sha256));
+        Assert.Null(safe.ReadSudo(profile with {Via=Guid.NewGuid()},Key.Sha256));
+        Assert.Null(safe.ReadSudo(profile with {User="other"},Key.Sha256));
+        Assert.Null(safe.ReadSudo(profile,"other"));
+        Assert.Throws<InvalidDataException>(() => safe.SaveSudo(profile,Key.Sha256,[10]));
+        Assert.Throws<InvalidDataException>(() => safe.SaveSudo(profile,"",secret));
+        var rotated = Guid.NewGuid().ToString();
+        safe.Configure(master,rotated);
+        safe.Dispose();
+        Assert.Null(safe.ReadSudo(profile,Key.Sha256));
+        safe.Unlock(rotated);
+        Assert.Equal(secret,safe.ReadSudo(profile,Key.Sha256));
+        safe.Remove(profile.Id,sudoOnly:true);
+        Assert.NotNull(safe.Read(profile));
+        Assert.Empty(safe.SavedSudo());
+    }
+
+    [Fact]
     public void SettingsBackupAuthenticatesTheEntireWorkspace()
     {
         var password = Guid.NewGuid().ToString();

@@ -8,7 +8,7 @@ namespace HostDesk.Core;
 // On Windows the complete file is additionally protected with CurrentUser DPAPI.
 public sealed class PasswordSafe(string directory, Func<byte[],byte[]> protect, Func<byte[],byte[]> unprotect) : IDisposable
 {
-    private sealed record Envelope(byte[] Salt, Dictionary<Guid,byte[]> Entries);
+    private sealed record Envelope(byte[] Salt, Dictionary<Guid,byte[]> Entries, Dictionary<Guid,byte[]>? Sudo = null);
     private readonly string path = Path.Combine(directory,"credentials.v1");
     private readonly object gate = new();
     private byte[]? key;
@@ -143,7 +143,15 @@ public sealed class PasswordSafe(string directory, Func<byte[],byte[]> protect, 
                         try { entries[id] = Seal(candidate,raw,id); }
                         finally { CryptographicOperations.ZeroMemory(raw); }
                     }
-                Write(new(salt,entries),replace);
+                Dictionary<Guid,byte[]> sudo = new();
+                if (replace && envelope!.Sudo != null)
+                    foreach (var (id,blob) in envelope.Sudo)
+                    {
+                        var raw = Open(key!,blob,id);
+                        try { sudo[id] = Seal(candidate,raw,id); }
+                        finally { CryptographicOperations.ZeroMemory(raw); }
+                    }
+                Write(new(salt,entries,sudo),replace);
                 if (key != null) CryptographicOperations.ZeroMemory(key);
                 key = candidate;
             }
@@ -177,7 +185,7 @@ public sealed class PasswordSafe(string directory, Func<byte[],byte[]> protect, 
             {
                 Binding(profile,hostKey).CopyTo(raw,0);
                 Encoding.UTF8.GetBytes(secret,raw.AsSpan(32));
-                Write(new(envelope.Salt,new(envelope.Entries) { [profile.Id] = Seal(key,raw,profile.Id) }),true);
+                Write(envelope with {Entries = new(envelope.Entries) { [profile.Id] = Seal(key,raw,profile.Id) }},true);
             }
             finally { CryptographicOperations.ZeroMemory(raw); }
         }
@@ -200,14 +208,58 @@ public sealed class PasswordSafe(string directory, Func<byte[],byte[]> protect, 
         lock (gate) return envelope?.Entries.Keys.Where(id => id != Guid.Empty).ToArray() ?? [];
     }
 
-    public void Remove(Guid id)
+    private static byte[] SudoBinding(Profile profile,string pin)
+    {
+        if (profile.Id == Guid.Empty || profile.Legacy || profile.LocalShell || profile.Rdp != null ||
+            string.IsNullOrWhiteSpace(pin)) throw new InvalidDataException();
+        return SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new
+        {
+            Purpose="HostDesk sudo", profile.Id, profile.Endpoint, profile.User, profile.Via, pin
+        }));
+    }
+
+    public void SaveSudo(Profile profile,string pin,byte[] secret)
     {
         lock (gate)
         {
-            if (envelope == null || id == Guid.Empty || !envelope.Entries.ContainsKey(id)) return;
+            if (key == null || envelope == null) throw new UnauthorizedAccessException();
+            if (secret.Length is 0 or > 1024 || secret.Any(b => b is 0 or 10 or 13)) throw new InvalidDataException();
+            byte[] raw = [..SudoBinding(profile,pin),..secret];
+            try
+            {
+                var sudo = new Dictionary<Guid,byte[]>(envelope.Sudo ?? []) { [profile.Id] = Seal(key,raw,profile.Id) };
+                Write(envelope with {Sudo=sudo},true);
+            }
+            finally { CryptographicOperations.ZeroMemory(raw); }
+        }
+    }
+
+    public byte[]? ReadSudo(Profile profile,string pin)
+    {
+        lock (gate)
+        {
+            if (key == null || envelope?.Sudo == null || !envelope.Sudo.TryGetValue(profile.Id,out var blob)) return null;
+            var raw = Open(key,blob,profile.Id);
+            try { return CryptographicOperations.FixedTimeEquals(raw.AsSpan(0,32),SudoBinding(profile,pin)) ? raw[32..] : null; }
+            finally { CryptographicOperations.ZeroMemory(raw); }
+        }
+    }
+
+    public Guid[] SavedSudo()
+    {
+        lock (gate) return envelope?.Sudo?.Keys.ToArray() ?? [];
+    }
+
+    public void Remove(Guid id,bool sudoOnly = false,bool loginOnly = false)
+    {
+        lock (gate)
+        {
+            if (envelope == null || id == Guid.Empty) return;
             var entries = new Dictionary<Guid,byte[]>(envelope.Entries);
-            entries.Remove(id);
-            Write(new(envelope.Salt,entries),true);
+            var sudo = new Dictionary<Guid,byte[]>(envelope.Sudo ?? []);
+            var removed = !loginOnly && sudo.Remove(id);
+            if (!sudoOnly) removed |= entries.Remove(id);
+            if (removed) Write(envelope with {Entries=entries,Sudo=sudo},true);
         }
     }
 

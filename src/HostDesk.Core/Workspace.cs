@@ -7,7 +7,7 @@ public sealed record Profile(string Name, string Host, string User, int Port = 2
     string Auth = "password", string Group = "", string Tags = "", string Environment = "",
     string Note = "", string Directory = ".", int KeepAlive = 30, int Timeout = 20,
     int Scrollback = 10000, bool Favorite = false, Guid Id = default, Rdp? Rdp = null, PowerShellOptions? PowerShell = null, Guid? KeyId = null, string StartupCommand = "",
-    bool RetryAuto = false, bool Legacy = false, string TerminalType = "xterm-256color", string KeyPath = "", WslOptions? Wsl = null, Guid? Via = null)
+    bool RetryAuto = false, bool Legacy = false, string TerminalType = "xterm-256color", string KeyPath = "", WslOptions? Wsl = null, Guid? Via = null, string Sudo = "auto")
 {
     [JsonIgnore]
     public bool LocalShell => PowerShell != null || Wsl != null;
@@ -17,6 +17,9 @@ public sealed record Profile(string Name, string Host, string User, int Port = 2
 
     public void Validate()
     {
+        if (Sudo is not ("auto" or "password" or "ssh" or "nopass" or "off") ||
+            Sudo == "ssh" && (Auth != "password" || Legacy || LocalShell || Rdp != null))
+            throw new InvalidDataException();
         if (Via != null && (Via == Id || Via == Guid.Empty || Legacy || Rdp != null || LocalShell)) throw new InvalidDataException();
         Rdp?.Validate();
         PowerShell?.Validate();

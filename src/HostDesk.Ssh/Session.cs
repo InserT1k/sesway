@@ -13,6 +13,7 @@ public sealed partial class Session : ITerminal
     private readonly SftpClient sftp;
     private ShellStream shell = null!;
     private int disposed;
+    public string HostPin { get; private set; } = "";
     public string Algorithms => $"{ssh.ConnectionInfo.CurrentHostKeyAlgorithm} · {ssh.ConnectionInfo.CurrentClientEncryption}";
     public RemoteFiles? Files { get; private set; }
 
@@ -93,6 +94,7 @@ public sealed partial class Session : ITerminal
                 session.sftp.Dispose();
             }
             token.ThrowIfCancellationRequested();
+            session.HostPin = pin ?? throw new UntrustedHostException();
             return session;
         }
         catch
