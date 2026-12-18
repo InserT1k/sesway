@@ -28,6 +28,9 @@ internal static class Smoke
         Check(os == "linux","interface and bridge (data-os=" + os + ")");
         Check(await Eval(view,"String(!!document.querySelector('.wslLauncher'))") == "false","WSL hidden on Linux");
         Check(await Eval(view,"typeof window.chrome.webview.postMessage") == "function","WebView2 bridge shim");
+        var text = await Eval(view,"import('./ui.js').then(m => window.smokeText = m.t('external')); 'ok'");
+        for (var i = 0; i < 20 && (text = await Eval(view,"String(window.smokeText ?? '')")) == ""; i++) await Task.Delay(100);
+        Check(text.Contains("FreeRDP") && !text.Contains("mstsc"),"Linux texts (" + text + ")");
 
         // 2. Navigation away from the interface is refused.
         await Eval(view,"location.href = 'https://example.com/'; 'ok'");
