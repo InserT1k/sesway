@@ -1,0 +1,7 @@
+<WixLocalization Culture="en-US" Codepage="1251" xmlns="http://wixtoolset.org/schemas/v4/wxl">
+  <String Id="DowngradeError" Value="A newer version of Sesway is installed." />
+  <String Id="LanguageDlgTitle" Value="Interface language" />
+  <String Id="LanguageDlgDescription" Value="Choose the language of Sesway." />
+  <String Id="LanguageAuto" Value="Automatic, as in Windows" />
+  <String Id="LanguageHint" Value="Automatic uses Ukrainian on Ukrainian Windows and English otherwise. You can change the language later in Settings." />
+</WixLocalization>

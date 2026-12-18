@@ -15,6 +15,17 @@ function Assert-Language([string]$Expected) {
     $value = if ($key) { $key.GetValue('Language') }
     if ($value -ne $Expected) { throw "Installer language is '$value', expected '$Expected'." }
 }
+. "$PSScriptRoot/../../scripts/msi.ps1"
+function Assert-PackageLayout([string]$Path) {
+    $storage = [SeswayMsi]::Query($Path, "SELECT ``Name`` FROM ``_Storages`` WHERE ``Name``='1058'")
+    if ($storage -ne '1058') { throw 'The Ukrainian language transform is not embedded.' }
+    $text = [SeswayMsi]::Query($Path, "SELECT ``Description`` FROM ``ActionText`` WHERE ``Action``='InstallFiles'")
+    if ($text -ne 'Copying new files') { throw "Progress text for InstallFiles is '$text'." }
+    $text = [SeswayMsi]::Query($Path, "SELECT ``Description`` FROM ``ActionText`` WHERE ``Action``='InstallFiles'", ':1058')
+    if ($text -ne 'Копіювання нових файлів') { throw "Ukrainian progress text for InstallFiles is '$text'." }
+    $language = [SeswayMsi]::Query($Path, "SELECT ``Value`` FROM ``Property`` WHERE ``Property``='ProductLanguage'", ':1058')
+    if ($language -ne '1058') { throw "The Ukrainian transform sets ProductLanguage to '$language'." }
+}
 function Assert-BundledRuntimes {
     foreach ($file in 'Sesway.App.exe','wpfgfx_cor3.dll','WebView2Loader.dll','web\index.html','WebView2Runtime\msedgewebview2.exe') {
         if (!(Test-Path (Join-Path $installed $file) -PathType Leaf)) { throw "Installed payload is missing $file." }
@@ -31,6 +42,7 @@ function Assert-BundledRuntimes {
 }
 $remove = $package
 try {
+    Assert-PackageLayout $package
     Invoke-Installer '/i' $package 'install'
     Assert-BundledRuntimes
     Assert-Language 'auto'
@@ -43,11 +55,13 @@ try {
         $nextVersion = "$($v.Major).$($v.Minor).$($v.Build + 1)"
         $upgrade = Join-Path $PWD 'artifacts/installer-upgrade.msi'
         $publish = (Resolve-Path artifacts/app).Path
-        wix build src/Sesway.Installer/Package.wxs -arch x64 -ext WixToolset.UI.wixext -d "Version=$nextVersion" -d "Publish=$publish" -o $upgrade
-        if ($LASTEXITCODE) { throw 'Could not build upgrade package.' }
-        Invoke-Installer '/i' $upgrade 'upgrade' 'NOSHORTCUT=1 LANGUAGE=en'
+        ./scripts/build-msi.ps1 -Version $nextVersion -Publish $publish -Output $upgrade
+        # The upgrade also applies the embedded Ukrainian transform, as Windows does on Ukrainian systems.
+        Invoke-Installer '/i' $upgrade 'upgrade' 'NOSHORTCUT=1 LANGUAGE=en TRANSFORMS=:1058'
         $remove = $upgrade
         Assert-BundledRuntimes
+        node scripts/check-package.mjs $installed installed
+        if ($LASTEXITCODE) { throw 'The Ukrainian transform changed the installed payload.' }
         if (Test-Path $shortcut) { throw 'The NOSHORTCUT property was ignored.' }
         Assert-Language 'en'
     }

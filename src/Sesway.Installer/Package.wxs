@@ -1,8 +1,12 @@
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
   <Package Name="Sesway" Manufacturer="Sesway" Version="$(var.Version)"
-           UpgradeCode="D972777D-D1C1-41BC-A542-F4CC06682622" Scope="perMachine" Codepage="1251">
-    <!-- Codepage 1251 holds both the English setup texts and the Ukrainian language names. -->
-    <MajorUpgrade DowngradeErrorMessage="A newer version of Sesway is installed." />
+           UpgradeCode="D972777D-D1C1-41BC-A542-F4CC06682622" ProductCode="$(var.ProductCode)"
+           Language="$(var.Language)" Scope="perMachine" Codepage="1251">
+    <!-- Built twice, en-US and uk-UA, with the same ProductCode. scripts/package.ps1 embeds the
+         Ukrainian build as language transform 1058, which Windows applies on its own on Ukrainian
+         systems. Codepage 1251 holds both languages. -->
+    <!-- IgnoreLanguage: an English install must be upgraded by a Ukrainian one and the other way round. -->
+    <MajorUpgrade DowngradeErrorMessage="!(loc.DowngradeError)" IgnoreLanguage="yes" />
     <MediaTemplate EmbedCab="yes" />
     <Icon Id="Sesway.ico" SourceFile="$(sys.SOURCEFILEDIR)..\Sesway.App\Sesway.ico" />
     <Property Id="ARPPRODUCTICON" Value="Sesway.ico" />
@@ -19,9 +23,9 @@
                  Condition="LANGUAGE &lt;&gt; &quot;en&quot; AND LANGUAGE &lt;&gt; &quot;uk&quot;" />
 
     <UI Id="SeswayUI">
-      <TextStyle Id="WixUI_Font_Normal" FaceName="Tahoma" Size="8" />
-      <TextStyle Id="WixUI_Font_Bigger" FaceName="Tahoma" Size="12" />
-      <TextStyle Id="WixUI_Font_Title" FaceName="Tahoma" Size="9" Bold="yes" />
+      <TextStyle Id="WixUI_Font_Normal" FaceName="Segoe UI" Size="8" />
+      <TextStyle Id="WixUI_Font_Bigger" FaceName="Segoe UI Semibold" Size="12" />
+      <TextStyle Id="WixUI_Font_Title" FaceName="Segoe UI Semibold" Size="9" />
       <Property Id="DefaultUIFont" Value="WixUI_Font_Normal" />
 
       <DialogRef Id="ErrorDlg" />
@@ -34,7 +38,7 @@
       <DialogRef Id="UserExit" />
       <DialogRef Id="WelcomeDlg" />
 
-      <Dialog Id="LanguageDlg" Width="370" Height="270" Title="[ProductName] Setup">
+      <Dialog Id="LanguageDlg" Width="370" Height="270" Title="!(loc.WelcomeDlg_Title)">
         <Control Id="Next" Type="PushButton" X="236" Y="243" Width="56" Height="17" Default="yes" Text="!(loc.WixUINext)" />
         <Control Id="Back" Type="PushButton" X="180" Y="243" Width="56" Height="17" Text="!(loc.WixUIBack)" />
         <Control Id="Cancel" Type="PushButton" X="304" Y="243" Width="56" Height="17" Cancel="yes" Text="!(loc.WixUICancel)">
@@ -42,19 +46,19 @@
         </Control>
         <Control Id="BannerBitmap" Type="Bitmap" X="0" Y="0" Width="370" Height="44" TabSkip="no" Text="WixUI_Bmp_Banner" />
         <Control Id="Title" Type="Text" X="15" Y="6" Width="300" Height="15" Transparent="yes" NoPrefix="yes"
-                 Text="{\WixUI_Font_Title}Interface language · Мова інтерфейсу" />
+                 Text="{\WixUI_Font_Title}!(loc.LanguageDlgTitle)" />
         <Control Id="Description" Type="Text" X="25" Y="23" Width="300" Height="15" Transparent="yes" NoPrefix="yes"
-                 Text="Choose the language of Sesway. · Оберіть мову Sesway." />
+                 Text="!(loc.LanguageDlgDescription)" />
         <Control Id="BannerLine" Type="Line" X="0" Y="44" Width="370" Height="0" />
         <Control Id="Languages" Type="RadioButtonGroup" X="25" Y="62" Width="320" Height="66" Property="LANGUAGE">
           <RadioButtonGroup Property="LANGUAGE">
-            <RadioButton Value="auto" X="0" Y="0" Width="320" Height="18" Text="Automatic, as in Windows · Автоматично, як у Windows" />
+            <RadioButton Value="auto" X="0" Y="0" Width="320" Height="18" Text="!(loc.LanguageAuto)" />
             <RadioButton Value="en" X="0" Y="22" Width="320" Height="18" Text="English" />
             <RadioButton Value="uk" X="0" Y="44" Width="320" Height="18" Text="Українська" />
           </RadioButtonGroup>
         </Control>
         <Control Id="Hint" Type="Text" X="25" Y="140" Width="320" Height="60" NoPrefix="yes"
-                 Text="Automatic uses Ukrainian on Ukrainian Windows and English otherwise. You can change the language later in Settings.&#13;&#10;&#13;&#10;Автоматично: українська в українській Windows, інакше англійська. Мову можна змінити пізніше в налаштуваннях." />
+                 Text="!(loc.LanguageHint)" />
         <Control Id="BottomLine" Type="Line" X="0" Y="234" Width="370" Height="0" />
       </Dialog>
 
@@ -73,6 +77,10 @@
       <Property Id="ARPNOMODIFY" Value="1" />
     </UI>
     <UIRef Id="WixUI_Common" />
+    <!-- Fills the ActionText table; without it the progress line shows raw "File: [1], Directory: [9]". -->
+    <UIRef Id="WixUI_ErrorProgressText" />
+    <WixVariable Id="WixUIBannerBmp" Value="$(sys.SOURCEFILEDIR)art\banner.bmp" />
+    <WixVariable Id="WixUIDialogBmp" Value="$(sys.SOURCEFILEDIR)art\dialog.bmp" />
     <StandardDirectory Id="ProgramFiles64Folder">
       <Directory Id="INSTALLDIR" Name="Sesway">
         <Component Id="InterfaceLanguage" Guid="0F8F6B35-6C1E-4C55-9C43-7D1B7F2A4E21">
