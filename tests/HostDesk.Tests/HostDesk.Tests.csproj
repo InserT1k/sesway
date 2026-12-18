@@ -3,6 +3,7 @@
     <IsTestProject>true</IsTestProject>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../RdpListener.cs" />
     <ProjectReference Include="../../src/HostDesk.Ssh/HostDesk.Ssh.csproj" />
     <ProjectReference Include="../../src/HostDesk.Tools/HostDesk.Tools.csproj" />
     <ProjectReference Include="../../src/HostDesk.Diagnostics/HostDesk.Diagnostics.csproj" />

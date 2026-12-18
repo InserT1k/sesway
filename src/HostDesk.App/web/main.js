@@ -585,7 +585,15 @@ async function preferences(section = "general") {
   const hosts = el('div');
   function known() {
     hosts.replaceChildren();
-    if (!Object.keys(state.hosts).length) hosts.append(t('emptyKeys'));
+    const pins = Object.entries(state.rdpCertificates || {});
+    if (!Object.keys(state.hosts).length && !pins.length) hosts.append(t('emptyKeys'));
+    for (const [endpoint,sha256] of pins) {
+      hosts.append(el('div','row',el('strong','grow cut','RDP · '+endpoint),button('remove',async () => {
+        if (!await confirmAction('rdpForget',endpoint+'\nSHA-256\n'+sha256+'\n\n'+t('rdpForgetHint'),'remove')) return;
+        try { await update('forgetRdp',{endpoint,sha256}); known(); }
+        catch (error) { notify(error); }
+      },'Trash2','icon')),el('pre','rdpDigest',sha256.match(/.{2}/g).join(' ')));
+    }
     for (const [endpoint,key] of Object.entries(state.hosts)) {
       hosts.append(el('div','row',el('strong','grow cut',endpoint),button('remove',async () => {
         if (await confirmAction('remove',endpoint + '\n' + key.sha256,'remove')) {

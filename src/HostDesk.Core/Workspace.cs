@@ -63,6 +63,7 @@ public sealed record Workspace
 {
     public int Version { get; init; } = 1;
     public Profile[] Profiles { get; init; } = [];
+    public Dictionary<string,string> RdpCertificates { get; init; } = [];
     public Dictionary<string, HostKey> Hosts { get; init; } = [];
     public Guid[] Recent { get; init; } = [];
     public string Theme { get; init; } = "dark";
@@ -138,6 +139,9 @@ public sealed record Workspace
         if (Folders == null || Folders.Length > 10000 || Folders.Any(s => string.IsNullOrEmpty(s) || s.Length > 1024 || s.Any(char.IsControl))
             || LockMinutes is < 0 or > 1440) throw new InvalidDataException();
         if (Profiles is null || Profiles.Length > 10000 || Hosts is null || Recent is null
+            || RdpCertificates is null || RdpCertificates.Count > 10000
+            || RdpCertificates.Any(pair => pair.Key.Length is 0 or > 1030 || pair.Key.Any(char.IsControl)
+                || pair.Value is not { Length:64 } || !pair.Value.All(char.IsAsciiHexDigit))
             || Hosts.Any(h => h.Value is null || string.IsNullOrEmpty(h.Value.Sha256))
             || Language is not ("uk" or "en") || Theme is not ("dark" or "light")
             || Sidebar is < 200 or > 420 || Files is < 240 or > 800)

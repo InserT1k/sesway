@@ -42,6 +42,7 @@ internal interface IDesktop
     Task Generate(string path, string algorithm, string comment) => throw new NotSupportedException();
     Task NativeAction(string action, string? file) => throw new NotSupportedException();
     void LaunchRdp(string content);
+    Task<RdpCertificate?> InspectRdp(Profile profile,CancellationToken token) => RdpCertificate.Inspect(profile,token);
     Task Embed(string id, Profile profile, RdpCredential credential, Action connected, CancellationToken token, Func<Task> loggedIn, Action<string> phase) => throw new NotSupportedException();
     void Position(string id, int x, int y, int width, int height) { }
     PasswordSafe Passwords { get; }
@@ -221,7 +222,7 @@ internal sealed class Controller(Store store, string local, Action<object> send,
             return sharedProfiles.GetValueOrDefault(profile.Id,profile);
         }
         bool audit = op is "sudoRevoke" or "forgetSudo" or "hello" or "backupSettings" or "restoreSettings" or "copySecret" or "relay" or "writeDocument" or "folder" or "master" or "forgetSecret" or "saveSecret" or "lock" or "offlineUpdate" or "connect" or "transfer" or "manage" or "save" or "remove" or "settings" or "import"
-            or "installKey" or "renameKey" or "addAgent" or "changePhrase" or "elevate" or "export" or "importKey" or "generateKey" or "removeKey" or "rdp" or "forget" or "bundle";
+            or "installKey" or "renameKey" or "addAgent" or "changePhrase" or "elevate" or "export" or "importKey" or "generateKey" or "removeKey" or "rdp" or "forget" or "forgetRdp" or "bundle";
         string auditName = op == "connect" ? "disconnect" : op;
         try
         {
@@ -638,6 +639,10 @@ internal sealed class Controller(Store store, string local, Action<object> send,
                         {
                             var token = remoteTab.Lifetime.Token;
                             var once = message.TryGetProperty("once",out var flag) && flag.ValueKind == JsonValueKind.True;
+                            var check = await CheckRdp(id,profile,token);
+                            token.ThrowIfCancellationRequested();
+                            if (desktop.IsLocked || desktop.Passwords.Locked) throw new OperationCanceledException();
+                            once |= !check.AllowVault;
                             var savedRdp = once ? null : Saved(profile);
                             RdpCredential credential;
                             if (savedRdp != null) credential = RdpCredential.Stored(savedRdp);
@@ -645,10 +650,12 @@ internal sealed class Controller(Store store, string local, Action<object> send,
                             {
                                 var canSave = !once && !policy.DisablePasswordSaving && !sharedProfiles.ContainsKey(profile.Id)
                                     && store.Current.Profiles.Any(p => p.Id == profile.Id);
-                                var answer = await Ask(id,"password",new { canSave },token);
+                                var answer = await Ask(id,"password",new { canSave,check.Pinned,check.Unavailable },token);
                                 if (answer.Length == 0) throw new OperationCanceledException();
                                 credential = RdpCredential.Entered(answer[1..],answer[0] == '+',!canSave);
                             }
+                            if (rdp.Gateway == "" && store.Current.RdpCertificates.GetValueOrDefault(profile.Endpoint) != check.Pin)
+                                throw new ServerError("rdpPinChanged");
                             strict = credential.AuthenticationLevel == Rdp.RequireAuthentication;
                             bool online = false;
                             await desktop.Embed(id,profile,credential,() =>
@@ -733,6 +740,15 @@ internal sealed class Controller(Store store, string local, Action<object> send,
                         var hosts = ProfileExchange.Read(knownPath);
                         return store.Update(w => w with { Hosts = OpenSshFiles.KnownHosts(hosts,w.Hosts) });
                     });
+                    break;
+                case "forgetRdp":
+                    data = await Task.Run(() => store.Update(w =>
+                    {
+                        var pins = new Dictionary<string,string>(w.RdpCertificates);
+                        if (!pins.Remove(Get("endpoint"),out var pin) || pin != Get("sha256"))
+                            throw new ServerError("rdpPinChanged");
+                        return w with { RdpCertificates = pins };
+                    }));
                     break;
                 case "forget":
                     data = await Task.Run(() => store.Update(w =>
@@ -907,6 +923,51 @@ internal sealed class Controller(Store store, string local, Action<object> send,
             }
             finally { tabs.TryRemove(id, out _); }
         }
+    }
+
+    private sealed record RdpCheck(bool AllowVault,string? Pin = null,bool Unavailable = false)
+    {
+        public bool Pinned => Pin != null;
+    }
+
+    private async Task<RdpCheck> CheckRdp(string id,Profile profile,CancellationToken token)
+    {
+        // Never bypass a gateway by probing the private destination directly.
+        if (profile.Rdp!.Gateway.Length != 0) return new(true);
+        send(new {kind="rdpStage",id,data="rdpChecking"});
+        var certificate = await desktop.InspectRdp(profile,token);
+        token.ThrowIfCancellationRequested();
+        var endpoint = profile.Endpoint;
+        var pin = store.Current.RdpCertificates.GetValueOrDefault(endpoint);
+        if (certificate == null)
+        {
+            if (pin != null) throw new ServerError("rdpPinMissing");
+            return new(false,Unavailable:true);
+        }
+        if (pin != null)
+        {
+            if (pin != certificate.Sha256)
+            {
+                await Log("rdpCertificate","changed",profile.Id);
+                await Ask(id,"rdpCertificate",new { endpoint,certificate,pin },token);
+                throw new ServerError("rdpPinChanged");
+            }
+            if (!certificate.Current) throw new ServerError("rdpPinExpired");
+            return new(certificate.Trusted,pin);
+        }
+        if (certificate.Trusted) return new(true);
+        var answer = await Ask(id,"rdpCertificate",new { endpoint,certificate },token);
+        if (answer == "once") return new(false);
+        if (answer != "save" || !certificate.Current) throw new OperationCanceledException();
+        await Task.Run(() => store.Update(w =>
+        {
+            if (w.RdpCertificates.ContainsKey(endpoint)) throw new ServerError("rdpPinChanged");
+            return w with { RdpCertificates = new(w.RdpCertificates) { [endpoint] = certificate.Sha256 } };
+        }), token);
+        await Log("rdpCertificate","trusted",profile.Id);
+        send(new {kind="rdpTrusted",id});
+        // A pin on the inspection socket is not proof of identity on ActiveX's socket.
+        return new(false,certificate.Sha256);
     }
 
     private string? Saved(Profile profile,string? hostKey = null)

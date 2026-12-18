@@ -618,7 +618,7 @@ try {
   await page.locator('dialog button.primary').click();
   await desktopPanel.getByRole('button',{name:'Sign in without saving'}).click();
   assert.ok(vault().equals(beforeRdp));
-  await page.getByText(/This password is for one sign-in only/).waitFor();
+  await page.getByText(/The password will not be saved/).waitFor();
   assert.equal(await page.locator('dialog input[type=checkbox]').count(),0);
   assert.equal(await signIn.inputValue(),'');
   await signIn.fill(randomBytes(12).toString('hex'));
@@ -632,6 +632,64 @@ try {
   await page.locator('dialog .danger').click();
   await page.locator('.remoteDesktop').waitFor({state:'detached'});
   assert.equal(await page.locator('.remoteDesktop').count(),0);
+
+  // Start with an authenticated server and saved password. Move the fixture to a
+  // private CA, confirm one-time use, remember the certificate, then rotate it.
+  await page.locator('#tabs > button').click();
+  await page.locator('.launchers button').nth(1).click();
+  await page.getByPlaceholder('Name',{exact:true}).fill('private-lab');
+  await page.locator('dialog .fields input').nth(1).fill('localhost');
+  await page.locator('dialog .fields input').nth(3).fill('fixture');
+  await click('Save and connect');
+  await signIn.fill(randomBytes(12).toString('hex'));
+  await page.getByText('Save to vault after sign-in',{exact:true}).click();
+  await page.locator('dialog button.primary').click();
+  async function endDesktop() {
+    await page.locator('.tab.active').getByText('Connected').waitFor();
+    await page.locator('.tab.active button.icon').click();
+    await page.locator('dialog .danger').click();
+    await page.locator('.remoteDesktop').waitFor({state:'detached'});
+  }
+  await endDesktop();
+  const trustedVault = vault();
+  assert.ok(!trustedVault.equals(beforeRdp));
+  const privateLogin = () => tree.getByText('private-lab',{exact:true}).dblclick();
+  const pins = () => JSON.parse(readFileSync(join(work,'workspace.json'))).rdpCertificates;
+  await privateLogin();
+  await page.getByText('RDP certificate',{exact:true}).waitFor();
+  assert.equal(await signIn.count(),0);
+  await capture('rdp-certificate');
+  await click('Connect once');
+  await page.getByText(/The password will not be saved/).waitFor();
+  assert.deepEqual(pins(),{});
+  await page.keyboard.press('Escape');
+  await page.locator('.pane.current .connectionPanel').getByRole('button',{name:'Reconnect'}).click();
+  await click('Trust in HostDesk');
+  for (let i=0;i<2;i++) {
+    if (i) await privateLogin();
+    await page.getByText(/matches the fingerprint saved/).waitFor();
+    assert.equal(pins()['localhost:3389'],'A'.repeat(64));
+    assert.equal(await page.locator('dialog input[type=checkbox]').count(),0);
+    assert.equal(await signIn.inputValue(),'');
+    await signIn.fill(randomBytes(12).toString('hex'));
+    await page.locator('dialog button.primary').click();
+    await endDesktop();
+    assert.ok(vault().equals(trustedVault));
+  }
+  await privateLogin();
+  await page.getByText('RDP certificate changed',{exact:true}).waitFor();
+  assert.equal(await signIn.count(),0);
+  await page.locator('dialog button').click();
+  await page.locator('.pane.current').getByText(/Sign-in blocked/).waitFor();
+  await page.locator('.tab.active button.icon').click();
+  await click('Passwords');
+  await click('Trusted servers');
+  await page.locator('dialog .row').filter({hasText:'RDP · localhost:3389'}).locator('button').click();
+  await page.locator('dialog .danger').click();
+  await page.locator('dialog .rdpDigest').waitFor({state:'detached'});
+  assert.deepEqual(pins(),{});
+  assert.ok(vault().equals(trustedVault));
+  await page.keyboard.press('Escape');
   await page.locator('#tabs > button').click();
   await page.locator('#empty .primary').click();
   await page.locator('.protocols').getByText('WSL').click();

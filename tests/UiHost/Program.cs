@@ -23,10 +23,22 @@ internal sealed class TestDesktop(string folder) : IDesktop
     public string ReadClipboard() => "line1\nline2";
     public HostDesk.Ssh.ITerminal StartShell(Profile profile, uint cols, uint rows) =>
         profile.Wsl != null ? new TestWsl(profile.Wsl) : throw new NotSupportedException();
+    private int inspections;
+    public Task<RdpCertificate?> InspectRdp(Profile profile,CancellationToken token)
+    {
+        var attempt = profile.Name == "private-lab" ? ++inspections : 0;
+        var date = DateTimeOffset.UtcNow;
+        return Task.FromResult<RdpCertificate?>(new(new string(attempt >= 5 ? 'B' : 'A',64),
+            "desktop.example.test","Local fixture",date.AddDays(-1),date.AddDays(1),attempt > 1,attempt > 1));
+    }
+
     public async Task Embed(string id,Profile profile,RdpCredential credential, Action connected,CancellationToken token,
         Func<Task> loggedIn,Action<string> phase)
     {
-        if (profile.Name == "desktop-lab" && credential.AuthenticationLevel == 2)
+        if (profile.Name == "private-lab" && (inspections == 1 ? !credential.Remember :
+            credential.AuthenticationLevel != 2 || credential.Remember || credential.Password == Passwords.Read(profile)))
+            throw new InvalidOperationException();
+        if (profile.Name == "private-lab" || profile.Name == "desktop-lab" && credential.AuthenticationLevel == 2)
         {
             connected();
             await loggedIn();

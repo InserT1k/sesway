@@ -276,7 +276,7 @@ function connectionPanel(tab) {
     if (p.rdp && details?.strict) {
       actions.append(button('rdpOnce',() => connect(tab,false,true),'KeyRound'));
     }
-    if (!restored && p.rdp && !p.shared) {
+    if (!restored && p.rdp && !p.shared && !String(tab.error).startsWith('rdpPin')) {
       actions.append(button('rdpExternal',async () => {
         if (!await confirmAction('rdpExternal',describe(p),'connect')) return;
         try { await update('rdp',{profile:{...p,rdp:{...p.rdp,external:true}}}); }
@@ -449,7 +449,27 @@ async function trust({ endpoint, presented, old }) {
   return choice;
 }
 
+async function trustRdp({endpoint,certificate:c,pin}) {
+  const digest = hash => el('pre','rdpDigest',hash.match(/.{2}/g).join(' '));
+  const body = [el('strong','mono',endpoint)];
+  if (pin) body.push(el('p','warning',t('rdpPinChanged')),el('strong','',t('previous')),digest(pin));
+  const identity = el('div','rdpIdentity');
+  for (const [label,value] of [['rdpCertName',c.name],['rdpIssuer',c.issuer],['rdpValid',date(c.notBefore)+' – '+date(c.notAfter)]])
+    identity.append(el('span','hint',t(label)),el('bdi','',value || '—'));
+  body.push(identity);
+  if (!c.current) body.push(el('p','warning',t('rdpPinExpired')));
+  if (c.nameMismatch) body.push(el('p','warning',t('rdpMismatch')));
+  if (c.chainError) body.push(el('p','warning',t('rdpUnknownCa')));
+  body.push(el('strong','',t('presented')+' · SHA-256'),digest(c.sha256));
+  if (pin) return modal('rdpChanged',body,[['close','']]);
+  body.push(el('p','hint',t('verify')+' '+t('rdpScope')));
+  const actions = [['cancel',''],['once','once']];
+  if (c.current) actions.push(['rdpTrust','save','primary']);
+  return modal('rdpCertificate',body,actions);
+}
+
 async function prompt(tab, kind, data) {
+  if (kind === 'rdpCertificate') return trustRdp(data);
   if (kind === 'sudoPassword') return credentials(tab,data);
   if (kind === 'rememberPath') return await confirmAction(kind,data,'save') ? 'yes' : '';
   if (kind === 'trust') return trust(data);
@@ -466,7 +486,11 @@ async function prompt(tab, kind, data) {
   const save = input('rememberSecret','','checkbox');
   const canSave = tab.profile.id && !tab.profile.shared && kind !== 'challenge' && !sessionPolicy.disablePasswordSaving
     && (!tab.profile.rdp || data?.canSave);
-  if (tab.profile.rdp) body.push(el('p','hint',t(canSave ? 'rdpSaveHint' : 'rdpOnceHint')));
+  if (tab.profile.rdp) {
+    if (data.pinned) body.push(el('p','accent',t('rdpVerified')));
+    if (data.unavailable) body.push(el('p','warning',t('rdpUnavailable')));
+    body.push(el('p','hint',t(canSave ? 'rdpSaveHint' : 'rdpOnceHint')));
+  }
   if (canSave) {
     body.push(el('label','row',save,t('rememberSecret')));
     save.onchange = async () => {
@@ -485,6 +509,7 @@ window.addEventListener('session', event => {
   const reply = (value = '') => post({ op:'reply',key,value });
   if (kind === 'dock') return dock();
   if (kind === 'secretFailed') return notify(kind);
+  if (kind === 'rdpTrusted') return update('load').catch(notify);
   if (!tab) return;
   switch (kind) {
     case 'rdpStage':

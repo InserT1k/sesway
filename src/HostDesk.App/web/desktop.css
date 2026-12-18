@@ -281,3 +281,12 @@ form[aria-busy=true] { cursor:progress; }
 @media (prefers-reduced-motion:reduce) {
   .linking .routeHub::after,.linking .routeTrack i { animation:none; display:none; }
 }
+
+.rdpIdentity {
+  display:grid; grid-template-columns:auto minmax(0,1fr); gap:6px 16px;
+  align-items:baseline; overflow-wrap:anywhere; user-select:text;
+}
+.rdpDigest { overflow-wrap:anywhere; white-space:pre-wrap; line-height:1.6; }
+@media (max-width:480px) {
+  .rdpIdentity { grid-template-columns:1fr; gap:4px; }
+}
