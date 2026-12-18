@@ -17,6 +17,17 @@ internal sealed class RdpListener : IDisposable
     public int Port => ((IPEndPoint)listener.LocalEndpoint).Port;
     public string Digest => certificate.GetCertHashString(HashAlgorithmName.SHA256);
     public string Sha1 => certificate.Thumbprint;
+    public X509Certificate2 Certificate => certificate;
+
+    // Serve the same certificate as another fixture on a fresh port.
+    private readonly bool owner = true;
+    public RdpListener(RdpListener same)
+    {
+        key = same.key;
+        certificate = same.certificate;
+        owner = false;
+        listener.Start();
+    }
 
     public RdpListener()
     {
@@ -54,6 +65,7 @@ internal sealed class RdpListener : IDisposable
     public void Dispose()
     {
         listener.Stop();
+        if (!owner) return;
         certificate.Dispose();
         key.Dispose();
     }

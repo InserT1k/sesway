@@ -85,13 +85,14 @@ try {
     assert.ok(Math.abs((box.y+box.height/2)-(content.y+content.height/2))<3);
     assert.ok(await connection.evaluate(el => el.scrollWidth <= el.clientWidth));
   }
-  await connection.getByText(/Установлення з’єднання/).waitFor();
+  await connection.getByText(/Підключення до сервера/).waitFor();
   await centered();
   assert.ok(await connection.locator('.routeTrack i').first().evaluate(el => el.getAnimations().length > 0));
   await capture('connecting');
-  await page.getByText(/очікування входу в Windows/).waitFor();
+  await page.getByText(/Вхід у Windows/).waitFor();
   await connectionButton('Показати екран RDP').click();
-  await connectionButton('Стан підключення').click();
+  await connection.locator('.connectionStrip').getByText('Вхід у Windows…').waitFor();
+  await connectionButton('Сховати екран').click();
   await centered();
   await page.locator('.rdpDetail').filter({hasText:'516'}).waitFor();
   await centered();
@@ -661,7 +662,10 @@ try {
   await desktopPanel.getByRole('button',{name:'Sign in without saving'}).click();
   assert.ok(vault().equals(beforeRdp));
   await page.getByText(/The password will not be saved/).waitFor();
-  assert.equal(await page.locator('dialog input[type=checkbox]').count(),0);
+  // Only the server sign-in choice remains; nothing can be saved here.
+  assert.equal(await page.locator('dialog input[type=checkbox]').count(),1);
+  await page.locator('dialog').getByText("Don't ask again: type the password on the server sign-in screen",{exact:true}).waitFor();
+  assert.equal(await page.locator('dialog').getByText('Save to vault after sign-in').count(),0);
   assert.equal(await signIn.inputValue(),'');
   await signIn.fill(randomBytes(12).toString('hex'));
   await page.locator('dialog button.primary').click();
@@ -708,15 +712,13 @@ try {
   await page.keyboard.press('Escape');
   await page.locator('.pane.current .connectionPanel').getByRole('button',{name:'Reconnect'}).click();
   await click('Trust in Sesway');
+  // One check in Sesway: the confirmed certificate goes to the Windows client and the
+  // saved password works without another prompt, now and on the next sign-in.
   for (let i=0;i<2;i++) {
     if (i) await privateLogin();
-    await page.getByText(/matches the fingerprint saved/).waitFor();
-    assert.equal(pins()['localhost:3389'],'A'.repeat(64));
-    assert.equal(await page.locator('dialog input[type=checkbox]').count(),0);
-    assert.equal(await signIn.inputValue(),'');
-    await signIn.fill(randomBytes(12).toString('hex'));
-    await page.locator('dialog button.primary').click();
     await endDesktop();
+    assert.equal(pins()['localhost:3389'],'A'.repeat(64));
+    assert.equal(await signIn.count(),0);
     assert.ok(vault().equals(trustedVault));
   }
   await privateLogin();

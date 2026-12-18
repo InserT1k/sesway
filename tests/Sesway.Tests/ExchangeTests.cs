@@ -24,6 +24,34 @@ public class ExchangeTests
             Assert.DoesNotContain(secret,credential.ToString()!);
         }
         Assert.False(RdpCredential.Entered("",true,false).Remember);
+        // A trusted chain keeps Windows strict. A private certificate handed to Windows uses the
+        // level where Windows honours that record, and the control refuses any warning itself.
+        var verified = RdpCredential.Entered(secret,false,true,true);
+        Assert.Equal(1u,verified.AuthenticationLevel);
+        Assert.False(verified.Guarded);
+        foreach (var guarded in new[] { RdpCredential.Stored(secret,true), RdpCredential.Entered(secret,true,false,false,true) })
+        {
+            Assert.Equal(2u,guarded.AuthenticationLevel);
+            Assert.True(guarded.Guarded);
+        }
+        foreach (var stored in new[] { saved, pending, verified }) Assert.True(stored.CredSsp);
+        // Sign-in on the server screen: nothing is passed or remembered, and NLA is off.
+        var onServer = RdpCredential.OnServer();
+        Assert.False(onServer.CredSsp);
+        Assert.Equal("",onServer.Password);
+        Assert.False(onServer.Remember);
+        Assert.Equal(2u,onServer.AuthenticationLevel);
+        Assert.Equal(1u,RdpCredential.OnServer(true).AuthenticationLevel);
+        Assert.True(RdpCredential.OnServer(false,true).Guarded);
+    }
+
+    [Fact]
+    public void RdpWindowsTrustUsesTheHostNameOnly()
+    {
+        Assert.Equal("desktop.example.test",Rdp.WindowsServerKey(" Desktop.Example.Test "));
+        Assert.Equal("192.0.2.10",Rdp.WindowsServerKey("192.0.2.10"));
+        foreach (var bad in new[] { "", "a\\b", "a/b", "a*", "a\nb" })
+            Assert.Throws<InvalidDataException>(() => Rdp.WindowsServerKey(bad));
     }
 
     [Fact]

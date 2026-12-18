@@ -223,23 +223,34 @@ export function status() {
 setInterval(status, 1000);
 
 let lastBounds = '';
+let placing = 0;
 function placeRdp() {
   if (!state) return;
   let rect;
   if (active?.profile.rdp && (active.status === 'connected' || (active.status === 'connecting' && active.showScreen)) &&
-      !$('dialog[open],.context') && !(innerWidth <= 768 && !$('#side').hidden)) {
+      !(innerWidth <= 768 && !$('#side').hidden)) {
     rect = active.screen.getBoundingClientRect();
   }
+  // Menus and dialogs over the remote screen are cut out of it, so the screen stays visible around them.
+  const holes = rect ? [...document.querySelectorAll('dialog[open],.context')].map(node => node.getBoundingClientRect())
+    .filter(r => r.width && r.height && r.right > rect.left && r.left < rect.right && r.bottom > rect.top && r.top < rect.bottom)
+    .slice(0,8).map(r => ({ x:Math.floor(r.x), y:Math.floor(r.y), width:Math.ceil(r.width)+1, height:Math.ceil(r.height)+1 })) : [];
   const area = { id:rect ? active.id : '', x:Math.round(rect?.x || 0), y:Math.round(rect?.y || 0),
-    width:Math.round(rect?.width || 0), height:Math.round(rect?.height || 0) };
+    width:Math.round(rect?.width || 0), height:Math.round(rect?.height || 0), holes };
   const stamp = JSON.stringify(area);
   if (stamp === lastBounds) return;
   lastBounds = stamp;
   call('rdpBounds',area).catch(notify);
 }
+// Menus are placed after they are added, so measure on the next frame as well.
+function queuePlace() {
+  placeRdp();
+  cancelAnimationFrame(placing);
+  placing = requestAnimationFrame(placeRdp);
+}
 new MutationObserver(() => {
-  if (active?.profile.rdp) placeRdp();
-}).observe(document.body,{ childList:true,subtree:true,attributes:true,attributeFilter:['open','hidden'] });
+  if (active?.profile.rdp) queuePlace();
+}).observe(document.body,{ childList:true,subtree:true,attributes:true,attributeFilter:['open','hidden','style'] });
 window.addEventListener('resize',placeRdp);
 // Keep the terminal mounted at its real size while connecting. The RDP HWND
 // is shown on login or when the operator explicitly opens the sign-in screen.
@@ -291,12 +302,21 @@ function connectionPanel(tab) {
     },'X'));
   }
   if (showSession || showBuffer) {
-    actions.append(button(tab.showScreen ? 'connectionView' : showSession ? 'rdpView' : 'readTerminal',
-      changeView,tab.showScreen ? 'Info' : showSession ? 'Monitor' : 'Terminal'));
+    actions.append(button(tab.showScreen ? (p.rdp ? 'rdpHide' : 'connectionView') : showSession ? 'rdpView' : 'readTerminal',
+      changeView,tab.showScreen ? (p.rdp ? 'EyeOff' : 'Info') : showSession ? 'Monitor' : 'Terminal'));
   }
   banner.classList.toggle('screenOpen',!!tab.showScreen);
   if (tab.showScreen) {
-    banner.append(actions);
+    // A slim strip above the remote screen: what is happening, where, and the two actions.
+    actions.classList.add('compact');
+    const endpoint = p.rdp ? (p.host.includes(':') ? '['+p.host+']' : p.host)+':'+p.port : describe(p,tab.distribution);
+    const ended = ['disconnected','wslEnded','cancelled'].includes(tab.error);
+    const note = el('span','stripText',t(connecting ? tab.rdpStage || 'connectingNow' :
+      retry ? 'autoReconnect' : ended ? 'sessionClosed' : 'sessionFailed'));
+    note.setAttribute('role','status');
+    const strip = el('div','connectionStrip'+(connecting ? ' linking' : ''),el('span','stripPulse'),note,
+      el('bdi','mono stripEndpoint',endpoint),actions);
+    banner.append(strip);
   } else {
     const protocol = p.rdp ? 'RDP' : p.wsl ? 'WSL' : p.powerShell ? 'PowerShell' : 'SSH';
     const endpoint = p.rdp ? (p.host.includes(':') ? '['+p.host+']' : p.host)+':'+p.port : describe(p,tab.distribution);
@@ -316,8 +336,9 @@ function connectionPanel(tab) {
     const content = el('div','connectionBody '+mode,route,title,identity,message);
     if (details && !connecting) {
       const code = details.reason < 0 ? '0x'+(details.reason >>> 0).toString(16).toUpperCase() : details.reason;
-      const reason = details.timeout ? t('rdpTimeout') :
-        ['RDP '+code+' · '+details.extended,details.detail || t('rdpFailed')].join('\n');
+      const reason = details.certificate ? t('rdpCertificateRefused') : details.timeout ? t('rdpTimeout') :
+        ['RDP '+code+' · '+details.extended,details.detail || t('rdpFailed'),details.serverSignIn && t('rdpServerSignInFailed')]
+          .filter(Boolean).join('\n');
       content.append(el('div','connectionDetail rdpDetail',reason));
     } else if (!connecting && !restored && tab.error && tab.error !== 'disconnected') {
       content.append(el('div','connectionDetail',t(tab.error)));
@@ -493,6 +514,16 @@ async function prompt(tab, kind, data) {
     if (data.unavailable) body.push(el('p','warning',t('rdpUnavailable')));
     body.push(el('p','hint',t(canSave ? 'rdpSaveHint' : 'rdpOnceHint')));
   }
+  // RDP only: skip this dialog from now on and type the password on the server's own sign-in screen.
+  const onServer = input('rdpServerSignInAsk','','checkbox');
+  if (tab.profile.rdp && tab.profile.id && !tab.profile.shared) {
+    body.push(el('label','row',onServer,t('rdpServerSignInAsk')));
+    onServer.onchange = () => {
+      field.disabled = onServer.checked;
+      save.disabled = onServer.checked;
+      if (onServer.checked) save.checked = false;
+    };
+  }
   if (canSave) {
     body.push(el('label','row',save,t('rememberSecret')));
     save.onchange = async () => {
@@ -500,7 +531,7 @@ async function prompt(tab, kind, data) {
     };
   }
   const result = await modal(kind,body,[['cancel',''],['connect','submit','primary']],field,() => true);
-  const value = result ? (save.checked ? '+' : ':') + field.value : '';
+  const value = !result ? '' : onServer.checked ? '@' : (save.checked ? '+' : ':') + field.value;
   field.value = '';
   return value;
 }
@@ -511,7 +542,7 @@ window.addEventListener('session', event => {
   const reply = (value = '') => post({ op:'reply',key,value });
   if (kind === 'dock') return dock();
   if (kind === 'secretFailed') return notify(kind);
-  if (kind === 'rdpTrusted') return update('load').catch(notify);
+  if (kind === 'rdpTrusted' || kind === 'profilesChanged') return update('load').catch(notify);
   if (!tab) return;
   switch (kind) {
     case 'rdpStage':
@@ -624,8 +655,11 @@ async function start(tab,auto,once) {
   if (auto && active !== tab) renderTabs();
   else activate(tab);
   const { cols, rows } = tab.term || {};
+  // The remote desktop opens at the size of this tab in physical pixels, without margins.
+  const area = tab.profile.rdp ? tab.screen.getBoundingClientRect() : null;
+  const pixels = area && { width:Math.round(area.width*devicePixelRatio), height:Math.round(area.height*devicePixelRatio) };
   try {
-    await call(tab.profile.rdp ? 'rdp' : 'connect', { id:tab.id, profile:tab.profile, cols, rows, once });
+    await call(tab.profile.rdp ? 'rdp' : 'connect', { id:tab.id, profile:tab.profile, cols, rows, once, ...pixels });
     tab.error = tab.profile.wsl ? 'wslEnded' : 'disconnected';
   } catch (error) { tab.error = error; }
   clearTimeout(tab.revealTimer);

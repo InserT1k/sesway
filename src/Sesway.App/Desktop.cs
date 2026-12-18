@@ -18,9 +18,29 @@ internal sealed class Desktop(Window window, EmbeddedRdp rdp, PasswordSafe passw
     public PasswordSafe Passwords => passwords;
     public bool IsLocked => appLock.IsLocked;
     public void Lock() => appLock.Lock();
-    public void Position(string id,int x,int y,int width,int height) => rdp.Position(id,x,y,width,height);
+    public void Position(string id,int x,int y,int width,int height,IReadOnlyList<(int X,int Y,int Width,int Height)> over)
+        => rdp.Position(id,x,y,width,height,[.. over.Select(r => new Rect(r.X,r.Y,r.Width,r.Height))]);
     public Task Embed(string id, Sesway.Core.Profile profile, RdpCredential credential, Action connected, CancellationToken token, Func<Task> loggedIn, Action<string> phase)
         => rdp.Run(id,profile,credential,connected,token,loggedIn,phase:phase);
+
+    // Same record as "Don't ask me again" in the Windows warning: the SHA-256 of the certificate
+    // under the host name. The client compares it with the certificate on its own connection,
+    // so a different certificate still fails.
+    private const string RdpServers = @"Software\Microsoft\Terminal Server Client\Servers\";
+    public void TrustRdp(string host,string sha256)
+    {
+        var hash = Convert.FromHexString(sha256);
+        if (hash.Length != 32) throw new InvalidDataException();
+        using var key = Registry.CurrentUser.CreateSubKey(RdpServers + Rdp.WindowsServerKey(host));
+        key.SetValue("CertHash",hash,RegistryValueKind.Binary);
+    }
+
+    public void ForgetRdp(string host,string sha256)
+    {
+        using var key = Registry.CurrentUser.OpenSubKey(RdpServers + Rdp.WindowsServerKey(host),true);
+        if (key?.GetValue("CertHash") is byte[] saved && saved.AsSpan().SequenceEqual(Convert.FromHexString(sha256)))
+            key.DeleteValue("CertHash",false);
+    }
 
     private string Pick(FileDialog dialog) =>
         dialog.ShowDialog(window) == true ? dialog.FileName : throw new OperationCanceledException();

@@ -1,7 +1,8 @@
 namespace Sesway.Core;
 
 public sealed record Rdp(string Domain = "", string Gateway = "", string Screen = "full",
-    int Width = 1280, int Height = 800, bool Clipboard = false, bool Drives = false, bool Admin = false, bool External = false)
+    int Width = 1280, int Height = 800, bool Clipboard = false, bool Drives = false, bool Admin = false, bool External = false,
+    bool ServerSignIn = false)
 {
     // mstsc and any sign-in involving the vault require successful server authentication.
     public const uint RequireAuthentication = 1;
@@ -52,24 +53,46 @@ public sealed record Rdp(string Domain = "", string Gateway = "", string Screen 
     }
 
     private bool MultiMonitor => Screen == "multi";
+
+    // Name under HKCU\Software\Microsoft\Terminal Server Client\Servers where the Windows
+    // client keeps the SHA-256 of a certificate accepted with "Don't ask me again".
+    // The Windows client uses the host name alone, whatever the port.
+    public static string WindowsServerKey(string host)
+    {
+        var name = host.Trim().ToLowerInvariant();
+        if (name.Length == 0 || name.Length > 255 || name.Any(c => char.IsControl(c) || c is '\\' or '/' or '*' or '?'))
+            throw new InvalidDataException();
+        return name;
+    }
 }
 
 // Bind the control's authentication policy to the origin and destination of
 // this credential. A failed strict attempt must never replay it in warning mode.
+// Verified: Sesway confirmed a certificate that Windows also trusts, so Windows checks strictly.
+// Guarded: Sesway confirmed a private certificate and recorded it for the Windows client.
+// Windows honours that record only in warning mode (level 2), so the embedded client
+// treats any Windows certificate warning as a refusal and never shows it.
 public sealed class RdpCredential
 {
-    private RdpCredential(string password,bool fromVault,bool remember)
+    private RdpCredential(string password,bool fromVault,bool remember,bool verified,bool guarded,bool credSsp = true)
     {
         Password = password;
+        CredSsp = credSsp;
         Remember = remember;
-        AuthenticationLevel = fromVault || remember ? Rdp.RequireAuthentication : 2u;
+        Guarded = guarded;
+        AuthenticationLevel = guarded ? 2u : fromVault || remember || verified ? Rdp.RequireAuthentication : 2u;
     }
 
     public string Password { get; }
     public bool Remember { get; }
+    public bool Guarded { get; }
     public uint AuthenticationLevel { get; }
+    // Off only when the password is typed on the server's own sign-in screen. The server
+    // must then accept connections without Network Level Authentication.
+    public bool CredSsp { get; }
 
-    public static RdpCredential Stored(string password) => new(password,true,false);
-    public static RdpCredential Entered(string password,bool remember,bool once) =>
-        new(password,false,remember && !once && password.Length > 0);
+    public static RdpCredential Stored(string password,bool guarded = false) => new(password,true,false,true,guarded);
+    public static RdpCredential Entered(string password,bool remember,bool once,bool verified = false,bool guarded = false) =>
+        new(password,false,remember && !once && password.Length > 0,verified,guarded);
+    public static RdpCredential OnServer(bool verified = false,bool guarded = false) => new("",false,false,verified,guarded,false);
 }

@@ -31,7 +31,7 @@
     <Compile Include="../../tests/windows/Smoke.cs" />
     <Compile Include="../../tests/RdpListener.cs" />
     <Compile Include="../../tests/windows/RdpPrompt.cs" />
-    <Compile Include="../../tests/windows/RdpTrustProbe.cs" />
+    <Compile Include="../../tests/windows/RdpTrust.cs" />
   </ItemGroup>
   <Target Name="HashInterface" BeforeTargets="PrepareForBuild">
     <ItemGroup>

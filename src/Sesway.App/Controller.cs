@@ -15,8 +15,10 @@ using Session = Sesway.Ssh.Session;
 
 namespace Sesway.App;
 
-internal sealed class RdpFailure(int reason,int extended,string description,bool timeout = false) : IOException("rdpFailed")
+internal sealed class RdpFailure(int reason,int extended,string description,bool timeout = false,bool certificate = false) : IOException("rdpFailed")
 {
+    // Windows saw a certificate other than the one Sesway confirmed, and Sesway refused it.
+    public bool Certificate { get; } = certificate;
     public int Reason { get; } = reason;
     public int Extended { get; } = extended;
     public string Detail { get; } = description[..Math.Min(512,description.Length)];
@@ -46,8 +48,11 @@ internal interface IDesktop
     Task NativeAction(string action, string? file) => throw new NotSupportedException();
     void LaunchRdp(string content);
     Task<RdpCertificate?> InspectRdp(Profile profile,CancellationToken token) => RdpCertificate.Inspect(profile,token);
+    // Let the embedded Windows client accept exactly the certificate Sesway verified.
+    void TrustRdp(string host,string sha256) { }
+    void ForgetRdp(string host,string sha256) { }
     Task Embed(string id, Profile profile, RdpCredential credential, Action connected, CancellationToken token, Func<Task> loggedIn, Action<string> phase) => throw new NotSupportedException();
-    void Position(string id, int x, int y, int width, int height) { }
+    void Position(string id, int x, int y, int width, int height, IReadOnlyList<(int X,int Y,int Width,int Height)> over) { }
     PasswordSafe Passwords { get; }
     bool IsLocked => Passwords.Locked;
     void Lock() => Passwords.Dispose();
@@ -139,6 +144,8 @@ internal sealed class Controller(Store store, string local, Action<object> send,
         IOException { Message: "noWsl" or "noDistro" or "missingDistro" } => e.Message,
         IOException { Message: "remoteChanged" or "ownerMismatch" } => e.Message,
         System.Security.Cryptography.CryptographicException => "wrongMaster",
+        RdpFailure { Certificate: true } => "rdpCertificateRefused",
+        RdpFailure { Timeout: true } => "rdpTimeout",
         IOException { Message: "rdpFailed" } => "rdpFailed",
         IOException { Message: "keyFailed" } => "keyFailed",
         FileNotFoundException { FileName: "sshKey" } => "keyMissing",
@@ -638,42 +645,74 @@ internal sealed class Controller(Store store, string local, Action<object> send,
                     break;
                 case "rdpBounds":
                     int Coord(string key) => Math.Clamp(message.GetProperty(key).GetInt32(),0,32768);
-                    desktop.Position(id,Coord("x"),Coord("y"),Coord("width"),Coord("height"));
+                    // Page menus and dialogs that lie over the remote screen.
+                    var over = new List<(int X,int Y,int Width,int Height)>();
+                    if (message.TryGetProperty("holes",out var holes) && holes.ValueKind == JsonValueKind.Array)
+                        foreach (var hole in holes.EnumerateArray().Take(8))
+                            if (hole.ValueKind == JsonValueKind.Object && hole.TryGetProperty("x",out var hx) && hx.TryGetInt32(out var left)
+                                && hole.TryGetProperty("y",out var hy) && hy.TryGetInt32(out var top)
+                                && hole.TryGetProperty("width",out var hw) && hw.TryGetInt32(out var holeWidth)
+                                && hole.TryGetProperty("height",out var hh) && hh.TryGetInt32(out var holeHeight) && holeWidth > 0 && holeHeight > 0)
+                                over.Add((Math.Clamp(left,0,32768),Math.Clamp(top,0,32768),Math.Min(holeWidth,32768),Math.Min(holeHeight,32768)));
+                    desktop.Position(id,Coord("x"),Coord("y"),Coord("width"),Coord("height"),over);
                     break;
                 case "rdp":
                     var profile = LaunchProfile();
                     var rdp = profile.Rdp ?? throw new InvalidDataException();
                     profile.Validate();
+                    // "Full" opens the embedded desktop at the tab size. Window mode keeps the profile size.
+                    if (!rdp.External && rdp.Screen != "window" && message.TryGetProperty("width",out var tabWidth) && tabWidth.TryGetInt32(out var pixelWidth)
+                        && message.TryGetProperty("height",out var tabHeight) && tabHeight.TryGetInt32(out var pixelHeight)
+                        && pixelWidth >= 200 && pixelHeight >= 200)
+                    {
+                        rdp = rdp with { Width = Math.Min(pixelWidth,8192) & ~1, Height = Math.Min(pixelHeight,8192) };
+                        profile = profile with { Rdp = rdp };
+                    }
                     try { rdp.Identity(profile.User); }
                     catch (InvalidDataException) { throw new ServerError("rdpAccount"); }
                     if (!rdp.External)
                     {
                         var remoteTab = new Tab(desktop) { Profile = profile };
                         bool strict = false;
+                        RdpCheck? check = null;
+                        RdpCredential? credential = null;
+                        // Only a credential that reached Windows and did not sign in counts as rejected.
+                        bool attempted = false, online = false;
                         if (!tabs.TryAdd(id,remoteTab)) throw new InvalidOperationException();
                         try
                         {
                             var token = remoteTab.Lifetime.Token;
                             var once = message.TryGetProperty("once",out var flag) && flag.ValueKind == JsonValueKind.True;
-                            var check = await CheckRdp(id,profile,token);
+                            check = await CheckRdp(id,profile,token);
                             token.ThrowIfCancellationRequested();
                             if (desktop.IsLocked || desktop.Passwords.Locked) throw new OperationCanceledException();
                             once |= !check.AllowVault;
                             var savedRdp = once ? null : Saved(profile);
-                            RdpCredential credential;
-                            if (savedRdp != null) credential = RdpCredential.Stored(savedRdp);
+                            if (savedRdp != null) credential = RdpCredential.Stored(savedRdp,check.Handed);
+                            else if (rdp.ServerSignIn) credential = RdpCredential.OnServer(check.Verified,check.Handed);
                             else
                             {
                                 var canSave = !once && !policy.DisablePasswordSaving && !sharedProfiles.ContainsKey(profile.Id)
                                     && store.Current.Profiles.Any(p => p.Id == profile.Id);
                                 var answer = await Ask(id,"password",new { canSave,check.Pinned,check.Unavailable },token);
                                 if (answer.Length == 0) throw new OperationCanceledException();
-                                credential = RdpCredential.Entered(answer[1..],answer[0] == '+',!canSave);
+                                if (answer == "@")
+                                {
+                                    // "Don't ask again": the password is typed on the server's sign-in screen from now on.
+                                    if (!sharedProfiles.ContainsKey(profile.Id) && store.Current.Profiles.Any(p => p.Id == profile.Id))
+                                    {
+                                        await Task.Run(() => store.Update(w => w.Profiles.FirstOrDefault(p => p.Id == profile.Id) is { Rdp: { } own } stored
+                                            ? w.Upsert(stored with { Rdp = own with { ServerSignIn = true } }) : w));
+                                        send(new {kind="profilesChanged",id});
+                                    }
+                                    credential = RdpCredential.OnServer(check.Verified,check.Handed);
+                                }
+                                else credential = RdpCredential.Entered(answer[1..],answer[0] == '+',!canSave,check.Verified,check.Handed);
                             }
                             if (rdp.Gateway == "" && store.Current.RdpCertificates.GetValueOrDefault(profile.Endpoint) != check.Pin)
                                 throw new ServerError("rdpPinChanged");
                             strict = credential.AuthenticationLevel == Rdp.RequireAuthentication;
-                            bool online = false;
+                            attempted = true;
                             await desktop.Embed(id,profile,credential,() =>
                             {
                                 online = true;
@@ -688,16 +727,25 @@ internal sealed class Controller(Store store, string local, Action<object> send,
                         }
                         catch (RdpFailure failure)
                         {
-                            rejected[profile.Id] = 0;
-                            send(new {kind="rdpFailure",id,data=new {failure.Reason,failure.Extended,failure.Detail,failure.Timeout,strict}});
+                            if (!online) rejected[profile.Id] = 0;
+                            send(new {kind="rdpFailure",id,data=new {failure.Reason,failure.Extended,failure.Detail,failure.Timeout,failure.Certificate,strict,serverSignIn=credential is { CredSsp: false }}});
                             throw;
                         }
                         catch
                         {
-                            rejected[profile.Id] = 0;
+                            if (attempted && !online) rejected[profile.Id] = 0;
                             throw;
                         }
-                        finally { tabs.TryRemove(id,out _); remoteTab.Lifetime.Dispose(); }
+                        finally
+                        {
+                            tabs.TryRemove(id,out _);
+                            remoteTab.Lifetime.Dispose();
+                            if (check?.Temporary is { } oneTime)
+                            {
+                                try { desktop.ForgetRdp(profile.Host,oneTime); }
+                                catch (Exception trustError) when (trustError is IOException or UnauthorizedAccessException or System.Security.SecurityException) { }
+                            }
+                        }
                         break;
                     }
                     await Task.Run(() =>
@@ -783,6 +831,15 @@ internal sealed class Controller(Store store, string local, Action<object> send,
                             throw new ServerError("rdpPinChanged");
                         return w with { RdpCertificates = pins };
                     }));
+                    // Withdraw the acceptance Sesway handed to the Windows client, if it is still this certificate.
+                    var unpinned = Get("endpoint");
+                    var unpinnedSplit = unpinned.LastIndexOf(':');
+                    if (unpinnedSplit > 0)
+                    {
+                        try { desktop.ForgetRdp(unpinned[..unpinnedSplit],Get("sha256")); }
+                        catch (Exception trustError) when (trustError is IOException or UnauthorizedAccessException or System.Security.SecurityException
+                            or InvalidDataException or FormatException) { }
+                    }
                     break;
                 case "forget":
                     data = await Task.Run(() => store.Update(w =>
@@ -965,7 +1022,12 @@ internal sealed class Controller(Store store, string local, Action<object> send,
         }
     }
 
-    private sealed record RdpCheck(bool AllowVault,string? Pin = null,bool Unavailable = false)
+    // Verified: the certificate chain is trusted, so Windows checks strictly as well.
+    // Handed: the user confirmed a private certificate in Sesway and it was recorded for the
+    // Windows client; the connection then refuses any Windows certificate warning itself.
+    // Temporary: a one-time acceptance to remove again after the session.
+    private sealed record RdpCheck(bool AllowVault,string? Pin = null,bool Unavailable = false,bool Verified = false,
+        string? Temporary = null,bool Handed = false)
     {
         public bool Pinned => Pin != null;
     }
@@ -993,11 +1055,13 @@ internal sealed class Controller(Store store, string local, Action<object> send,
                 throw new ServerError("rdpPinChanged");
             }
             if (!certificate.Current) throw new ServerError("rdpPinExpired");
-            return new(certificate.Trusted,pin);
+            if (certificate.Trusted) return new(true,pin,Verified:true);
+            return Handed(certificate) ? new(true,pin,Handed:true) : new(false,pin);
         }
-        if (certificate.Trusted) return new(true);
+        if (certificate.Trusted) return new(true,Verified:true);
         var answer = await Ask(id,"rdpCertificate",new { endpoint,certificate },token);
-        if (answer == "once") return new(false);
+        if (answer == "once")
+            return Handed(certificate) ? new(false,Temporary:certificate.Sha256,Handed:true) : new(false);
         if (answer != "save" || !certificate.Current) throw new OperationCanceledException();
         await Task.Run(() => store.Update(w =>
         {
@@ -1006,8 +1070,23 @@ internal sealed class Controller(Store store, string local, Action<object> send,
         }), token);
         await Log("rdpCertificate","trusted",profile.Id);
         send(new {kind="rdpTrusted",id});
-        // A pin on the inspection socket is not proof of identity on ActiveX's socket.
-        return new(false,certificate.Sha256);
+        return Handed(certificate) ? new(true,certificate.Sha256,Handed:true) : new(false,certificate.Sha256);
+
+        // The Windows client checks this record against the certificate on its own connection.
+        bool Handed(RdpCertificate c)
+        {
+            if (c.Sha256.Length != 64 || !c.Current) return false;
+            try
+            {
+                desktop.TrustRdp(profile.Host,c.Sha256);
+                return true;
+            }
+            catch (Exception trustError) when (trustError is IOException or UnauthorizedAccessException or System.Security.SecurityException
+                or InvalidDataException or FormatException or NotSupportedException)
+            {
+                return false;
+            }
+        }
     }
 
     private string? Saved(Profile profile,string? hostKey = null)

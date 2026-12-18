@@ -1,6 +1,7 @@
 $ErrorActionPreference = 'Stop'
 dotnet build src/Sesway.App --no-restore -c Release -p:WindowsSmoke=true -o artifacts/native-test
 if ($LASTEXITCODE) { throw 'Smoke build failed' }
+Remove-Item -LiteralPath 'artifacts/native-test/WebView2Runtime' -Recurse -Force -ErrorAction SilentlyContinue
 Copy-Item -LiteralPath 'artifacts/app/WebView2Runtime' -Destination 'artifacts/native-test/WebView2Runtime' -Recurse
 Copy-Item -LiteralPath 'artifacts/app/webview2-runtime.json' -Destination 'artifacts/native-test/'
 $process = Start-Process -FilePath 'artifacts/native-test/Sesway.App.exe' -PassThru

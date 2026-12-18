@@ -24,6 +24,12 @@ internal sealed class TestDesktop(string folder) : IDesktop
     public Sesway.Ssh.ITerminal StartShell(Profile profile, uint cols, uint rows) =>
         profile.Wsl != null ? new TestWsl(profile.Wsl) : throw new NotSupportedException();
     private int inspections;
+    private readonly Dictionary<string,string> windowsTrust = [];
+    public void TrustRdp(string host,string sha256) => windowsTrust[host] = sha256;
+    public void ForgetRdp(string host,string sha256)
+    {
+        if (windowsTrust.GetValueOrDefault(host) == sha256) windowsTrust.Remove(host);
+    }
     public Task<RdpCertificate?> InspectRdp(Profile profile,CancellationToken token)
     {
         var attempt = profile.Name == "private-lab" ? ++inspections : 0;
@@ -35,10 +41,12 @@ internal sealed class TestDesktop(string folder) : IDesktop
     public async Task Embed(string id,Profile profile,RdpCredential credential, Action connected,CancellationToken token,
         Func<Task> loggedIn,Action<string> phase)
     {
+        // After the first, trusted inspection the fixture presents a private certificate. Sesway must
+        // hand exactly that certificate to the Windows client and refuse any Windows warning itself.
         if (profile.Name == "private-lab" && (inspections == 1 ? !credential.Remember :
-            credential.AuthenticationLevel != 2 || credential.Remember || credential.Password == Passwords.Read(profile)))
+            credential.AuthenticationLevel != 2 || !credential.Guarded || credential.Remember || windowsTrust.GetValueOrDefault(profile.Host) != new string('A',64)))
             throw new InvalidOperationException();
-        if (profile.Name == "private-lab" || profile.Name == "desktop-lab" && credential.AuthenticationLevel == 2)
+        if (profile.Name == "private-lab" || profile.Name == "desktop-lab" && !credential.Remember)
         {
             if (profile.Name == "desktop-lab")
             {
