@@ -61,12 +61,12 @@ internal static class RdpTrustProbe
         string tls = "no-tls", data = "-";
         try
         {
-            using var stream = await fixture.Accept(2,token);
+            using var stream = await fixture.Accept(1,token);
             tls = "tls";
             var first = new byte[1];
             using var read = CancellationTokenSource.CreateLinkedTokenSource(token);
             read.CancelAfter(TimeSpan.FromSeconds(6));
-            data = await stream.ReadAsync(first,read.Token) == 1 ? "credssp-data 0x"+first[0].ToString("x2") : "closed";
+            data = await stream.ReadAsync(first,read.Token) == 1 ? "data 0x"+first[0].ToString("x2") : "closed";
         }
         catch (Exception e) { data = e.GetType().Name; }
         string result;
