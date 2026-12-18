@@ -1,4 +1,4 @@
-import { el, button, input, t, state, call, modal, icon } from './ui.js';
+import { el, button, input, t, state, call, modal, icon, filterMenu } from './ui.js';
 
 // The journal file keeps only the operation, its result and a profile id (docs/SECURITY.md).
 // Everything a person reads here is built at display time from the current workspace.
@@ -93,8 +93,7 @@ function row(event) {
     body.append(who);
   }
   if (event.detail) body.append(el('div','logDetail ' + event.result,event.detail));
-  const item = el('li','logRow ' + event.result,time,mark,body,el('span','logBadge ' + event.result,t(resultNames[event.result])));
-  return item;
+  return el('li','logRow ' + event.result,time,mark,body);
 }
 
 function choice(label,entries) {
@@ -133,8 +132,10 @@ export async function logViewer() {
   profile.hidden = !profiles.length;
   const period = choice('logPeriod',[['',t('logAllTime')],['0',t('logToday')],['7',t('logWeek')],['30',t('logMonth')]]);
   const summary = el('span','logSummary');
+  const filters = filterMenu([group,result,profile,period]);
   const reset = button('logReset',() => {
-    search.value = group.value = result.value = profile.value = period.value = '';
+    search.value = '';
+    filters.reset();
     draw();
     search.focus();
   },'FilterX','link');
@@ -184,7 +185,7 @@ export async function logViewer() {
   search.oninput = draw;
   draw();
   const head = el('div','logHead',el('p','hint',t('logIntro')));
-  const filters = el('div','logFilters',searchBox,group,result,profile,period);
-  const bar = el('div','logBar',summary,reset,el('span','grow'),el('span','hint',t('logSaveAs')),json,csv);
-  await modal('log',[head,filters,bar,list],[['close','']],search);
+  const tools = el('div','logFilters',searchBox,filters.node);
+  const bar = el('div','logBar',summary,reset,el('span','grow'),csv,json);
+  await modal('log',[head,tools,bar,list],[['close','']],search);
 }
