@@ -295,6 +295,13 @@ jobs:
         run: |
           app=$(find src/Sesway.Mac/bin/Release -maxdepth 2 -name Sesway.app -type d | head -1)
           scripts/package-macos.sh "$APP_VERSION" "$app" artifacts/macos
+      - name: Use an unlocked test keychain (the runner's login keychain stays locked)
+        run: |
+          security create-keychain -p sesway-ci "$RUNNER_TEMP/sesway.keychain-db"
+          security set-keychain-settings "$RUNNER_TEMP/sesway.keychain-db"
+          security unlock-keychain -p sesway-ci "$RUNNER_TEMP/sesway.keychain-db"
+          security list-keychains -d user -s "$RUNNER_TEMP/sesway.keychain-db" $(security list-keychains -d user | tr -d '"')
+          security default-keychain -d user -s "$RUNNER_TEMP/sesway.keychain-db"
       - name: Open the disk image and start the signed app
         run: |
           mount=$(mktemp -d)
