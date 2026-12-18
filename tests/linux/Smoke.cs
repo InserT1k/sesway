@@ -1,0 +1,66 @@
+using System.Text;
+using Sesway.Core;
+
+namespace Sesway.Linux;
+
+// Built only with -p:LinuxSmoke=true and run under Xvfb in CI. Starts the real GTK window,
+// loads the real interface and checks the parts that differ from Windows.
+internal static class Smoke
+{
+    private static async Task<string> Eval(WebKit.WebView view, string script) =>
+        (await view.EvaluateJavascriptAsync(script)).ToString();
+
+    public static async Task Run(Host host, WebKit.WebView view, Store store, string local)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        // 1. The interface rendered and the bridge answered: the platform reply sets data-os.
+        string os = "";
+        while (!timeout.IsCancellationRequested)
+        {
+            try
+            {
+                os = await Eval(view,"document.querySelector('.launchers') ? document.documentElement.dataset.os || '' : ''");
+                if (os.Length > 0) break;
+            }
+            catch (GLib.GException) { }
+            await Task.Delay(250);
+        }
+        Check(os == "linux","interface and bridge (data-os=" + os + ")");
+        Check(await Eval(view,"String(!!document.querySelector('.wslLauncher'))") == "false","WSL hidden on Linux");
+        Check(await Eval(view,"typeof window.chrome.webview.postMessage") == "function","WebView2 bridge shim");
+
+        // 2. Navigation away from the interface is refused.
+        await Eval(view,"location.href = 'https://example.com/'; 'ok'");
+        await Task.Delay(1000);
+        Check(view.GetUri() == "sesway://app/index.html","navigation blocked (" + view.GetUri() + ")");
+
+        // 3. Files outside the interface folder are not served.
+        await Eval(view,"fetch('sesway://app/%2e%2e/licenses/LICENSE.txt').then(r => 'served ' + r.status, () => 'refused').then(v => window.smokeFetch = v); 'started'");
+        var escaped = "";
+        for (var i = 0; i < 40 && (escaped = await Eval(view,"String(window.smokeFetch ?? '')")).Length == 0; i++) await Task.Delay(100);
+        Check(escaped.Length > 0 && !escaped.StartsWith("served 200"),"no path traversal (" + escaped + ")");
+
+        // 4. Workspace is encrypted at rest with the keyring key.
+        store.Update(w => w with { Theme = w.Theme });
+        var files = Directory.EnumerateFiles(local,"*",SearchOption.AllDirectories)
+            .Where(f => !f.Contains("/web") && !f.EndsWith(".jsonl") && !f.EndsWith("instance") && !f.EndsWith("key-backend")).ToArray();
+        Check(files.Length > 0 && files.All(f => !File.ReadAllText(f).Contains("\"profiles\"")),"workspace encrypted");
+
+        // 5. Local terminal: controlling terminal, TERM and exit status.
+        using var pty = new Pty("/bin/sh",["/bin/sh","-c","printf 'term=%s\\n' \"$TERM\"; tty; exit 3"],"/",80,24);
+        var output = new StringBuilder();
+        var reading = pty.Read(chunk => { output.Append(Encoding.UTF8.GetString(chunk)); return Task.CompletedTask; },timeout.Token);
+        var status = await pty.Exited.WaitAsync(timeout.Token);
+        await reading;
+        Check(output.ToString().Contains("term=xterm-256color") && output.ToString().Contains("/dev/pts/"),"pty (" + output.ToString().Trim().Replace('\n',' ') + ")");
+        Check(status >> 8 == 3,"pty exit status");
+        Console.WriteLine("SMOKE PASS");
+        Environment.Exit(0);
+    }
+
+    private static void Check(bool condition, string name)
+    {
+        if (!condition) throw new InvalidOperationException(name);
+        Console.WriteLine("PASS " + name);
+    }
+}
