@@ -16,6 +16,7 @@ internal sealed class RdpListener : IDisposable
     private readonly X509Certificate2 certificate;
     public int Port => ((IPEndPoint)listener.LocalEndpoint).Port;
     public string Digest => certificate.GetCertHashString(HashAlgorithmName.SHA256);
+    public string Sha1 => certificate.Thumbprint;
 
     public RdpListener()
     {
