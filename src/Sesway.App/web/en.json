@@ -820,5 +820,6 @@
   "rdpExternal.linux": "Open in RDP client",
   "localMetrics.linux": "Resources of this computer.",
   "podPortHint.linux": "Pod TCP port. An available local port will be assigned. Stop in SSH tunnels.",
-  "manual.linux": "Manually and with the system lock only"
+  "manual.linux": "Manually and with the system lock only",
+  "thisPC.linux": "This computer"
 }
