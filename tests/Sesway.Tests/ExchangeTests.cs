@@ -24,10 +24,16 @@ public class ExchangeTests
             Assert.DoesNotContain(secret,credential.ToString()!);
         }
         Assert.False(RdpCredential.Entered("",true,false).Remember);
-        // A certificate verified by Sesway and handed to Windows never falls back to warning mode.
+        // A trusted chain keeps Windows strict. A private certificate handed to Windows uses the
+        // level where Windows honours that record, and the control refuses any warning itself.
         var verified = RdpCredential.Entered(secret,false,true,true);
         Assert.Equal(1u,verified.AuthenticationLevel);
-        Assert.False(verified.Remember);
+        Assert.False(verified.Guarded);
+        foreach (var guarded in new[] { RdpCredential.Stored(secret,true), RdpCredential.Entered(secret,true,false,false,true) })
+        {
+            Assert.Equal(2u,guarded.AuthenticationLevel);
+            Assert.True(guarded.Guarded);
+        }
     }
 
     [Fact]

@@ -42,9 +42,9 @@ internal sealed class TestDesktop(string folder) : IDesktop
         Func<Task> loggedIn,Action<string> phase)
     {
         // After the first, trusted inspection the fixture presents a private certificate. Sesway must
-        // hand exactly that certificate to the Windows client and then connect strictly.
+        // hand exactly that certificate to the Windows client and refuse any Windows warning itself.
         if (profile.Name == "private-lab" && (inspections == 1 ? !credential.Remember :
-            credential.AuthenticationLevel != 1 || credential.Remember || windowsTrust.GetValueOrDefault(profile.Host) != new string('A',64)))
+            credential.AuthenticationLevel != 2 || !credential.Guarded || credential.Remember || windowsTrust.GetValueOrDefault(profile.Host) != new string('A',64)))
             throw new InvalidOperationException();
         if (profile.Name == "private-lab" || profile.Name == "desktop-lab" && !credential.Remember)
         {

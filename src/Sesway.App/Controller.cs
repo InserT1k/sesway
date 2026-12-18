@@ -15,8 +15,10 @@ using Session = Sesway.Ssh.Session;
 
 namespace Sesway.App;
 
-internal sealed class RdpFailure(int reason,int extended,string description,bool timeout = false) : IOException("rdpFailed")
+internal sealed class RdpFailure(int reason,int extended,string description,bool timeout = false,bool certificate = false) : IOException("rdpFailed")
 {
+    // Windows saw a certificate other than the one Sesway confirmed, and Sesway refused it.
+    public bool Certificate { get; } = certificate;
     public int Reason { get; } = reason;
     public int Extended { get; } = extended;
     public string Detail { get; } = description[..Math.Min(512,description.Length)];
@@ -139,6 +141,7 @@ internal sealed class Controller(Store store, string local, Action<object> send,
         IOException { Message: "noWsl" or "noDistro" or "missingDistro" } => e.Message,
         IOException { Message: "remoteChanged" or "ownerMismatch" } => e.Message,
         System.Security.Cryptography.CryptographicException => "wrongMaster",
+        RdpFailure { Certificate: true } => "rdpCertificateRefused",
         RdpFailure { Timeout: true } => "rdpTimeout",
         IOException { Message: "rdpFailed" } => "rdpFailed",
         IOException { Message: "keyFailed" } => "keyFailed",
@@ -655,14 +658,14 @@ internal sealed class Controller(Store store, string local, Action<object> send,
                             once |= !check.AllowVault;
                             var savedRdp = once ? null : Saved(profile);
                             RdpCredential credential;
-                            if (savedRdp != null) credential = RdpCredential.Stored(savedRdp);
+                            if (savedRdp != null) credential = RdpCredential.Stored(savedRdp,check.Handed);
                             else
                             {
                                 var canSave = !once && !policy.DisablePasswordSaving && !sharedProfiles.ContainsKey(profile.Id)
                                     && store.Current.Profiles.Any(p => p.Id == profile.Id);
                                 var answer = await Ask(id,"password",new { canSave,check.Pinned,check.Unavailable },token);
                                 if (answer.Length == 0) throw new OperationCanceledException();
-                                credential = RdpCredential.Entered(answer[1..],answer[0] == '+',!canSave,check.Verified);
+                                credential = RdpCredential.Entered(answer[1..],answer[0] == '+',!canSave,check.Verified,check.Handed);
                             }
                             if (rdp.Gateway == "" && store.Current.RdpCertificates.GetValueOrDefault(profile.Endpoint) != check.Pin)
                                 throw new ServerError("rdpPinChanged");
@@ -683,7 +686,7 @@ internal sealed class Controller(Store store, string local, Action<object> send,
                         catch (RdpFailure failure)
                         {
                             if (!online) rejected[profile.Id] = 0;
-                            send(new {kind="rdpFailure",id,data=new {failure.Reason,failure.Extended,failure.Detail,failure.Timeout,strict}});
+                            send(new {kind="rdpFailure",id,data=new {failure.Reason,failure.Extended,failure.Detail,failure.Timeout,failure.Certificate,strict}});
                             throw;
                         }
                         catch
@@ -953,11 +956,12 @@ internal sealed class Controller(Store store, string local, Action<object> send,
         }
     }
 
-    // Verified: Sesway itself confirmed the certificate (trusted chain, or a fingerprint the user
-    // accepted in Sesway and handed to the Windows client). Windows then connects strictly and
-    // never shows its own certificate warning. Temporary: a one-time acceptance to remove again.
+    // Verified: the certificate chain is trusted, so Windows checks strictly as well.
+    // Handed: the user confirmed a private certificate in Sesway and it was recorded for the
+    // Windows client; the connection then refuses any Windows certificate warning itself.
+    // Temporary: a one-time acceptance to remove again after the session.
     private sealed record RdpCheck(bool AllowVault,string? Pin = null,bool Unavailable = false,bool Verified = false,
-        string? Temporary = null)
+        string? Temporary = null,bool Handed = false)
     {
         public bool Pinned => Pin != null;
     }
@@ -986,12 +990,12 @@ internal sealed class Controller(Store store, string local, Action<object> send,
             }
             if (!certificate.Current) throw new ServerError("rdpPinExpired");
             if (certificate.Trusted) return new(true,pin,Verified:true);
-            return Handed(certificate) ? new(true,pin,Verified:true) : new(false,pin);
+            return Handed(certificate) ? new(true,pin,Handed:true) : new(false,pin);
         }
         if (certificate.Trusted) return new(true,Verified:true);
         var answer = await Ask(id,"rdpCertificate",new { endpoint,certificate },token);
         if (answer == "once")
-            return Handed(certificate) ? new(false,Verified:true,Temporary:certificate.Sha256) : new(false);
+            return Handed(certificate) ? new(false,Temporary:certificate.Sha256,Handed:true) : new(false);
         if (answer != "save" || !certificate.Current) throw new OperationCanceledException();
         await Task.Run(() => store.Update(w =>
         {
@@ -1000,7 +1004,7 @@ internal sealed class Controller(Store store, string local, Action<object> send,
         }), token);
         await Log("rdpCertificate","trusted",profile.Id);
         send(new {kind="rdpTrusted",id});
-        return Handed(certificate) ? new(true,certificate.Sha256,Verified:true) : new(false,certificate.Sha256);
+        return Handed(certificate) ? new(true,certificate.Sha256,Handed:true) : new(false,certificate.Sha256);
 
         // The Windows client checks this record against the certificate on its own connection.
         bool Handed(RdpCertificate c)

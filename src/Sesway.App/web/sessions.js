@@ -325,7 +325,7 @@ function connectionPanel(tab) {
     const content = el('div','connectionBody '+mode,route,title,identity,message);
     if (details && !connecting) {
       const code = details.reason < 0 ? '0x'+(details.reason >>> 0).toString(16).toUpperCase() : details.reason;
-      const reason = details.timeout ? t('rdpTimeout') :
+      const reason = details.certificate ? t('rdpCertificateRefused') : details.timeout ? t('rdpTimeout') :
         ['RDP '+code+' · '+details.extended,details.detail || t('rdpFailed')].join('\n');
       content.append(el('div','connectionDetail rdpDetail',reason));
     } else if (!connecting && !restored && tab.error && tab.error !== 'disconnected') {

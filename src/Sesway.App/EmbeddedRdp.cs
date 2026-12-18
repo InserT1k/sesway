@@ -42,6 +42,34 @@ internal sealed class EmbeddedRdp(Grid root)
     [DllImport("user32.dll")] private static extern IntPtr GetFocus();
     [DllImport("user32.dll")] private static extern bool IsChild(IntPtr parent,IntPtr window);
 
+    private delegate bool Visitor(IntPtr window,IntPtr data);
+    [DllImport("user32.dll")] private static extern bool EnumWindows(Visitor visit,IntPtr data);
+    [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr window,out int process);
+    [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr window);
+    [DllImport("user32.dll",CharSet=CharSet.Unicode)] private static extern int GetClassName(IntPtr window,System.Text.StringBuilder name,int length);
+    [DllImport("user32.dll")] private static extern bool PostMessage(IntPtr window,int message,IntPtr w,IntPtr l);
+
+    // Close the Windows certificate warning of this process (WM_CLOSE answers "No").
+    // The dialog is modal, so this runs again from its message loop until it is gone.
+    private void Dismiss(DateTime until)
+    {
+        bool found = false;
+        EnumWindows((handle,_) =>
+        {
+            GetWindowThreadProcessId(handle,out var process);
+            var name = new System.Text.StringBuilder(16);
+            if (process == Environment.ProcessId && IsWindowVisible(handle) && GetClassName(handle,name,name.Capacity) > 0
+                && name.ToString() == "#32770")
+            {
+                PostMessage(handle,0x10,IntPtr.Zero,IntPtr.Zero);
+                found = true;
+            }
+            return true;
+        },IntPtr.Zero);
+        if (!found && DateTime.UtcNow < until)
+            _ = Task.Delay(50).ContinueWith(_ => root.Dispatcher.InvokeAsync(() => Dismiss(until)),TaskScheduler.Default);
+    }
+
     // Far outside any monitor. The window stays visible to the ActiveX control.
     private static readonly Thickness Parked = new(-30000,-30000,0,0);
 
@@ -97,6 +125,14 @@ internal sealed class EmbeddedRdp(Grid root)
         Action onLogin = () => login.TrySetResult();
         Action<int> disconnected = reason => end.TrySetResult(reason);
         Action<int> fatal = code => end.TrySetResult(-Math.Abs(code));
+        // Guarded: Windows wants to ask about a certificate that is not the one Sesway confirmed.
+        // Answer it with "No" before anyone can accept it. CredSSP delegates nothing until then.
+        bool refused = false;
+        Action onWarning = () =>
+        {
+            refused = true;
+            _ = root.Dispatcher.InvokeAsync(() => Dismiss(DateTime.UtcNow.AddSeconds(5)),System.Windows.Threading.DispatcherPriority.Send);
+        };
         Panel.SetZIndex(host,10);
         hosts.Add(id,host);
         try
@@ -135,6 +171,7 @@ internal sealed class EmbeddedRdp(Grid root)
             // Fail closed before supplying a credential, including when the control rejected a setting.
             if ((uint)advanced.AuthenticationLevel != credential.AuthenticationLevel || !(bool)advanced.EnableCredSspSupport)
                 throw new InvalidOperationException();
+            if (credential.Guarded) ComEventsHelper.Combine(instance,Events,18,onWarning);
             if (credential.Password.Length != 0) advanced.ClearTextPassword = credential.Password;
             ComEventsHelper.Combine(instance,Events,2,onConnected);
             ComEventsHelper.Combine(instance,Events,10,fatal);
@@ -159,6 +196,7 @@ internal sealed class EmbeddedRdp(Grid root)
                 await loggedIn();
             }
             int reason = await end.Task.WaitAsync(token);
+            if (refused) throw new RdpFailure(reason,0,"",certificate:true);
             if (login.Task.IsCompletedSuccessfully && reason is 0 or 1 or 2 or 3) return;
             int extended = 0;
             string description = "";
@@ -170,7 +208,7 @@ internal sealed class EmbeddedRdp(Grid root)
             catch (Exception) { /* Some Windows clients only provide the numeric code. */ }
             throw new RdpFailure(reason,extended,description);
         }
-        catch (TimeoutException) { throw new RdpFailure(0,0,"",true); }
+        catch (TimeoutException) { throw new RdpFailure(0,0,"",timeout:!refused,certificate:refused); }
         catch (Exception e) when (!testOnly && e is not OperationCanceledException and not RdpFailure)
         {
             throw new RdpFailure(e.HResult,0,"");
@@ -181,6 +219,7 @@ internal sealed class EmbeddedRdp(Grid root)
             {
                 try
                 {
+                    if (credential.Guarded) ComEventsHelper.Remove(instance,Events,18,onWarning);
                     ComEventsHelper.Remove(instance,Events,2,onConnected);
                     ComEventsHelper.Remove(instance,Events,10,fatal);
                     ComEventsHelper.Remove(instance,Events,3,onLogin);

@@ -608,6 +608,7 @@
   "sudoModeHint": "Enter existing UID and GID numbers and three permission digits such as 640. No execution, special bits or public write.",
   "rdpOpening": "Connecting to the server…",
   "rdpSigningIn": "Signing in to Windows…",
+  "rdpCertificateRefused": "The server presented a different certificate than the one you confirmed in Sesway. Sign-in was stopped and no password was sent. Check the certificate with your administrator.",
   "rdpTimeout": "The server did not finish sign-in in time. Check the port, VPN and domain. If the server showed a message on screen, confirm it during the next sign-in.",
   "rdpExternal": "Open in mstsc",
   "metricsLinux": "Linux metrics unavailable. Check SSH command execution, awk and /proc access. No sudo required.",

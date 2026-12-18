@@ -67,22 +67,26 @@ public sealed record Rdp(string Domain = "", string Gateway = "", string Screen 
 
 // Bind the control's authentication policy to the origin and destination of
 // this credential. A failed strict attempt must never replay it in warning mode.
-// A certificate that Sesway verified itself (trusted chain or a confirmed fingerprint
-// handed to the Windows client) also runs in strict mode, so Windows never asks again.
+// Verified: Sesway confirmed a certificate that Windows also trusts, so Windows checks strictly.
+// Guarded: Sesway confirmed a private certificate and recorded it for the Windows client.
+// Windows honours that record only in warning mode (level 2), so the embedded client
+// treats any Windows certificate warning as a refusal and never shows it.
 public sealed class RdpCredential
 {
-    private RdpCredential(string password,bool fromVault,bool remember,bool verified)
+    private RdpCredential(string password,bool fromVault,bool remember,bool verified,bool guarded)
     {
         Password = password;
         Remember = remember;
-        AuthenticationLevel = fromVault || remember || verified ? Rdp.RequireAuthentication : 2u;
+        Guarded = guarded;
+        AuthenticationLevel = guarded ? 2u : fromVault || remember || verified ? Rdp.RequireAuthentication : 2u;
     }
 
     public string Password { get; }
     public bool Remember { get; }
+    public bool Guarded { get; }
     public uint AuthenticationLevel { get; }
 
-    public static RdpCredential Stored(string password) => new(password,true,false,true);
-    public static RdpCredential Entered(string password,bool remember,bool once,bool verified = false) =>
-        new(password,false,remember && !once && password.Length > 0,verified);
+    public static RdpCredential Stored(string password,bool guarded = false) => new(password,true,false,true,guarded);
+    public static RdpCredential Entered(string password,bool remember,bool once,bool verified = false,bool guarded = false) =>
+        new(password,false,remember && !once && password.Length > 0,verified,guarded);
 }

@@ -76,13 +76,15 @@ internal static class RdpTrustProbe
         return "none";
     }
 
-    private static async Task<string> Attempt(EmbeddedRdp rdp,RdpListener fixture,bool strict,bool accept,List<string> keys)
+    private static async Task<string> Attempt(EmbeddedRdp rdp,RdpListener fixture,bool strict,bool accept,List<string> keys,bool guarded = false)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(14));
         var token = timeout.Token;
         var profile = new Profile("probe","127.0.0.1","fixture",fixture.Port,Rdp:new Rdp());
-        var credential = strict ? RdpCredential.Stored("probe-"+Guid.NewGuid()) : RdpCredential.Entered("probe-"+Guid.NewGuid(),false,true);
-        var dialog = Dialog(accept,token);
+        var credential = guarded ? RdpCredential.Stored("probe-"+Guid.NewGuid(),true)
+            : strict ? RdpCredential.Stored("probe-"+Guid.NewGuid()) : RdpCredential.Entered("probe-"+Guid.NewGuid(),false,true);
+        // A guarded connection must dismiss the warning itself; the watcher only steps in after 4 s.
+        var dialog = guarded ? Task.Delay(4000,CancellationToken.None).ContinueWith(_ => Dialog(false,token)).Unwrap() : Dialog(accept,token);
         var connect = rdp.Run("probe",profile,credential,() => {},token,() => Task.CompletedTask);
         string data;
         try
@@ -96,7 +98,7 @@ internal static class RdpTrustProbe
         catch (Exception e) { data = e.GetType().Name; }
         string result;
         try { await connect; result = "completed"; }
-        catch (RdpFailure f) { result = $"failure {f.Reason}/{f.Extended}"; }
+        catch (RdpFailure f) { result = $"failure {f.Reason}/{f.Extended} certificate={f.Certificate}"; }
         catch (Exception e) { result = e.GetType().Name; }
         timeout.Cancel();
         return $"{data} dialog={await dialog} {result}";
@@ -108,7 +110,7 @@ internal static class RdpTrustProbe
         void Save() => File.WriteAllLines(Path.Combine(report,"rdp-trust.txt"),lines);
         using var original = new RdpListener();
         lines.Add($"fixture sha256={original.Digest}");
-        async Task Case(string name,bool strict,byte[]? hash)
+        async Task Case(string name,bool strict,byte[]? hash,bool guarded = false)
         {
             using var fixture = new RdpListener(original);
             using (var entry = Registry.CurrentUser.CreateSubKey(Client+@"\Servers\127.0.0.1"))
@@ -118,7 +120,7 @@ internal static class RdpTrustProbe
             }
             var keys = new List<string>();
             string outcome;
-            try { outcome = await Attempt(rdp,fixture,strict,false,keys); }
+            try { outcome = await Attempt(rdp,fixture,strict,false,keys,guarded); }
             catch (Exception e) { outcome = "probe error " + e.GetType().Name + " " + e.Message; }
             lines.Add(name + ": " + outcome);
             Save();
@@ -131,6 +133,9 @@ internal static class RdpTrustProbe
         await Case("L2 wrong",false,wrong);
         await Case("L1 wrong",true,wrong);
         await Case("L1 none",true,null);
+        await Case("guarded sha256",false,right,true);
+        await Case("guarded wrong",false,wrong,true);
+        await Case("guarded none",false,null,true);
         Registry.CurrentUser.DeleteSubKeyTree(Client+@"\Servers\127.0.0.1",false);
         Save();
     }
