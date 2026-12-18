@@ -218,7 +218,7 @@ ${footer(t)}
 rmSync(out, { recursive: true, force: true });
 mkdirSync(join(out, 'uk'), { recursive: true });
 for (const dir of ['assets', 'img']) cpSync(join(here, dir), join(out, dir), { recursive: true });
-for (const file of ['CNAME', 'robots.txt', 'site.webmanifest', '.nojekyll', 'google6777016a0b66ee87.html']) cpSync(join(here, file), join(out, file));
+for (const file of ['CNAME', 'robots.txt', 'site.webmanifest', '.nojekyll', 'google6777016a0b66ee87.html', 'BingSiteAuth.xml']) cpSync(join(here, file), join(out, file));
 writeFileSync(join(out, 'index.html'), page(en));
 writeFileSync(join(out, 'uk', 'index.html'), page(uk));
 writeFileSync(join(out, '404.html'), notFound(en));

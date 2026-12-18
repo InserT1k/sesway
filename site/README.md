@@ -4,7 +4,7 @@ The project website. It is plain HTML, CSS and a little JavaScript with no depen
 
 - `content.mjs` holds all text in English and Ukrainian. Keep both languages in step.
 - `build.mjs` writes the pages to `_site/`: English at `/`, Ukrainian at `/uk/`, plus `404.html` and `sitemap.xml`.
-- `google*.html` is the Google Search Console ownership file. Keep it, or Search Console loses access.
+- `google*.html` and `BingSiteAuth.xml` prove ownership to Google Search Console and Bing Webmaster Tools. Keep them, or those tools lose access.
 - `assets/` has the styles, script, fonts (Onest and Cascadia Mono, both SIL OFL 1.1), icons and the social preview images.
 - `img/` has the app screenshots in WebP, at 1280 and 2560 pixels wide.
 
