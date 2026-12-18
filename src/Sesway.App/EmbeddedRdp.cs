@@ -49,6 +49,8 @@ internal sealed class EmbeddedRdp(Grid root)
     [DllImport("user32.dll",CharSet=CharSet.Unicode)] private static extern int GetClassName(IntPtr window,System.Text.StringBuilder name,int length);
     [DllImport("user32.dll")] private static extern bool PostMessage(IntPtr window,int message,IntPtr w,IntPtr l);
 
+    private const string DialogClass = "#" + "32770"; // standard Windows dialog window class
+
     // Close the Windows certificate warning of this process (WM_CLOSE answers "No").
     // The dialog is modal, so this runs again from its message loop until it is gone.
     private void Dismiss(DateTime until)
@@ -59,7 +61,7 @@ internal sealed class EmbeddedRdp(Grid root)
             GetWindowThreadProcessId(handle,out var process);
             var name = new System.Text.StringBuilder(16);
             if (process == Environment.ProcessId && IsWindowVisible(handle) && GetClassName(handle,name,name.Capacity) > 0
-                && name.ToString() == "#32770")
+                && name.ToString() == DialogClass)
             {
                 PostMessage(handle,0x10,IntPtr.Zero,IntPtr.Zero);
                 found = true;
