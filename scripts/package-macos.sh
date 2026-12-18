@@ -27,12 +27,8 @@ stage=$work/Sesway
 mkdir -p "$stage"
 ditto "$app" "$stage/Sesway.app"
 xattr -cr "$stage/Sesway.app"
-# Ad-hoc signature: nested code first, then the bundle, so the seal covers every file.
-find "$stage/Sesway.app/Contents" -type f \( -name '*.dylib' -o -perm -u+x \) -print0 \
-  | while IFS= read -r -d '' file; do
-      if file -b "$file" | grep -q Mach-O; then codesign --force --sign - --timestamp=none "$file"; fi
-    done
-codesign --force --sign - --timestamp=none "$stage/Sesway.app"
+# Ad-hoc signature over the whole bundle, nested libraries included.
+codesign --force --deep --sign - "$stage/Sesway.app"
 codesign --verify --deep --strict --verbose=2 "$stage/Sesway.app"
 ln -s /Applications "$stage/Applications"
 cp "$root/packaging/macos/Read me first.txt" "$stage/"
