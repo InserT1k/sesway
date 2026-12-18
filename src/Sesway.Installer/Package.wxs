@@ -5,7 +5,8 @@
     <!-- Built twice, en-US and uk-UA, with the same ProductCode. scripts/package.ps1 embeds the
          Ukrainian build as language transform 1058, which Windows applies on its own on Ukrainian
          systems. Codepage 1251 holds both languages. -->
-    <MajorUpgrade DowngradeErrorMessage="!(loc.DowngradeError)" />
+    <!-- IgnoreLanguage: an English install must be upgraded by a Ukrainian one and the other way round. -->
+    <MajorUpgrade DowngradeErrorMessage="!(loc.DowngradeError)" IgnoreLanguage="yes" />
     <MediaTemplate EmbedCab="yes" />
     <Icon Id="Sesway.ico" SourceFile="$(sys.SOURCEFILEDIR)..\Sesway.App\Sesway.ico" />
     <Property Id="ARPPRODUCTICON" Value="Sesway.ico" />
