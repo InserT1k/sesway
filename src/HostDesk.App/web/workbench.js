@@ -69,7 +69,7 @@ export function sheet(tab,title,glyph,subtitle = '') {
 
 export async function remote(tab,request,signal) {
   if (tab.status !== 'connected') throw 'disconnected';
-  if (/^(linuxStopProcess|linuxService|nginxReload|docker(Start|Stop|Restart|Pause|Resume|Policy)|patch|rollout|scale)$/.test(request.action))
+  if (/^(replaceYaml|rollback|dockerManage|dockerProject|linuxStopProcess|linuxService|nginxReload|docker(Start|Stop|Restart|Pause|Resume|Policy)|patch|rollout|scale)$/.test(request.action))
     await approveProduction(tab);
   if (signal?.aborted) throw 'cancelled';
   if (tab.status !== 'connected') throw 'disconnected';

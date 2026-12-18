@@ -1,5 +1,6 @@
 import { el,input,icon,button,t,confirmAction,modal } from './ui.js';
 import { sheet,choice,remote,task,target } from './workbench.js';
+import { openConfig } from './files.js';
 import { compose,documentEditor } from './editor.js';
 import { logs } from './liveLogs.js';
 
@@ -92,6 +93,8 @@ export function docker(tab) {
   let showStats = false;
   const change = control(tab,ui,perform,refresh);
   ui.toolbar.append(context,data.query,stats,button('dockerInventory',() => inventory(tab,context.value),'Layers'),button('refresh',() => refresh(true),'RefreshCw','icon'));
+  ui.toolbar.append(button('Compose',() => project(tab,context.value),'Layers'),
+    button('dockerManage',() => manageDocker(tab,context.value),'Settings2'));
   context.onchange = () => refresh();
   function refresh(reset = false) {
     data.clear();
@@ -118,6 +121,7 @@ export function docker(tab) {
         const run = (key,glyph,style) => action(key,() => change({ ...request,action:key },label),glyph,style);
         return { text:name+' '+id+' '+detail,view:() => row(name,detail,
           badge(state,running ? 'accent' : paused ? 'warning' : 'error'),[
+            ...(running ? [action('dockerCharts',() => charts(tab,selected,id,name),'ChartLine')] : []),
             action('liveLogs',() => logs(tab,selected+' / '+name,{ ...request,action:'dockerLogs' }),'ScrollText'),
             ...(running && /^[a-f0-9]{64}$/.test(id) && /^[A-Za-z0-9_./:@+-]+$/.test(selected) ?
               [action('compose',() => shell(tab,selected,'docker --context='+selected+' exec -it '+id+' /bin/sh'),'Terminal')] : []),
@@ -177,6 +181,19 @@ export function kube(tab) {
   const perform = task(ui);
   const context = choice('context',[]);
   const namespace = choice('namespace',[]);
+  let kubeconfig = '';
+  const config = button('KUBECONFIG',async () => {
+    const field = input('/home/user/.kube/config',kubeconfig);
+    field.pattern = '/[a-zA-Z0-9_.\\/\\-]+';
+    const path = await chooseValue('KUBECONFIG',t('trustedConfig'),field);
+    if (path == null) return;
+    kubeconfig = path;
+    config.classList.toggle('chosen',!!path);
+    config.title = path || 'KUBECONFIG';
+    context.replaceChildren();
+    namespace.replaceChildren();
+    refresh(true);
+  },'FileCog','icon');
   const extras = ['ingresses','nodes','pvc','cronjobs','jobs','replicasets','helm'];
   const kind = choice('resourceKind',['pods','deployments','statefulsets','daemonsets','services','configmaps','events',...extras.map(s => [s,s === 'helm' ? 'Helm' : s])]);
   const data = collection(ui,'filterResources');
@@ -196,6 +213,16 @@ export function kube(tab) {
     refresh();
   },'Pencil','icon');
   ui.toolbar.append(context,namespace,manual,kind,data.query,warningFilter,button('refresh',() => refresh(true),'RefreshCw','icon'));
+  ui.toolbar.append(config,button('clusterTree',() => resourceTree(tab,context.value,kubeconfig,(ns,type) => {
+    if (![...namespace.options].some(o => o.value === ns)) namespace.add(new Option(ns,ns));
+    namespace.value = ns;
+    kind.value = type;
+    kind.onchange();
+  }),'ListTree','icon'),button('groupLogs',async () => {
+    const field = input('app=web');
+    const value = await chooseValue('groupLogs','label=value',field);
+    if (value) logs(tab,value,{action:'groupLogs',context:context.value,namespace:namespace.value,kubeconfig,value});
+  },'Logs','icon'));
   context.onchange = () => { namespace.replaceChildren(); refresh(); };
   namespace.onchange = warnings.onchange = () => refresh();
   kind.onchange = () => { data.query.value = ''; refresh(); };
@@ -205,14 +232,14 @@ export function kube(tab) {
     warningFilter.hidden = kind.value !== 'events';
     return perform(async signal => {
       if (reset || !context.value) {
-        const [all,current] = (await remote(tab,{ action:'contexts' },signal)).text.trim().split(/\r?\n\r?\n/);
+        const [all,current] = (await remote(tab,{ action:'contexts',kubeconfig },signal)).text.trim().split(/\r?\n\r?\n/);
         if (signal.aborted) return;
         options(context,lines(all),context.value || current);
         if (!context.value) throw 'noContexts';
       }
       if (reset || !namespace.value) {
         try {
-          const result = await remote(tab,{ action:'namespaces',context:context.value },signal);
+          const result = await remote(tab,{ action:'namespaces',context:context.value,kubeconfig },signal);
           if (signal.aborted) return;
           options(namespace,lines(result.text),namespace.value || 'default');
         } catch (e) {
@@ -221,7 +248,7 @@ export function kube(tab) {
         }
         if (!namespace.value) throw 'manualNamespace';
       }
-      const scope = { context:context.value,namespace:namespace.value,kind:kind.value };
+      const scope = { context:context.value,namespace:namespace.value,kind:kind.value,kubeconfig };
       const response = await remote(tab,{ ...scope,action:'resources' },signal);
       if (signal.aborted) return;
       if (extras.includes(scope.kind)) {
@@ -274,9 +301,15 @@ export function kube(tab) {
               const names = spec.containers.map(c => [c.name,c.name]);
               const container = names.length === 1 ? names[0][0] : await chooseValue('container',name,choice('container',names));
               if (/^[a-z0-9][a-z0-9.-]*$/.test(container || ''))
-                shell(tab,scope.context,'kubectl --context='+scope.context+' -n '+scope.namespace+' exec -it '+name+' -c '+container+' -- /bin/sh');
+                shell(tab,scope.context,kubeCommand(scope)+' exec -it '+name+' -c '+container+' -- /bin/sh');
             },'Terminal'));
           }
+          actions.push(action('Port Forward',async () => {
+            const field = input('8080:80','8080:80');
+            const ports = await chooseValue('Port Forward',name,field);
+            if (!ports || !/^\d{1,5}:\d{1,5}$/.test(ports) || ports.split(':').some(n => +n < 1 || +n > 65535)) return;
+            shell(tab,scope.context,kubeCommand(scope)+' port-forward --address=127.0.0.1 pod/'+name+' '+ports);
+          },'Cable'));
           actions.unshift(action('liveLogs',() => showLog(false),'ScrollText'),action('oldLogs',() => showLog(true),'History'));
         } else if (scope.kind === 'services') {
           state = spec.type;
@@ -288,6 +321,13 @@ export function kube(tab) {
           state = ready+'/'+desired;
           ok = ready === desired;
           detail.push(spec.template.spec.containers.map(c => c.image).join(', '));
+          actions.push(action('YAML',() => manifest(tab,request,refresh),'FileCode2'));
+          actions.push(action('rollback',async () => {
+            const field = input('revision','','number');
+            field.min = 1;
+            const value = await chooseValue('rollback',name,field);
+            if (value) await change({...request,action:'rollback',value},name);
+          },'Undo2'));
           actions.push(action('rolloutHistory',() => {
             const view = sheet(tab,'rolloutHistory','History',name);
             task(view)(async signal => {
@@ -312,4 +352,124 @@ export function kube(tab) {
     });
   }
   refresh();
+}
+
+function operationPanel(tab,title,context,fields,make) {
+  const ui = sheet(tab,title,'Boxes',context);
+  const perform = task(ui);
+  const out = el('pre');
+  ui.content.append(el('div','resourceBody',out));
+  const run = button('execute',async () => {
+    const request = make();
+    const detail = [target(tab),context,request.kind,request.name,request.value].join('\n');
+    const write = !['ps','logs','validate'].includes(request.value);
+    if (write && !await confirmAction(title,detail+'\n'+t('impact'),'execute')) return;
+    await perform(async signal => {
+      out.textContent = '';
+      const result = await remote(tab,{...request,context},signal);
+      if (!signal.aborted) out.textContent = (result.truncated ? '…\n' : '')+(result.text || 'OK');
+    },write);
+  },'Play','primary');
+  ui.toolbar.append(...fields,run);
+  return ui;
+}
+
+function project(tab,context) {
+  const path = input('path',tab.path?.startsWith('/') ? tab.path : '');
+  path.className = 'grow';
+  const action = choice('Compose',['ps','validate','logs','pull','build','up','start','stop','restart','down'].map(v => [v,v]));
+  const ui = operationPanel(tab,'Compose',context,[path,action],() => ({action:'dockerProject',name:path.value.trim(),value:action.value}));
+  if (tab.files) for (const name of ['compose.yaml','.env']) ui.bottom.append(button(name,async () => {
+    try {
+      if (!path.value.startsWith('/')) throw 'invalid';
+      await openConfig(tab,path.value.trim(),name);
+    } catch(e) { ui.message(t(e)); }
+  },'Pencil'));
+}
+
+function manageDocker(tab,context) {
+  const resource = choice('resourceKind',['image','network','volume','container'].map(v => [v,v]));
+  const name = input('name');
+  const verb = choice('dockerManage',[]);
+  resource.onchange = () => {
+    const actions = resource.value === 'container' ? ['prune'] : [resource.value === 'image' ? 'pull' : 'create','rm','prune'];
+    verb.replaceChildren(...actions.map(v => new Option(v,v)));
+    verb.onchange();
+  };
+  verb.onchange = () => { name.disabled = verb.value === 'prune'; };
+  resource.onchange();
+  operationPanel(tab,'dockerManage',context,[resource,verb,name],() => ({
+    action:'dockerManage',kind:resource.value,name:name.disabled ? '' : name.value.trim(),value:verb.value
+  }));
+}
+
+function charts(tab,context,id,name) {
+  const view = sheet(tab,'dockerCharts','ChartLine',name);
+  const perform = task(view);
+  const cpu = el('div','trend'),ram = el('div','trend');
+  const labels = el('strong');
+  view.content.append(el('div','resourceBody',labels,'CPU',cpu,'RAM',ram));
+  let timer;
+  function poll() {
+    clearTimeout(timer);
+    perform(async signal => {
+      const result = await remote(tab,{action:'dockerStats',context},signal);
+      if (signal.aborted) return;
+      const item = jsonRows(result.text).find(s => s.ID && id.startsWith(s.ID));
+      if (!item) throw 'resourceGone';
+      labels.textContent = [item.CPUPerc,item.MemUsage,item.MemPerc].join(' · ');
+      for (const [graph,value] of [[cpu,item.CPUPerc],[ram,item.MemPerc]]) {
+        const usage = parseFloat(value);
+        if (!Number.isFinite(usage)) continue;
+        const bar = el('i',usage >= 95 ? 'error' : usage >= 80 ? 'warning' : 'accent');
+        bar.style.height = Math.max(2,Math.min(100,usage))+'%';
+        bar.title = new Date().toLocaleTimeString()+' · '+value;
+        graph.append(bar);
+        if (graph.childElementCount > 90) graph.firstChild.remove();
+      }
+      timer = setTimeout(poll,5000);
+    });
+  }
+  view.signal.addEventListener('abort',() => clearTimeout(timer));
+  poll();
+}
+
+function kubeCommand(scope) {
+  return 'kubectl '+(scope.kubeconfig ? '--kubeconfig='+scope.kubeconfig+' ' : '')+'--context='+scope.context+' -n '+scope.namespace;
+}
+
+function manifest(tab,request,refresh) {
+  const read = async signal => {
+    const {text} = await remote(tab,{...request,action:'manifest'},signal);
+    const item = jsyaml.load(text,{schema:jsyaml.JSON_SCHEMA});
+    return {text,revision:item.metadata.resourceVersion,kind:item.kind,uid:item.metadata.uid,version:item.apiVersion};
+  };
+  documentEditor(tab,{name:request.name+'.yaml',title:[request.context,request.namespace,request.name].join(' / '),
+    config:true,load:read,write:async (value,original) => {
+      let item;
+      try { item = jsyaml.load(value,{schema:jsyaml.JSON_SCHEMA}); } catch { throw 'invalid'; }
+      if (!item?.metadata || item.metadata.name !== request.name || item.metadata.namespace !== request.namespace ||
+          item.metadata.uid !== original.uid || item.kind !== original.kind || item.apiVersion !== original.version ||
+          item.metadata.resourceVersion !== original.revision) throw 'remoteChanged';
+      await remote(tab,{...request,action:'replaceYaml',value});
+      refresh();
+      return read();
+    }});
+}
+
+function resourceTree(tab,context,kubeconfig,select) {
+  const ui = sheet(tab,'clusterTree','ListTree',context);
+  const body = el('div','resourceBody');
+  ui.content.append(body);
+  task(ui)(async signal => {
+    const names = await remote(tab,{action:'namespaces',context,kubeconfig},signal);
+    body.replaceChildren();
+    for (const ns of lines(names.text)) {
+      const branch = el('details','',el('summary','',ns));
+      for (const type of ['pods','deployments','statefulsets','daemonsets','services','configmaps','events','ingresses','cronjobs','jobs','pvc','nodes','helm'])
+        branch.append(button(type,() => { ui.dismiss(); select(ns,type); },'ChevronRight'));
+      body.append(branch);
+    }
+    if (!body.children.length) body.append(t('noResources'));
+  });
 }

@@ -49,6 +49,19 @@ public class LinuxTests
     }
 
     [Fact]
+    public void ContainerOperationsRespectScope()
+    {
+        var plan = ServerPlan.Build(new("rollback","demo","ns","web","deployments",Value:"12",Kubeconfig:"/test/kube"));
+        Assert.Contains("KUBECONFIG='/test/kube'",plan.Command);
+        Assert.Contains("--to-revision=12",plan.Command);
+        Assert.Throws<InvalidDataException>(() => ServerPlan.Build(new("dockerManage","default",Kind:"volume",Value:"deleteAll")));
+        Assert.Throws<InvalidDataException>(() => ServerPlan.Build(new("dockerProject","demo",Name:"/bad'path",Value:"up")));
+        Assert.Contains("config --quiet",ServerPlan.Build(new("dockerProject","default",Name:"/example",Value:"up")).Command);
+        Assert.Contains("--prefix",ServerPlan.Build(new("groupLogs","demo","ns",Value:"app=demo")).Command);
+        Assert.Equal("example",ServerPlan.Build(new("replaceYaml","demo","ns","web","deployments",Value:"example")).Input);
+    }
+
+    [Fact]
     public void PolicyRequiresLocalValidationAndKeyBasedAdmin()
     {
         ServerRequest r = new("linuxPolicy",Kind:"ssh");

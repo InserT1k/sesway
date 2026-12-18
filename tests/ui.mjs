@@ -203,6 +203,13 @@ try {
   await click('Ресурси');
   await page.locator('.serviceRow').getByText(/64 MiB/).waitFor();
   await capture('docker');
+  await click('Графіки контейнера');
+  await page.locator('.trend i').first().waitFor();
+  await dismiss();
+  await click('Compose');
+  await dismiss();
+  await click('Керування ресурсами Docker');
+  await dismiss();
   await click('Ресурси Docker');
   await wait('nginx alpine');
   await dismiss();
@@ -213,6 +220,9 @@ try {
   await openTool('Kubernetes');
   await page.locator('.serviceRow').getByText('web-gateway').waitFor();
   await capture('kubernetes');
+  await click('Дерево кластера');
+  await page.locator('dialog details summary').filter({hasText:'frontend'}).first().waitFor();
+  await dismiss();
   await click('Події');
   await page.getByText(/Example back-off/).waitFor();
   await page.getByRole('combobox',{ name:'Тип ресурсу' }).selectOption('nodes');

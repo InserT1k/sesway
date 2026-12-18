@@ -7,7 +7,7 @@ using Renci.SshNet;
 namespace HostDesk.Ssh;
 
 public sealed record ServerRequest(string Action,string Context = "",string Namespace = "",string Name = "",
-    string Kind = "",string Container = "",int Lines = 300,string Value = "",string Revision = "");
+    string Kind = "",string Container = "",int Lines = 300,string Value = "",string Revision = "",string Kubeconfig = "");
 
 public sealed record ServerPlan(string Command,string? Input = null,bool Changes = false,bool Log = false,string Projection = "")
 {
@@ -30,6 +30,14 @@ public sealed record ServerPlan(string Command,string? Input = null,bool Changes
 
     public static ServerPlan Build(ServerRequest r)
     {
+        if (!string.IsNullOrEmpty(r.Kubeconfig))
+        {
+            if (!Regex.IsMatch(r.Kubeconfig,@"\A/[a-zA-Z0-9_./-]{1,1023}\z")) throw new InvalidDataException();
+            var inner = Build(r with { Kubeconfig = "" });
+            if (!inner.Command.StartsWith("kubectl ",StringComparison.Ordinal) && !inner.Command.StartsWith("helm ",StringComparison.Ordinal))
+                throw new InvalidDataException();
+            return inner with {Command = $"export KUBECONFIG='{r.Kubeconfig}' && "+inner.Command};
+        }
         static string Name(string s)
         {
             if (s == null || s.Length > 253 || !Regex.IsMatch(s,@"\A[a-z0-9][a-z0-9.-]*\z")) throw new InvalidDataException();
@@ -66,6 +74,33 @@ public sealed record ServerPlan(string Command,string? Input = null,bool Changes
         if (r.Action.StartsWith("docker",StringComparison.Ordinal))
         {
             var docker = "docker --context " + Context(r.Context);
+            if (r.Action == "dockerProject")
+            {
+                if (!r.Name.StartsWith('/') || r.Name.Length>1024 || r.Name.Any(char.IsControl) || r.Name.Contains('\''))
+                    throw new InvalidDataException();
+                var verb = r.Value switch
+                {
+                    "up" => "up -d", "restart" or "stop" or "start" or "down" or "pull" or "build" or "ps" => r.Value,
+                    "validate" => "config --quiet","logs" => "logs --tail 200 --no-color",
+                    _ => throw new InvalidDataException()
+                };
+                var compose = docker+" compose -f compose.yaml";
+                return new($"cd '{r.Name}' && {compose} config --quiet && {compose} {verb} 2>&1",
+                    Changes:r.Value is not ("ps" or "logs" or "validate"),Log:true);
+            }
+            if (r.Action == "dockerManage")
+            {
+                if (r.Kind is not ("image" or "network" or "volume" or "container")) throw new InvalidDataException();
+                if (r.Value == "prune") return new($"{docker} {r.Kind} prune --force",Changes:true);
+                if (!Regex.IsMatch(r.Name,@"\A[a-zA-Z0-9][a-zA-Z0-9.@_:/-]{0,254}\z")) throw new InvalidDataException();
+                var verb = (r.Kind,r.Value) switch
+                {
+                    ("image","pull") => "pull", ("network" or "volume","create") => "create",
+                    ("image" or "network" or "volume","rm") => "rm",
+                    _ => throw new InvalidDataException()
+                };
+                return new($"{docker} {r.Kind} {verb} {r.Name}",Changes:true);
+            }
             if (r.Action == "dockerInventory") return new(docker + (r.Kind switch
             {
                 "images" => " image ls",
@@ -101,6 +136,15 @@ public sealed record ServerPlan(string Command,string? Input = null,bool Changes
                 return new($"{kube} get {r.Kind}");
             case "resources" when r.Kind == "helm":
                 return new($"helm list --kube-context={Context(r.Context)} --namespace={Name(r.Namespace)} --max 500");
+            case "rollback" when workloads && Regex.IsMatch(r.Value,@"\A[1-9][0-9]{0,8}\z"):
+                return new($"{kube} rollout undo {r.Kind}/{Name(r.Name)} --to-revision={r.Value}",Changes:true);
+            case "groupLogs" when Regex.IsMatch(r.Value,@"\A[a-zA-Z0-9_./-]+=[a-zA-Z0-9_.-]+\z"):
+                return new($"{kube} logs -l {r.Value} --all-containers --prefix --timestamps --tail={n} --max-log-requests=8",Log:true);
+            case "manifest" when workloads || r.Kind is "services" or "ingresses" or "cronjobs":
+                return new($"{kube} get {r.Kind}/{Name(r.Name)} -o yaml");
+            case "replaceYaml" when workloads || r.Kind is "services" or "ingresses" or "cronjobs":
+                if (r.Value.Length is 0 or > 524288) throw new InvalidDataException();
+                return new($"{kube} replace -f - -o name",r.Value,true);
             case "history" when workloads:
                 return new($"{kube} rollout history {r.Kind}/{Name(r.Name)}");
             case "resources" when workloads || r.Kind is "pods" or "services" or "events" or "configmaps":

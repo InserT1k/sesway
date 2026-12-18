@@ -538,5 +538,12 @@
   "addMember": "Add to group",
   "removeMember": "Remove from group",
   "formatData": "Format data",
-  "dbRights": "Uses the remote CLI and its local login settings. Enter SQL or a Redis command without passwords."
+  "dbRights": "Uses the remote CLI and its local login settings. Enter SQL or a Redis command without passwords.",
+  "dockerManage": "Manage Docker resources",
+  "dockerCharts": "Container charts",
+  "trustedConfig": "Absolute path to a trusted file on the server. Leave empty for default.",
+  "clusterTree": "Cluster tree",
+  "groupLogs": "Group pod logs",
+  "rollback": "Roll back workload",
+  "revision": "Revision"
 }
