@@ -314,7 +314,7 @@ jobs:
           pid=$!
           for i in $(seq 30); do grep -q 'sesway: navigate\|sesway: controller' artifacts/macos-start.log && break; sleep 1; done
           kill -0 $pid || { cat artifacts/macos-start.log; exit 1; }
-          grep -q 'sesway: controller' artifacts/macos-start.log || { cat artifacts/macos-start.log; security find-generic-password -s com.sesway.Sesway || true; exit 1; }
+          grep -q 'sesway: controller' artifacts/macos-start.log || { cat artifacts/macos-start.log; codesign -dv --verbose=2 "$RUNNER_TEMP/Sesway.app" 2>&1 | head -20; security dump-keychain -a "$RUNNER_TEMP/sesway.keychain-db" | head -60; security find-generic-password -s com.sesway.Sesway -w; exit 1; }
           kill $pid
           security delete-generic-password -s com.sesway.Sesway -a data-protection || true
       - name: Smoke test AppKit window, WKWebView bridge, Keychain and terminal
