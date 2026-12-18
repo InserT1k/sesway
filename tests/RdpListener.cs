@@ -23,7 +23,12 @@ internal sealed class RdpListener : IDisposable
         var names = new SubjectAlternativeNameBuilder();
         names.AddDnsName("desktop.example.test");
         request.CertificateExtensions.Add(names.Build());
-        certificate = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1),DateTimeOffset.UtcNow.AddDays(1));
+        // Schannel needs a key container when acting as the TLS server. The
+        // temporary user key is deleted on disposal, never installed as a root.
+        using var leaf = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1),DateTimeOffset.UtcNow.AddDays(1));
+        var pfx = leaf.Export(X509ContentType.Pkcs12);
+        try { certificate = X509CertificateLoader.LoadPkcs12(pfx,null,X509KeyStorageFlags.UserKeySet); }
+        finally { CryptographicOperations.ZeroMemory(pfx); }
         listener.Start();
     }
 

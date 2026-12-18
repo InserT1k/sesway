@@ -261,6 +261,7 @@ function connectionPanel(tab) {
   if (banner.hidden) return;
 
   const changeView = () => {
+    clearTimeout(tab.revealTimer);
     tab.showScreen = !tab.showScreen;
     connectionPanel(tab);
     if (p.rdp) placeRdp();
@@ -415,6 +416,7 @@ export async function closeTab(tab) {
   if (!tab) return;
   if (tab.status === 'connected' && !await confirmAction('closeOne', tab.profile.name, 'close')) return;
   if (companion === tab || active === tab) companion = null;
+  clearTimeout(tab.revealTimer);
   tabs.delete(tab.id);
   if (floating === tab) { tab.floating.close(); dock(); }
   clearTimeout(tab.retryTimer);
@@ -460,7 +462,7 @@ async function trustRdp({endpoint,certificate:c,pin}) {
   if (!c.current) body.push(el('p','warning',t('rdpPinExpired')));
   if (c.nameMismatch) body.push(el('p','warning',t('rdpMismatch')));
   if (c.chainError) body.push(el('p','warning',t('rdpUnknownCa')));
-  body.push(el('strong','',t('presented')+' · SHA-256'),digest(c.sha256));
+  body.push(el('strong','',t('rdpFingerprint')+' · SHA-256'),digest(c.sha256));
   if (pin) return modal('rdpChanged',body,[['close','']]);
   body.push(el('p','hint',t('verify')+' '+t('rdpScope')));
   const actions = [['cancel',''],['once','once']];
@@ -514,6 +516,15 @@ window.addEventListener('session', event => {
   switch (kind) {
     case 'rdpStage':
       tab.rdpStage = data;
+      clearTimeout(tab.revealTimer);
+      if (data === 'rdpSigningIn') {
+        // Interactive logon or a server banner can precede OnLoginComplete.
+        tab.revealTimer = setTimeout(() => {
+          if (tab.status !== 'connecting' || !tabs.has(id)) return;
+          tab.showScreen = true;
+          renderTabs();
+        },2500);
+      }
       renderTabs();
       break;
     case 'rdpFailure':
@@ -533,6 +544,7 @@ window.addEventListener('session', event => {
       break;
     case 'drop': if (tab.filesOpen && tab === active) tab.queue?.dropped(data); break;
     case 'connected':
+      clearTimeout(tab.revealTimer);
       tab.algorithms = data.algorithms;
       tab.distribution = data.distribution;
       tab.started = Date.now();
@@ -616,6 +628,7 @@ async function start(tab,auto,once) {
     await call(tab.profile.rdp ? 'rdp' : 'connect', { id:tab.id, profile:tab.profile, cols, rows, once });
     tab.error = tab.profile.wsl ? 'wslEnded' : 'disconnected';
   } catch (error) { tab.error = error; }
+  clearTimeout(tab.revealTimer);
   if (!tabs.has(tab.id)) return;
   tab.sudoPrompt?.close();
   tab.sudoUntil = 0;

@@ -646,5 +646,6 @@
   "rdpMismatch": "The connection address does not match the certificate name.",
   "rdpUnknownCa": "The certificate chain could not be verified.",
   "rdpForget": "Forget this RDP certificate?",
-  "rdpForgetHint": "HostDesk will ask again for an untrusted certificate. Windows settings are unchanged."
+  "rdpForgetHint": "HostDesk will ask again for an untrusted certificate. Windows settings are unchanged.",
+  "rdpFingerprint": "Certificate fingerprint"
 }

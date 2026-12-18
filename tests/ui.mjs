@@ -623,6 +623,7 @@ try {
   assert.equal(await signIn.inputValue(),'');
   await signIn.fill(randomBytes(12).toString('hex'));
   await page.locator('dialog button.primary').click();
+  await page.locator('.pane.current .connectionPanel.screenOpen').waitFor();
   await page.locator('.tab.active').getByText('Connected').waitFor();
   await click('Passwords');
   await page.getByText('Save a password in a profile or at sign-in.').waitFor();
@@ -653,7 +654,7 @@ try {
   await endDesktop();
   const trustedVault = vault();
   assert.ok(!trustedVault.equals(beforeRdp));
-  const privateLogin = () => tree.getByText('private-lab',{exact:true}).dblclick();
+  const privateLogin = () => page.locator('#tree').getByText('private-lab',{exact:true}).dblclick();
   const pins = () => JSON.parse(readFileSync(join(work,'workspace.json'))).rdpCertificates;
   await privateLogin();
   await page.getByText('RDP certificate',{exact:true}).waitFor();
@@ -705,7 +706,7 @@ try {
   const linux = JSON.parse(readFileSync(join(work,'workspace.json'))).profiles.find(p => p.name === 'Debian work');
   assert.deepEqual(linux.wsl,{ distribution:'Debian',user:'alice',directory:'/srv/work area' });
   assert.deepEqual(errors,[]);
-  console.log('PASS · WSL discovery, default, explicit and saved profiles → SSH → monitor → logs → Docker → Kubernetes → commands → SFTP queue and editor → restart, 3 widths × 2 themes, split sessions, bindings, session recording, diagnostics, exchange and languages');
+  console.log('PASS · RDP trust, rotation, login, vault and cancellation → WSL discovery, default, explicit and saved profiles → SSH → monitor → logs → Docker → Kubernetes → commands → SFTP queue and editor → restart, 3 widths × 2 themes, split sessions, bindings, session recording, diagnostics, exchange and languages');
 } catch (error) {
   if (process.env.GITHUB_ACTIONS) {
     const location = error.stack.split('\n').find(line => line.includes('/tests/ui.mjs:'));

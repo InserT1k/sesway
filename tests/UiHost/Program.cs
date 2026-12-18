@@ -40,6 +40,11 @@ internal sealed class TestDesktop(string folder) : IDesktop
             throw new InvalidOperationException();
         if (profile.Name == "private-lab" || profile.Name == "desktop-lab" && credential.AuthenticationLevel == 2)
         {
+            if (profile.Name == "desktop-lab")
+            {
+                phase("rdpSigningIn");
+                await Task.Delay(4500,token);
+            }
             connected();
             await loggedIn();
             await Task.Delay(Timeout.Infinite,token);

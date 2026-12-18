@@ -60,6 +60,7 @@ public sealed record RdpCertificate(string Sha256, string Name, string Issuer, D
                     ApplicationPolicy = { new Oid("1.3.6.1.5.5.7.3.1") }
                 }
             },ct).ConfigureAwait(false);
+            await tls.ShutdownAsync().WaitAsync(ct).ConfigureAwait(false);
             return presented;
         }
         catch (Exception ex) when (ex is IOException or AuthenticationException or SocketException or OperationCanceledException or CryptographicException)
