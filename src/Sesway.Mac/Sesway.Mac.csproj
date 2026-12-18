@@ -70,7 +70,7 @@
     </ItemGroup>
   </Target>
   <!-- The .NET runtime licence travels inside the app, as in the Windows and Linux packages. -->
-  <Target Name="RuntimeNotices" BeforeTargets="BeforeBuild" DependsOnTargets="ResolveFrameworkReferences">
+  <Target Name="RuntimeNotices" BeforeTargets="PrepareForBuild;_CollectBundleResources" DependsOnTargets="ResolveFrameworkReferences">
     <ItemGroup>
       <DotNetRuntimePack Include="@(ResolvedRuntimePack)" Condition="'%(ResolvedRuntimePack.FrameworkName)' == 'Microsoft.NETCore.App'" />
       <_SeswayNotice Include="@(DotNetRuntimePack->'%(PackageDirectory)/LICENSE.TXT')" LogicalName="licenses/dotnet-license.txt" />

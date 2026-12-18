@@ -285,6 +285,12 @@ jobs:
           fi
           echo "APP_VERSION=$version" >> "$GITHUB_ENV"
       - run: dotnet build src/Sesway.Mac -c Release --no-restore -p:Version=$APP_VERSION
+      - name: Show the app bundle
+        run: |
+          find src/Sesway.Mac/bin/Release -maxdepth 2 -name '*.app'
+          app=$(find src/Sesway.Mac/bin/Release -maxdepth 2 -name Sesway.app -type d | head -1)
+          find "$app/Contents" -maxdepth 2 -not -path '*/web/*' | head -80
+          du -sh "$app"
       - id: package
         run: |
           app=$(find src/Sesway.Mac/bin/Release -maxdepth 2 -name Sesway.app -type d | head -1)
