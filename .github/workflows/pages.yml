@@ -2,7 +2,9 @@ name: Publish sesway.com
 on:
   push:
     branches: [main]
-    paths: ['site/**', 'package.json', '.github/workflows/pages.yml']
+    paths: ['site/**', 'package.json', '.github/workflows/pages.yml', 'scripts/apt-repo.sh', 'packaging/linux/**']
+  release:
+    types: [published]
   workflow_dispatch:
 permissions:
   contents: read
@@ -10,7 +12,19 @@ concurrency:
   group: pages
   cancel-in-progress: false
 jobs:
+  # A published release runs on its tag, which the github-pages environment does not accept:
+  # start this workflow again on main instead.
+  release:
+    if: github.event_name == 'release'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - run: gh workflow run pages.yml --repo "$GITHUB_REPOSITORY" --ref main
+        env:
+          GH_TOKEN: ${{ github.token }}
   build:
+    if: github.event_name != 'release'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -20,6 +34,20 @@ jobs:
         with:
           node-version: '24'
       - run: node site/build.mjs
+      # The apt repository (sesway.com/apt): .deb files of the two newest published releases,
+      # signed with APT_SIGNING_KEY. Without the secret the site is published without it.
+      - name: Build the apt repository
+        env:
+          APT_SIGNING_KEY: ${{ secrets.APT_SIGNING_KEY }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ -z "$APT_SIGNING_KEY" ]; then echo "::notice::APT_SIGNING_KEY is not set; publishing without the apt repository"; exit 0; fi
+          mkdir -p debs
+          for tag in $(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=20" --jq '[.[] | select(.draft or .prerelease | not)][:2][].tag_name'); do
+            gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" --jq '.assets[] | select(.name | test("^sesway_[0-9]+\\.[0-9]+\\.[0-9]+_amd64\\.deb$")) | "\(.name) \(.url)"' |
+              while read -r name url; do curl -fsSL -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/octet-stream" -o "debs/$name" "$url"; done
+          done
+          scripts/apt-repo.sh debs _site/apt
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
           path: _site

@@ -32,6 +32,11 @@ install -m 644 "$root/docs/brand/sesway-256.png" "$deb/usr/share/icons/hicolor/2
 install -m 644 "$root/LICENSE" "$deb/usr/share/doc/sesway/copyright"
 install -d "$deb/etc/apparmor.d"
 install -m 644 "$root/packaging/linux/apparmor-sesway" "$deb/etc/apparmor.d/sesway"
+# The apt repository on sesway.com, so a .deb installed by hand also gets updates through apt.
+install -d "$deb/etc/apt/sources.list.d" "$deb/usr/share/keyrings"
+install -m 644 "$root/packaging/linux/sesway.sources" "$deb/etc/apt/sources.list.d/sesway.sources"
+gpg --dearmor < "$root/packaging/linux/sesway-archive-keyring.asc" > "$deb/usr/share/keyrings/sesway-archive-keyring.gpg"
+chmod 644 "$deb/usr/share/keyrings/sesway-archive-keyring.gpg"
 find "$deb/opt/sesway" -type d -exec chmod 755 {} + ; find "$deb/opt/sesway" -type f -exec chmod 644 {} + ; chmod 755 "$deb/opt/sesway/sesway"
 size=$(du -sk "$deb" | cut -f1)
 cat > "$deb/DEBIAN/control" <<CONTROL
@@ -49,7 +54,7 @@ Description: SSH, SFTP, RDP and PowerShell sessions in one window
  Sesway keeps server profiles, opens SSH terminals with SFTP, Docker and
  Kubernetes tools, and starts RDP sessions in the system RDP client.
 CONTROL
-echo /etc/apparmor.d/sesway > "$deb/DEBIAN/conffiles"
+printf '%s\n' /etc/apparmor.d/sesway /etc/apt/sources.list.d/sesway.sources > "$deb/DEBIAN/conffiles"
 cat > "$deb/DEBIAN/postinst" <<'POSTINST'
 #!/bin/sh
 set -e

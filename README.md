@@ -39,6 +39,16 @@ Requirements: Windows 10 or 11 x64, build 19041 or later.
 
 **Linux (preview).** Every build in [Actions](https://github.com/InserT1k/sesway/actions) produces a `.deb` and a portable `.tar.gz` for x86-64. Install with `sudo apt install ./sesway_VERSION_amd64.deb`, or unpack the archive and run `./sesway`. Needs GTK 4.10+ and WebKitGTK 6 (Ubuntu 24.04+, Debian 13+, Fedora 39+). RDP opens in FreeRDP or Remmina. The .deb adds an AppArmor profile so the WebKitGTK sandbox works on Ubuntu 24.04; the portable archive needs the same profile there (`packaging/linux/apparmor-sesway` with your path). macOS is planned, see [the cross-platform plan](docs/CROSS-PLATFORM.md).
 
+Starting with the first release that includes Linux, Sesway can also be installed from its apt repository (Debian, Ubuntu and derivatives) and then updates with the rest of the system:
+
+```sh
+sudo curl -fsSLo /usr/share/keyrings/sesway-archive-keyring.gpg https://sesway.com/apt/sesway-archive-keyring.gpg
+sudo curl -fsSLo /etc/apt/sources.list.d/sesway.sources https://sesway.com/apt/sesway.sources
+sudo apt update && sudo apt install sesway
+```
+
+A `.deb` installed by hand adds the same repository, so it updates through apt too. Key fingerprint: `5179 C9D8 5997 F2A3 2A0E  AB73 F692 E54B 1BC2 C0C5`.
+
 Sesway was called HostDesk before version 0.11. On first start it moves the HostDesk folders in `%APPDATA%` and `%LOCALAPPDATA%` to Sesway, so profiles, the vault, keys and trusted hosts are kept. Close the old version and back up those folders first.
 
 ## Code signing policy
