@@ -17,9 +17,15 @@ public sealed class RdpCertificateTests
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
         using var server = new RdpListener();
-        var accept = server.Accept(protocol,timeout.Token);
+        async Task Respond()
+        {
+            using var tls = await server.Accept(protocol,timeout.Token);
+            Assert.Equal(0,await tls.ReadAsync(new byte[1],timeout.Token));
+            await tls.ShutdownAsync();
+        }
+        var peer = Respond();
         var cert = await RdpCertificate.Inspect(Profile(server.Port),timeout.Token);
-        using var tls = await accept;
+        await peer;
         Assert.NotNull(cert);
         Assert.Equal(server.Digest,cert.Sha256);
         Assert.Equal("desktop.example.test",cert.Name);
@@ -27,7 +33,6 @@ public sealed class RdpCertificateTests
         Assert.True(cert.ChainError);
         Assert.True(cert.Current);
         Assert.False(cert.Trusted);
-        Assert.Equal(0,await tls.ReadAsync(new byte[1],timeout.Token));
     }
 
     [Fact]

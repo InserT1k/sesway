@@ -60,7 +60,21 @@ public sealed record RdpCertificate(string Sha256, string Name, string Issuer, D
                     ApplicationPolicy = { new Oid("1.3.6.1.5.5.7.3.1") }
                 }
             },ct).ConfigureAwait(false);
-            await tls.ShutdownAsync().WaitAsync(ct).ConfigureAwait(false);
+            // Let the peer finish the close handshake. Closing a socket while
+            // Schannel is still sending TLS tickets can otherwise send TCP RST.
+            using var closing = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            closing.CancelAfter(TimeSpan.FromMilliseconds(500));
+            try
+            {
+                await tls.ShutdownAsync().WaitAsync(closing.Token).ConfigureAwait(false);
+                await tls.ReadAsync(new byte[1],closing.Token).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is IOException or OperationCanceledException)
+            {
+                // The authenticated TLS handshake is complete. Peers sometimes
+                // drop the transport instead of sending a reciprocal close_notify.
+            }
+            token.ThrowIfCancellationRequested();
             return presented;
         }
         catch (Exception ex) when (ex is IOException or AuthenticationException or SocketException or OperationCanceledException or CryptographicException)
