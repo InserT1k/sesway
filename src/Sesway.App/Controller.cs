@@ -52,7 +52,7 @@ internal interface IDesktop
     void TrustRdp(string host,string sha256) { }
     void ForgetRdp(string host,string sha256) { }
     Task Embed(string id, Profile profile, RdpCredential credential, Action connected, CancellationToken token, Func<Task> loggedIn, Action<string> phase) => throw new NotSupportedException();
-    void Position(string id, int x, int y, int width, int height) { }
+    void Position(string id, int x, int y, int width, int height, IReadOnlyList<(int X,int Y,int Width,int Height)> over) { }
     PasswordSafe Passwords { get; }
     bool IsLocked => Passwords.Locked;
     void Lock() => Passwords.Dispose();
@@ -645,7 +645,16 @@ internal sealed class Controller(Store store, string local, Action<object> send,
                     break;
                 case "rdpBounds":
                     int Coord(string key) => Math.Clamp(message.GetProperty(key).GetInt32(),0,32768);
-                    desktop.Position(id,Coord("x"),Coord("y"),Coord("width"),Coord("height"));
+                    // Page menus and dialogs that lie over the remote screen.
+                    var over = new List<(int X,int Y,int Width,int Height)>();
+                    if (message.TryGetProperty("holes",out var holes) && holes.ValueKind == JsonValueKind.Array)
+                        foreach (var hole in holes.EnumerateArray().Take(8))
+                            if (hole.ValueKind == JsonValueKind.Object && hole.TryGetProperty("x",out var hx) && hx.TryGetInt32(out var left)
+                                && hole.TryGetProperty("y",out var hy) && hy.TryGetInt32(out var top)
+                                && hole.TryGetProperty("width",out var hw) && hw.TryGetInt32(out var holeWidth)
+                                && hole.TryGetProperty("height",out var hh) && hh.TryGetInt32(out var holeHeight) && holeWidth > 0 && holeHeight > 0)
+                                over.Add((Math.Clamp(left,0,32768),Math.Clamp(top,0,32768),Math.Min(holeWidth,32768),Math.Min(holeHeight,32768)));
+                    desktop.Position(id,Coord("x"),Coord("y"),Coord("width"),Coord("height"),over);
                     break;
                 case "rdp":
                     var profile = LaunchProfile();

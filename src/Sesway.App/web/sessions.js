@@ -223,23 +223,34 @@ export function status() {
 setInterval(status, 1000);
 
 let lastBounds = '';
+let placing = 0;
 function placeRdp() {
   if (!state) return;
   let rect;
   if (active?.profile.rdp && (active.status === 'connected' || (active.status === 'connecting' && active.showScreen)) &&
-      !$('dialog[open],.context') && !(innerWidth <= 768 && !$('#side').hidden)) {
+      !(innerWidth <= 768 && !$('#side').hidden)) {
     rect = active.screen.getBoundingClientRect();
   }
+  // Menus and dialogs over the remote screen are cut out of it, so the screen stays visible around them.
+  const holes = rect ? [...document.querySelectorAll('dialog[open],.context')].map(node => node.getBoundingClientRect())
+    .filter(r => r.width && r.height && r.right > rect.left && r.left < rect.right && r.bottom > rect.top && r.top < rect.bottom)
+    .slice(0,8).map(r => ({ x:Math.floor(r.x), y:Math.floor(r.y), width:Math.ceil(r.width)+1, height:Math.ceil(r.height)+1 })) : [];
   const area = { id:rect ? active.id : '', x:Math.round(rect?.x || 0), y:Math.round(rect?.y || 0),
-    width:Math.round(rect?.width || 0), height:Math.round(rect?.height || 0) };
+    width:Math.round(rect?.width || 0), height:Math.round(rect?.height || 0), holes };
   const stamp = JSON.stringify(area);
   if (stamp === lastBounds) return;
   lastBounds = stamp;
   call('rdpBounds',area).catch(notify);
 }
+// Menus are placed after they are added, so measure on the next frame as well.
+function queuePlace() {
+  placeRdp();
+  cancelAnimationFrame(placing);
+  placing = requestAnimationFrame(placeRdp);
+}
 new MutationObserver(() => {
-  if (active?.profile.rdp) placeRdp();
-}).observe(document.body,{ childList:true,subtree:true,attributes:true,attributeFilter:['open','hidden'] });
+  if (active?.profile.rdp) queuePlace();
+}).observe(document.body,{ childList:true,subtree:true,attributes:true,attributeFilter:['open','hidden','style'] });
 window.addEventListener('resize',placeRdp);
 // Keep the terminal mounted at its real size while connecting. The RDP HWND
 // is shown on login or when the operator explicitly opens the sign-in screen.

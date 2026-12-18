@@ -24,15 +24,18 @@ internal sealed class EmbeddedRdp(Grid root)
     private System.Windows.Threading.DispatcherTimer? resize;
     private string visible = "";
     private Rect bounds;
+    // Menus and dialogs of the page that lie over the remote screen, in the same units as bounds.
+    private Rect[] holes = [];
     public bool Locked { get; set; }
 
     [DllImport("user32.dll")]
     private static extern bool SetWindowPos(IntPtr hwnd,IntPtr after,int x,int y,int cx,int cy,uint flags);
 
-    public void Position(string id,int x,int y,int width,int height)
+    public void Position(string id,int x,int y,int width,int height,IReadOnlyList<Rect>? over = null)
     {
         visible = id;
         bounds = new(x,y,width,height);
+        holes = over?.Take(8).ToArray() ?? [];
         Refresh();
         if (!resizers.ContainsKey(id) || width < 200 || height < 200) return;
         // Ask the server for a matching desktop once the tab stops changing size.
@@ -97,6 +100,7 @@ internal sealed class EmbeddedRdp(Grid root)
     [DllImport("gdi32.dll")] private static extern bool DeleteObject(IntPtr value);
     [StructLayout(LayoutKind.Sequential)] private struct Bounds { public int Left, Top, Right, Bottom; }
     private string clipped = "";
+    private string covered = "";
 
     // WebView2 composes its page with DirectComposition, which DWM draws above sibling child
     // windows whatever their z-order. Cut the visible RDP rectangle out of the WebView2
@@ -111,15 +115,49 @@ internal sealed class EmbeddedRdp(Grid root)
             return;
         }
         int x = hole.Left - page.Left, y = hole.Top - page.Top, right = hole.Right - page.Left, bottom = hole.Bottom - page.Top;
-        var key = $"{x},{y},{right},{bottom}";
-        if (key == clipped) return;
-        // A region far larger than any window, so resizing the window never clips the page.
-        var region = CreateRectRgn(-32768,-32768,32767,32767);
-        var cut = CreateRectRgn(x,y,right,bottom);
-        CombineRgn(region,region,cut,4); // RGN_DIFF
-        DeleteObject(cut);
-        if (SetWindowRgn(web.Handle,region,true) == 0) DeleteObject(region);
-        else clipped = key;
+        // Page menus and dialogs over the remote screen stay on the page: they are cut out of
+        // the RDP window and left in the WebView2 window, so the remote screen stays visible
+        // around them instead of going blank.
+        var scale = PresentationSource.FromVisual(root)?.CompositionTarget?.TransformToDevice.M11 ?? 1;
+        var over = holes.Select(r => (
+                Left: Math.Max(x,(int)Math.Floor(r.X*scale)), Top: Math.Max(y,(int)Math.Floor(r.Y*scale)),
+                Right: Math.Min(right,(int)Math.Ceiling(r.Right*scale)), Bottom: Math.Min(bottom,(int)Math.Ceiling(r.Bottom*scale))))
+            .Where(r => r.Left < r.Right && r.Top < r.Bottom).ToArray();
+        var key = $"{x},{y},{right},{bottom}" + string.Concat(over.Select(r => $";{r.Left},{r.Top},{r.Right},{r.Bottom}"));
+        if (key != clipped)
+        {
+            // A region far larger than any window, so resizing the window never clips the page.
+            var region = CreateRectRgn(-32768,-32768,32767,32767);
+            var cut = CreateRectRgn(x,y,right,bottom);
+            foreach (var r in over) Subtract(cut,r.Left,r.Top,r.Right,r.Bottom);
+            CombineRgn(region,region,cut,4); // RGN_DIFF
+            DeleteObject(cut);
+            if (SetWindowRgn(web.Handle,region,true) == 0) DeleteObject(region);
+            else clipped = key;
+        }
+        // Keyed by window: a parked session keeps its cut until it is shown again.
+        var local = host.Handle + string.Concat(over.Select(r => $";{r.Left-x},{r.Top-y},{r.Right-x},{r.Bottom-y}"));
+        if (local == covered) return;
+        covered = local;
+        if (over.Length == 0)
+        {
+            SetWindowRgn(host.Handle,IntPtr.Zero,true);
+            return;
+        }
+        var screen = CreateRectRgn(0,0,right-x,bottom-y);
+        foreach (var r in over) Subtract(screen,r.Left-x,r.Top-y,r.Right-x,r.Bottom-y);
+        if (SetWindowRgn(host.Handle,screen,true) == 0)
+        {
+            DeleteObject(screen);
+            covered = "";
+        }
+    }
+
+    private static void Subtract(IntPtr region,int left,int top,int right,int bottom)
+    {
+        var part = CreateRectRgn(left,top,right,bottom);
+        CombineRgn(region,region,part,4); // RGN_DIFF
+        DeleteObject(part);
     }
 
     public void Refresh()

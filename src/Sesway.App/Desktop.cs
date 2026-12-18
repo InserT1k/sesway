@@ -18,7 +18,8 @@ internal sealed class Desktop(Window window, EmbeddedRdp rdp, PasswordSafe passw
     public PasswordSafe Passwords => passwords;
     public bool IsLocked => appLock.IsLocked;
     public void Lock() => appLock.Lock();
-    public void Position(string id,int x,int y,int width,int height) => rdp.Position(id,x,y,width,height);
+    public void Position(string id,int x,int y,int width,int height,IReadOnlyList<(int X,int Y,int Width,int Height)> over)
+        => rdp.Position(id,x,y,width,height,[.. over.Select(r => new Rect(r.X,r.Y,r.Width,r.Height))]);
     public Task Embed(string id, Sesway.Core.Profile profile, RdpCredential credential, Action connected, CancellationToken token, Func<Task> loggedIn, Action<string> phase)
         => rdp.Run(id,profile,credential,connected,token,loggedIn,phase:phase);
 
