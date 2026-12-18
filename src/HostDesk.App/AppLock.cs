@@ -10,7 +10,7 @@ using Microsoft.Win32;
 namespace HostDesk.App;
 
 internal sealed class AppLock(Grid root, FrameworkElement browser, EmbeddedRdp rdp, PasswordSafe safe,
-    Store store, Func<string,string> translate)
+    Store store, Func<string,string> translate, System.Text.Json.JsonElement palette)
 {
     [StructLayout(LayoutKind.Sequential)]
     private struct InputInfo { public uint Size,Time; }
@@ -72,25 +72,35 @@ internal sealed class AppLock(Grid root, FrameworkElement browser, EmbeddedRdp r
         finally { safe.Dispose(); }
         Locking?.Invoke();
         var field = new PasswordBox { Height = 36, Padding = new Thickness(8), MaxLength = 1024 };
-        var submit = new Button { Content = translate("unlock"), Height = 36, Margin = new Thickness(0,12,0,0), IsDefault = true };
-        var error = new TextBlock { Foreground = Brushes.LightCoral, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0,8,0,0) };
+        System.Windows.Automation.AutomationProperties.SetName(field,translate("master"));
+        var submit = new Button { Content = translate("unlock"), Margin = new Thickness(0,12,0,0), IsDefault = true };
+        submit.SetResourceReference(Control.BackgroundProperty,"button.primary.bg");
+        submit.SetResourceReference(Control.ForegroundProperty,"button.primary.text");
+        submit.BorderBrush = Brushes.Transparent;
+        var error = new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0,8,0,0) };
         var panel = new StackPanel { Width = 280, VerticalAlignment = VerticalAlignment.Center };
-        panel.Children.Add(new TextBlock { Text = "HostDesk", FontWeight = FontWeights.SemiBold,
-            FontSize = 28, Foreground = Brushes.MediumAquamarine });
-        panel.Children.Add(new TextBlock { Text = translate("master"), Margin = new Thickness(0,20,0,6), Foreground = Brushes.White });
+        var title = new TextBlock { Text = "HostDesk", FontWeight = FontWeights.SemiBold, FontSize = 28 };
+        title.SetResourceReference(TextBlock.ForegroundProperty,"accent");
+        var prompt = new TextBlock { Text = translate("master"), Margin = new Thickness(0,20,0,6) };
+        prompt.SetResourceReference(TextBlock.ForegroundProperty,"text.primary");
+        error.SetResourceReference(TextBlock.ForegroundProperty,"error");
+        panel.Children.Add(title);
+        panel.Children.Add(prompt);
         panel.Children.Add(field);
         panel.Children.Add(submit);
         panel.Children.Add(error);
         var close = new Button { Content = translate("close"), HorizontalAlignment = HorizontalAlignment.Right,
             VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(12), Padding = new Thickness(12,5,12,5) };
         close.Click += (_,_) => Application.Current.MainWindow.Close();
-        overlay = new Grid { Background = new SolidColorBrush(Color.FromRgb(22,25,29)), Children = { panel,close } };
+        overlay = new Grid { Children = { panel,close } };
+        AppDialog.ApplyPalette(overlay,palette.GetProperty(store.Current.Theme));
+        overlay.SetResourceReference(Panel.BackgroundProperty,"surface.1");
         root.Children.Add(overlay);
         field.Focus();
         submit.Click += async (_,_) => await Unlock(false);
         if (ticket != null)
         {
-            var hello = new Button { Content="Windows Hello", Height=36, Margin=new Thickness(0,8,0,0) };
+            var hello = new Button { Content="Windows Hello", Margin=new Thickness(0,8,0,0) };
             hello.Click += async (_,_) => await Unlock(true);
             panel.Children.Add(hello);
         }

@@ -31,6 +31,10 @@ public partial class App : Application
     private WebView2 view = null!;
     private Controller controller = null!;
     private bool exiting;
+    private bool confirmingExit;
+    private JsonElement palette;
+    private Dictionary<string,string> uk = [], en = [];
+    private string Text(string key) => (store.Current.Language == "en" ? en : uk)[key];
     private EmbeddedRdp rdp = null!;
     private AppLock appLock = null!;
 
@@ -47,22 +51,23 @@ public partial class App : Application
         try
         {
             await Task.Run(VerifyInterface);
-            messages = await Read<Dictionary<string,string>>("uk.json");
+            messages = uk = await Read<Dictionary<string,string>>("uk.json");
+            en = await Read<Dictionary<string,string>>("en.json");
+            palette = await Read<JsonElement>("tokens.json");
             Directory.CreateDirectory(Local);
             try { instance = File.Open(Path.Combine(Local, "instance"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None); }
             catch (IOException) { Stop("running"); return; }
             await Task.Run(() => store.Load(() => Dispatcher.Invoke(() =>
-                MessageBox.Show(messages["recover"], "HostDesk", MessageBoxButton.YesNo,
-                    MessageBoxImage.Warning, MessageBoxResult.No) == MessageBoxResult.Yes)));
-            messages = await Read<Dictionary<string,string>>(store.Current.Language + ".json");
+                new AppDialog(null,palette.GetProperty("dark"),Text("recoverTitle"),Text("recover"),
+                    Text("recoverAction"),Text("cancel")).ShowDialog() == true)));
+            messages = store.Current.Language == "en" ? en : uk;
             // Do not inherit debug pipes, browser flags or a different browser/profile directory.
             foreach (var key in new[] { "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS","WEBVIEW2_PIPE_FOR_SCRIPT_DEBUGGER",
                 "WEBVIEW2_WAIT_FOR_SCRIPT_DEBUGGER","WEBVIEW2_BROWSER_EXECUTABLE_FOLDER","WEBVIEW2_USER_DATA_FOLDER" })
                 Environment.SetEnvironmentVariable(key,null);
             var runtime = await Task.Run(() => BundledBrowser.Prepare(AppContext.BaseDirectory));
             CoreWebView2Environment.GetAvailableBrowserVersionString(runtime);
-            var colors = await Read<JsonElement>("tokens.json");
-            var background = colors.GetProperty(store.Current.Theme).GetProperty("surface.1").GetString()!;
+            var background = palette.GetProperty(store.Current.Theme).GetProperty("surface.1").GetString()!;
             var color = Color.FromArgb(Convert.ToInt32(background[1..], 16) | unchecked((int)0xff000000));
             view = new WebView2 { DefaultBackgroundColor = color, AllowExternalDrop = true };
             var root = new Grid { Children = { view } };
@@ -70,9 +75,7 @@ public partial class App : Application
             var passwords = new PasswordSafe(Local,
                 bytes => ProtectedData.Protect(bytes,null,DataProtectionScope.CurrentUser),
                 bytes => ProtectedData.Unprotect(bytes,null,DataProtectionScope.CurrentUser));
-            var uk = await Read<Dictionary<string,string>>("uk.json");
-            var en = await Read<Dictionary<string,string>>("en.json");
-            appLock = new AppLock(root,view,rdp,passwords,store,key => (store.Current.Language == "uk" ? uk : en)[key]);
+            appLock = new AppLock(root,view,rdp,passwords,store,Text,palette);
             MainWindow = new Window
             {
                 Title = "HostDesk", Width = 1280, Height = 800, MinWidth = 390, MinHeight = 480,
@@ -138,8 +141,20 @@ public partial class App : Application
             {
                 if (exiting) return;
                 args.Cancel = true;
-                if (controller.Active && MessageBox.Show(MainWindow, messages[controller.Unsaved ? "closeDirty" : "closeAll"], "HostDesk",
-                    MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes) return;
+                if (confirmingExit) return;
+                if (controller.Active)
+                {
+                    confirmingExit = true;
+                    try
+                    {
+                        var dirty = controller.Unsaved;
+                        var dialog = new AppDialog(MainWindow,palette.GetProperty(store.Current.Theme),
+                            Text("exitTitle"),Text(dirty ? "exitDirty" : "exitSessions"),
+                            Text(dirty ? "exitDiscard" : "exitAction"),Text("cancel"));
+                        if (dialog.ShowDialog() != true || (!dirty && controller.Unsaved)) return;
+                    }
+                    finally { confirmingExit = false; }
+                }
                 exiting = true;
                 await Task.Yield();
                 await controller.Stop();
@@ -291,7 +306,16 @@ public partial class App : Application
 
     private void Stop(string code)
     {
-        MessageBox.Show(messages.GetValueOrDefault(code, "HostDesk"), "HostDesk", MessageBoxButton.OK, MessageBoxImage.Error);
+        var body = messages.GetValueOrDefault(code,"HostDesk");
+        try
+        {
+            new AppDialog(MainWindow,palette.GetProperty(store.Current.Theme),Text("startupTitle"),body,Text("close"),null).ShowDialog();
+        }
+        catch
+        {
+            // Even a damaged or unverifiable interface must be able to report startup failure.
+            MessageBox.Show(body,"HostDesk",MessageBoxButton.OK,MessageBoxImage.Error);
+        }
         Shutdown(1);
     }
 

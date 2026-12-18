@@ -95,6 +95,8 @@ public partial class App
             using (var listener = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback,0))
             using (var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(18)))
             {
+                // The connection animation is in WebView2 until login completes.
+                rdp.Position("",0,0,0,0);
                 listener.Start();
                 var port = ((System.Net.IPEndPoint)listener.LocalEndpoint).Port;
                 var connect = rdp.Run("test",new HostDesk.Core.Profile("test","127.0.0.1","fixture",port,
@@ -104,6 +106,7 @@ public partial class App
                 using (var client = await accepted)
                 {
                     await client.GetStream().ReadExactlyAsync(new byte[1],deadline.Token);
+                    rdp.Position("test",300,110,640,480);
                     listener.Stop();
                 }
                 try { await connect; throw new InvalidOperationException("Unauthenticated desktop accepted."); }
@@ -140,6 +143,37 @@ public partial class App
                     await web.ExecuteScriptAsync($"if (!document.body.classList.contains('{theme}')) document.querySelector('#bar button[title*=\"Ctrl+Shift+L\"]').click()");
                     await WaitFor($"document.body.classList.contains('{theme}') && innerWidth <= {width} && document.documentElement.scrollWidth <= innerWidth");
                     await Task.Delay(350);
+                    if (width == 390)
+                    {
+                        step = "Cancel themed window close · " + theme;
+                        var check = Dispatcher.InvokeAsync(() =>
+                        {
+                            var dialog = MainWindow.OwnedWindows.OfType<AppDialog>().Single();
+                            try
+                            {
+                                if (dialog.Accept.IsDefault || !dialog.Cancel.IsCancel ||
+                                    dialog.Heading.Text != Text("exitTitle") || dialog.Description.Text != Text("exitSessions") ||
+                                    dialog.Width > MainWindow.ActualWidth || dialog.ActualHeight > MainWindow.ActualHeight)
+                                    throw new InvalidOperationException("Invalid confirmation layout or action.");
+                                var bg = (System.Windows.Media.SolidColorBrush)dialog.Accept.Background;
+                                if (!bg.Color.ToString().EndsWith(palette.GetProperty(theme).GetProperty("button.danger.bg").GetString()![1..],
+                                        StringComparison.OrdinalIgnoreCase))
+                                    throw new InvalidOperationException("Unexpected dialog palette.");
+                                var image = new System.Windows.Media.Imaging.RenderTargetBitmap((int)dialog.ActualWidth,
+                                    (int)Math.Ceiling(dialog.ActualHeight),96,96,System.Windows.Media.PixelFormats.Pbgra32);
+                                image.Render(dialog);
+                                var encoder = new System.Windows.Media.Imaging.PngBitmapEncoder();
+                                encoder.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(image));
+                                using var png = File.Create(Path.Combine(Report,"exit-"+theme+".png"));
+                                encoder.Save(png);
+                            }
+                            finally { dialog.DialogResult = false; }
+                        },System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+                        MainWindow.Close();
+                        await check.Task;
+                        if (exiting || !controller.Active) throw new InvalidOperationException("Close cancelled a live session.");
+                        step = $"{theme}-{width}";
+                    }
                     await using var output = File.Create(Path.Combine(Report,step + ".png"));
                     await web.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png,output);
                 }
