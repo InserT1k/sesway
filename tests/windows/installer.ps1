@@ -16,7 +16,7 @@ function Assert-Language([string]$Expected) {
     if ($value -ne $Expected) { throw "Installer language is '$value', expected '$Expected'." }
 }
 function Assert-BundledRuntimes {
-    foreach ($file in 'Sesway.App.exe','coreclr.dll','hostfxr.dll','WebView2Runtime\msedgewebview2.exe') {
+    foreach ($file in 'Sesway.App.exe','wpfgfx_cor3.dll','WebView2Loader.dll','web\index.html','WebView2Runtime\msedgewebview2.exe') {
         if (!(Test-Path (Join-Path $installed $file) -PathType Leaf)) { throw "Installed payload is missing $file." }
     }
     $permissions = (Get-Acl "$installed\WebView2Runtime").GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier])

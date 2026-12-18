@@ -1,5 +1,6 @@
 $ErrorActionPreference = 'Stop'
-dotnet build src/Sesway.App --no-restore -c Release -p:WindowsSmoke=true -o artifacts/native-test
+# Publish the smoke variant like a release, so the test runs the same single-file layout.
+dotnet publish src/Sesway.App --no-restore -c Release -p:WindowsSmoke=true -o artifacts/native-test
 if ($LASTEXITCODE) { throw 'Smoke build failed' }
 Copy-Item -LiteralPath 'artifacts/app/WebView2Runtime' -Destination 'artifacts/native-test/WebView2Runtime' -Recurse
 Copy-Item -LiteralPath 'artifacts/app/webview2-runtime.json' -Destination 'artifacts/native-test/'

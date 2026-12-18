@@ -2,7 +2,7 @@ param([Parameter(Mandatory)][string]$Version)
 $ErrorActionPreference = 'Stop'
 if ($Version -notmatch '^\d+\.\d+\.\d+$') { throw 'Expected numeric SemVer' }
 $publish = (Resolve-Path artifacts/app).Path
-foreach ($file in 'Sesway.App.exe','coreclr.dll','hostfxr.dll','WebView2Runtime\msedgewebview2.exe','webview2-runtime.json') {
+foreach ($file in 'Sesway.App.exe','wpfgfx_cor3.dll','WebView2Loader.dll','web\index.html','WebView2Runtime\msedgewebview2.exe','webview2-runtime.json') {
     if (!(Test-Path (Join-Path $publish $file) -PathType Leaf)) { throw "Package payload is missing $file." }
 }
 $mode = 'unsigned'

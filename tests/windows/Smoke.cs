@@ -69,10 +69,11 @@ public partial class App
                 var expected = Path.Combine(AppContext.BaseDirectory,"WebView2Runtime","msedgewebview2.exe");
                 if (!string.Equals(browser.MainModule?.FileName,expected,StringComparison.OrdinalIgnoreCase))
                     throw new InvalidOperationException("WebView2 did not start from the bundled folder.");
-                var coreclr = System.Diagnostics.Process.GetCurrentProcess().Modules
-                    .Cast<System.Diagnostics.ProcessModule>().FirstOrDefault(module => module.ModuleName == "coreclr.dll");
-                if (!string.Equals(coreclr?.FileName,Path.Combine(AppContext.BaseDirectory,"coreclr.dll"),StringComparison.OrdinalIgnoreCase))
-                    throw new InvalidOperationException(".NET did not start from the bundled folder.");
+                // Single-file publish: .NET is linked into Sesway.App.exe, so no separate runtime may be loaded.
+                var runtime = System.Diagnostics.Process.GetCurrentProcess().Modules
+                    .Cast<System.Diagnostics.ProcessModule>().FirstOrDefault(module => module.ModuleName is "coreclr.dll" or "hostfxr.dll");
+                if (runtime != null || typeof(object).Assembly.Location.Length != 0)
+                    throw new InvalidOperationException(".NET did not start from the single-file executable.");
             }
             await WaitFor("document.querySelector('#empty h1') && !document.body.hidden");
             step = "Offline CodeMirror and native resource counters";
