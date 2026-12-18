@@ -61,10 +61,10 @@ internal sealed class KeyProtector
             Account = account,
             Label = "Sesway local data key",
             Description = "Protects Sesway profiles and passwords on this Mac",
-            Accessible = SecAccessible.WhenUnlockedThisDeviceOnly,
-            Synchronizable = false,
             ValueData = NSData.FromArray(created),
         };
+        // The login (file-based) Keychain: it never syncs to iCloud, and an app without an Apple
+        // team ID cannot use the data-protection Keychain.
         var added = SecKeyChain.Add(record);
         if (added != SecStatusCode.Success) throw new IOException("keychain " + added);
         var check = SecKeyChain.QueryAsData(Query(account),false,out status);
