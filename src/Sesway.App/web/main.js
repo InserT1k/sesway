@@ -68,30 +68,35 @@ async function edit(profile = {},preset = '') {
   if (policy.disableProfiles || profile.shared) return notify('managedPolicy');
   const fields = el('div','fields');
   const advanced = el('div','fields');
-  const details = el('details','',el('summary','',t('advanced')),advanced);
+  const details = el('details','more',el('summary','',t('advanced')),advanced);
   const controls = {};
   const errors = {};
+  const hints = { name:t('nameHint'), host:t('hostHint'), group:t('noFolder') };
   function add(parent, key, fallback = '', range = null, wide = false) {
     const value = profile[key] ?? fallback;
     const field = key === 'auth' ? select({ password:t('password'), key:t('key'), managed:t('managed'), agent:t('agent'), interactive:t('interactive') },value)
       : input(key,value,range ? 'number' : 'text');
     if (range) [field.min, field.max] = range;
+    // The label already names the field; a placeholder only earns its place with an example.
+    if (field.tagName === 'INPUT') field.placeholder = hints[key] || '';
     field.required = range != null || ['name','host','user'].includes(key);
     controls[key] = field;
     errors[key] = el('small','error');
     parent.append(el('label',wide ? 'wide' : '',t(key),field,errors[key]));
   }
-  add(fields,'name','',null,true);
-  add(fields,'host');
-  add(fields,'port',22,[1,65535]);
+  add(fields,'name');
+  add(fields,'group');
+  // Address and port share one row; the port only needs room for five digits.
+  const endpoint = el('div','endpoint wide');
+  add(endpoint,'host');
+  add(endpoint,'port',22,[1,65535]);
+  fields.append(endpoint);
   add(fields,'user');
   add(fields,'auth','password');
   const keys = await call('keys');
   const managed = select(Object.fromEntries(keys.map(k => [k.id,k.name + ' · ' + k.fingerprint.slice(7,18)])),profile.keyId ?? keys[0]?.id);
   const keyField = el('label','wide',t('managed'),managed);
   fields.append(keyField);
-
-  add(fields,'group','',null,true);
   const list = el('datalist');
   list.id = 'folders';
   for (const folder of state.folders) list.append(new Option(folder));
@@ -107,8 +112,7 @@ async function edit(profile = {},preset = '') {
   const password = input(saved ? 'keepSecret' : 'askLater','','password');
   const passwordLabel = el('span');
   const secretField = el('label','wide',passwordLabel,password);
-  fields.insertBefore(pathField,controls.group.parentElement);
-  fields.insertBefore(secretField,controls.group.parentElement);
+  fields.append(pathField,secretField);
   controls.auth.onchange = () => {
     const ssh = kind.value === 'ssh';
     keyField.hidden = controls.auth.value !== 'managed' || !ssh;
@@ -117,7 +121,7 @@ async function edit(profile = {},preset = '') {
     passwordLabel.textContent = t(ssh && controls.auth.value !== 'password' ? 'savePhrase' : 'savePassword');
   };
   add(advanced,'tags');
-  add(advanced,'note');
+  add(advanced,'note','',null,true);
   add(advanced,'directory','.',null,true);
   add(advanced,'keepAlive',30,[0,3600]);
   add(advanced,'timeout',20,[1,300]);
@@ -164,6 +168,8 @@ async function edit(profile = {},preset = '') {
   ssl.checked = ps?.ssl ?? true;
   const auth = select({ Default:'Default',Kerberos:'Kerberos',Negotiate:'Negotiate' },ps?.authentication || 'Default');
   const config = input('configuration',ps?.configuration);
+  folder.placeholder = '';
+  config.placeholder = t('optional');
   const remoting = el('div','fields wide',el('label','',t('authentication'),auth),
     el('label','',t('configuration'),config),el('label','row wide',ssl,t('ssl')));
   const shellForm = el('div','fields',el('label','',t('folder'),folder),el('label','',t('shell'),shell),remoting);
@@ -177,9 +183,10 @@ async function edit(profile = {},preset = '') {
       : input(name,value,checkbox ? 'checkbox' : typeof value === 'number' ? 'number' : 'text');
     if (checkbox) field.checked = value;
     if (field.type === 'number') { field.min = 200; field.max = 8192; field.required = true; }
+    if (field.type === 'text') field.placeholder = name === 'domain' || name === 'gateway' ? t('optional') : '';
     options[name] = field;
     const container = name === 'domain' ? fields : remote;
-    container.append(checkbox ? el('label','row wide',field,t(name)) : el('label','',t(name),field));
+    container.append(checkbox ? el('label','row wide',field,t(name)) : el('label',name === 'gateway' ? 'wide' : '',t(name),field));
   }
   function toggleProtocol() {
     controls.auth.onchange();
@@ -196,7 +203,7 @@ async function edit(profile = {},preset = '') {
     shellForm.hidden = !kind.value.endsWith('PS');
     remoting.hidden = kind.value !== 'remotePS';
     controls.user.parentElement.hidden = !shellForm.hidden || !linux.root.hidden;
-    controls.host.parentElement.hidden = controls.port.parentElement.hidden = kind.value === 'localPS' || !linux.root.hidden;
+    endpoint.hidden = controls.host.parentElement.hidden = controls.port.parentElement.hidden = kind.value === 'localPS' || !linux.root.hidden;
     controls.scrollback.parentElement.hidden = !remote.hidden;
     sshOptions.hidden = kind.value !== 'ssh';
     for (const key of ['auth','directory','keepAlive','timeout','startupCommand'])
@@ -206,7 +213,7 @@ async function edit(profile = {},preset = '') {
   options.external.onchange = toggleProtocol;
   controls.auth.addEventListener('change',() => { password.value = ''; });
   password.autocomplete = 'new-password';
-  const help = el('p','hint');
+  const help = el('p','hint protocolHint');
   const protocols = el('div','protocols');
   kind.hidden = true;
   for (const option of kind.options) {
@@ -222,7 +229,7 @@ async function edit(profile = {},preset = '') {
   else toggleProtocol();
   const generalError = el('p','error');
   const result = await modal(profile.id ? 'edit' : 'new',[kind,protocols,help,fields,shellForm,linux.root,details,generalError],
-    [['cancel',''],['save','save','primary'],['saveConnect','launch','submit']],controls.name,async () => {
+    [['cancel','','quiet'],['save','save','submit'],['saveConnect','launch','primary']],controls.name,async () => {
       const next = { ...profile,rdp:null,powerShell:null,wsl:null,keyId:null };
       next.keyPath = pathField.hidden ? '' : keyPath.value.trim();
       if (next.keyPath && !/^(?:[a-z]:[\\/]|\/(?!\/))/i.test(next.keyPath)) {

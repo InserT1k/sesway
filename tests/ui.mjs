@@ -68,7 +68,7 @@ try {
   }
   const menu = text => page.getByRole('menuitem',{ name:text,exact:true }).click();
   const tree = page.locator('#tree');
-  const nameField = () => page.getByPlaceholder('Назва',{ exact:true });
+  const nameField = () => page.getByRole('textbox',{ name:'Назва',exact:true });
   await capture('home');
   await page.evaluate(async () => {
     const {openTab} = await import('/sessions.js');
@@ -160,7 +160,7 @@ try {
   await click('Новий профіль');
   await capture('editor');
   for (const [name,value] of Object.entries({ Назва:'web-01', Адреса:'127.0.0.1', Користувач:'fixture', Порт:String(port) }))
-    await page.getByPlaceholder(name,{ exact:true }).fill(value);
+    await page.getByRole(name === 'Порт' ? 'spinbutton' : 'textbox',{ name,exact:true }).fill(value);
   await click('Зберегти');
   await tree.locator('.item').dragTo(tree.getByText('Production'));
   await tree.locator('details').filter({hasText:'Production'}).getByText('web-01').waitFor();
@@ -641,10 +641,11 @@ try {
   assert.equal(await page.locator('input[type=password]').count(),0);
   await page.locator('#tabs > button').click();
   await page.locator('.launchers button').nth(1).click();
-  await page.getByPlaceholder('Name',{exact:true}).fill('desktop-lab');
-  await page.locator('dialog .fields input').nth(1).fill('localhost');
-  assert.equal(await page.locator('dialog .fields input').nth(2).inputValue(),'3389');
-  await page.locator('dialog .fields input').nth(3).fill('fixture');
+  await page.getByRole('textbox',{name:'Name',exact:true}).fill('desktop-lab');
+  await page.getByRole('textbox',{name:'Host',exact:true}).fill('localhost');
+  assert.equal(await page.getByRole('spinbutton',{name:'Port',exact:true}).inputValue(),'3389');
+  await page.getByRole('textbox',{name:'User',exact:true}).fill('fixture');
+  await capture('rdp-profile');
   assert.equal(await page.locator('dialog input[type=password]:visible').count(),0);
   await click('Save and connect');
   await page.locator('.remoteDesktop').waitFor();
@@ -684,9 +685,9 @@ try {
   // private CA, confirm one-time use, remember the certificate, then rotate it.
   await page.locator('#tabs > button').click();
   await page.locator('.launchers button').nth(1).click();
-  await page.getByPlaceholder('Name',{exact:true}).fill('private-lab');
-  await page.locator('dialog .fields input').nth(1).fill('localhost');
-  await page.locator('dialog .fields input').nth(3).fill('fixture');
+  await page.getByRole('textbox',{name:'Name',exact:true}).fill('private-lab');
+  await page.getByRole('textbox',{name:'Host',exact:true}).fill('localhost');
+  await page.getByRole('textbox',{name:'User',exact:true}).fill('fixture');
   await click('Save and connect');
   await signIn.fill(randomBytes(12).toString('hex'));
   await page.getByText('Save to vault after sign-in',{exact:true}).click();
@@ -738,7 +739,7 @@ try {
   await page.locator('#tabs > button').click();
   await page.locator('#empty .primary').click();
   await page.locator('.protocols').getByText('WSL').click();
-  await page.getByPlaceholder('Name',{exact:true}).fill('Debian work');
+  await page.getByRole('textbox',{name:'Name',exact:true}).fill('Debian work');
   await page.getByLabel('Distribution',{exact:true}).selectOption('Debian');
   await page.getByPlaceholder('Default user').fill('alice');
   await page.getByPlaceholder('/home/user').fill('relative');
