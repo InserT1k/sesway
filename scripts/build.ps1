@@ -5,7 +5,7 @@ Set-Location (Split-Path -Parent $PSScriptRoot)
 if (![Environment]::Is64BitOperatingSystem) { throw 'Windows x64 required.' }
 foreach ($tool in 'dotnet','node','npm.cmd') {
     if (!(Get-Command $tool -ErrorAction SilentlyContinue)) {
-        throw "Missing $tool. Install the prerequisites in README.md and reopen PowerShell."
+        throw "Missing $tool. Install the prerequisites in CONTRIBUTING.md and reopen PowerShell."
     }
 }
 function Invoke-SeswayStep {

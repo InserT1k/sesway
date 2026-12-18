@@ -25,7 +25,34 @@ On Windows, the quickest way is:
 .\scripts\build.ps1 -Run
 ```
 
-The step-by-step commands are in the [README](README.md#build-from-source).
+The script restores dependencies from the lock files, builds the web assets, runs the tests, publishes the app and starts it. The build downloads the pinned WebView2 Fixed Version from Microsoft and checks its SHA-256. Key generation needs the Windows **OpenSSH Client** optional feature. If local scripts are blocked by policy, run the same steps by hand:
+
+```powershell
+npm.cmd ci --ignore-scripts
+npm.cmd run assets
+npm.cmd test
+dotnet restore --locked-mode
+dotnet build -c Release --no-restore
+dotnet test tests/Sesway.Tests -c Release --no-build --filter "FullyQualifiedName!~ConnectionTests"
+dotnet publish src/Sesway.App -c Release --no-build --no-restore -o artifacts/app
+.\scripts\bundle-webview2.ps1 -PublishDirectory artifacts/app
+.\artifacts\app\Sesway.App.exe
+```
+
+### Project layout
+
+| Path | What it is |
+| --- | --- |
+| `src/Sesway.Core` | Profiles, workspace store, host trust, journal |
+| `src/Sesway.Ssh` | SSH and SFTP sessions (SSH.NET) |
+| `src/Sesway.App` | WPF window, WebView2 host, controller and the web UI |
+| `src/Sesway.Tools` | Network and system checks |
+| `src/Sesway.Diagnostics` | Redaction and the local diagnostics archive |
+| `src/Sesway.Installer` | WiX MSI |
+| `admin` | ADMX policy templates |
+| `tests` | .NET, Node, Python, Chromium and Windows tests |
+
+Design documents (mostly in Ukrainian): [architecture](docs/ARCHITECTURE.md), [design decisions](docs/DECISIONS.md), [UI design](docs/DESIGN.md), [threat model](docs/SECURITY.md), [release process](docs/RELEASE.md) and the [archive of earlier reports and the development log](docs/archive/README.md).
 
 ## Checks before a pull request
 
@@ -41,7 +68,7 @@ dotnet test tests/Sesway.Tests -c Release --no-build
 node tests/ui.mjs
 ```
 
-On Windows without the test SSH server, add `--filter "FullyQualifiedName!~ConnectionTests"` to `dotnet test`. GitHub Actions runs the full Linux and Windows pipeline, including packaging and installer tests, on every pull request.
+The full integration run on Linux starts a throwaway SSH server on a random loopback port with one-time credentials. `tests/ui.mjs` drives the real web UI in Chromium through a test host (`npx playwright install chromium` first, or set `CHROMIUM_PATH` to a system Chromium). On Windows without the test SSH server, add `--filter "FullyQualifiedName!~ConnectionTests"` to `dotnet test`. GitHub Actions runs the full Linux and Windows pipeline, including packaging and installer tests, on every pull request.
 
 ## Pull request guidelines
 
@@ -54,7 +81,7 @@ On Windows without the test SSH server, add `--filter "FullyQualifiedName!~Conne
 
 ## License of contributions
 
-Sesway is licensed under [GPL-3.0-or-later](LICENSE) with an additional permission for the Microsoft Edge WebView2 Runtime (see the [README](README.md#license)). By submitting a contribution you agree that it is licensed under the same terms, including that additional permission, and that you have the right to submit it.
+Sesway is licensed under [GPL-3.0-or-later](LICENSE) with an additional permission for the Microsoft Edge WebView2 Runtime (see [License](README.md#license) in the README). By submitting a contribution you agree that it is licensed under the same terms, including that additional permission, and that you have the right to submit it.
 
 ---
 
@@ -65,6 +92,6 @@ Sesway is licensed under [GPL-3.0-or-later](LICENSE) with an additional permissi
 - Про вразливості повідомляйте лише приватно, як описано в [SECURITY.md](SECURITY.md).
 - У звіті про помилку вкажіть версію Sesway (вікно «Про програму»), версію Windows, тип сесії та кроки відтворення. Замініть справжні адреси, імена користувачів, паролі й ключі на тестові.
 - Великі зміни спершу обговоріть у задачі.
-- Збірка та перевірки описані вище та в [README.uk.md](README.uk.md#збірка-з-коду). Перед pull request запустіть тести, що стосуються зміни.
+- Збірка з коду, структура проєкту й перевірки описані вище, в англійській частині. Найшвидше зібрати й запустити застосунок на Windows командою `.\scripts\build.ps1 -Run`. Перед pull request запустіть тести, що стосуються зміни.
 - Один pull request містить одну зміну. Додайте тести, оновіть документацію й CHANGELOG для помітних користувачу змін. Не послаблюйте захисні налаштування без обговорення.
 - Надсилаючи внесок, ви погоджуєтеся поширювати його на умовах [GPL-3.0-or-later](LICENSE) разом із додатковим дозволом для WebView2.

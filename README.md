@@ -29,78 +29,23 @@ Sesway is an admin console for Windows. It keeps your server profiles in one win
 
 ## Download
 
-The Windows packages are built by GitHub Actions and include .NET and the Microsoft Edge WebView2 Runtime, so nothing else has to be installed.
+Take the portable ZIP or the MSI from the [Releases](https://github.com/InserT1k/sesway/releases) page. Both include .NET and the Microsoft Edge WebView2 Runtime, so nothing else has to be installed.
 
-- **Releases.** When a release is published, take the ZIP or MSI from the [Releases](https://github.com/InserT1k/sesway/releases) page.
-- **Latest build.** Sign in to GitHub with any account, open [Build Sesway for Windows](https://github.com/InserT1k/sesway/actions/workflows/build.yml?query=branch%3Amain), pick the latest successful run and download the portable ZIP or MSI from **Artifacts**.
+- **Portable ZIP.** Unpack into a new folder and run `Sesway.App.exe`.
+- **`-system-webview2.zip`.** A smaller ZIP that uses the WebView2 Runtime already installed on the PC.
+- **MSI.** Installs Sesway for all users. Needs administrator rights.
 
-There are three packages:
-
-| Package | Contents |
-| --- | --- |
-| Portable ZIP | .NET and WebView2 included. Unpack into a new folder and run `Sesway.App.exe`. The folder holds the executable, a few Windows libraries it needs beside it, and the `web`, `licenses` and `WebView2Runtime` folders. |
-| `-system-webview2.zip` | Smaller ZIP that uses the WebView2 Runtime already installed on the PC. |
-| MSI | Per-machine install into Program Files. Needs administrator rights. |
-
-Requirements: Windows 10 or 11 x64, build 19041 or later. You can check a download with `Get-FileHash` in PowerShell against the SHA-256 list in the build summary.
+Requirements: Windows 10 or 11 x64, build 19041 or later.
 
 Sesway was called HostDesk before version 0.11. On first start it moves the HostDesk folders in `%APPDATA%` and `%LOCALAPPDATA%` to Sesway, so profiles, the vault, keys and trusted hosts are kept. Close the old version and back up those folders first.
-
-## Build from source
-
-You need the [.NET SDK 10.0.405 x64](https://dotnet.microsoft.com/en-us/download/dotnet/10.0) (see `global.json`), [Node.js 24 LTS with npm](https://nodejs.org/en/download) and, for key generation, the Windows **OpenSSH Client** optional feature. The build script downloads the pinned WebView2 Fixed Version from Microsoft and checks its SHA-256.
-
-Open PowerShell in the folder that contains `Sesway.slnx` and run:
-
-```powershell
-.\scripts\build.ps1 -Run
-```
-
-The script restores dependencies from the lock files, builds the web assets, runs the tests, publishes the app and starts it. If local scripts are blocked by policy, run the same steps by hand:
-
-```powershell
-npm.cmd ci --ignore-scripts
-npm.cmd run assets
-npm.cmd test
-dotnet restore --locked-mode
-dotnet build -c Release --no-restore
-dotnet test tests/Sesway.Tests -c Release --no-build --filter "FullyQualifiedName!~ConnectionTests"
-dotnet publish src/Sesway.App -c Release --no-build --no-restore -o artifacts/app
-.\scripts\bundle-webview2.ps1 -PublishDirectory artifacts/app
-.\artifacts\app\Sesway.App.exe
-```
-
-## Tests
-
-```sh
-npm test
-dotnet test tests/Sesway.Tests -c Release --no-build
-npx playwright install chromium
-node tests/ui.mjs
-```
-
-The full integration run on Linux needs the `openssh-sftp-server` package. It starts a throwaway SSH server on a random loopback port with one-time credentials. On Windows, add `--filter "FullyQualifiedName!~ConnectionTests"` to `dotnet test` to skip the tests that need that server. `tests/ui.mjs` drives the real web UI in Chromium through a test host; set `CHROMIUM_PATH` to use a system Chromium.
-
-## Project layout
-
-| Path | What it is |
-| --- | --- |
-| `src/Sesway.Core` | Profiles, workspace store, host trust, journal |
-| `src/Sesway.Ssh` | SSH and SFTP sessions (SSH.NET) |
-| `src/Sesway.App` | WPF window, WebView2 host, controller and the web UI |
-| `src/Sesway.Tools` | Network and system checks |
-| `src/Sesway.Diagnostics` | Redaction and the local diagnostics archive |
-| `src/Sesway.Installer` | WiX MSI |
-| `admin` | ADMX policy templates |
-| `tests` | .NET, Node, Python, Chromium and Windows tests |
 
 ## Documentation
 
 Most documents are in Ukrainian.
 
-- [Architecture](docs/ARCHITECTURE.md), [design decisions](docs/DECISIONS.md) and [threat model](docs/SECURITY.md)
+- [User guide](docs/GUIDE.md): first steps, server tools, WSL and SFTP
 - [Administrator guide](docs/ADMIN-10.md), [closed network deployment](docs/ADMIN.md) and [Linux audit](docs/LINUX.md)
-- [Release process](docs/RELEASE.md), [changelog](CHANGELOG.md) and [archive of earlier reports and the development log](docs/archive/README.md)
+- [Changelog](CHANGELOG.md)
 
 ## Security
 
@@ -108,7 +53,7 @@ Please do not report vulnerabilities in public issues. See [SECURITY.md](SECURIT
 
 ## Contributing
 
-Bug reports, ideas and pull requests are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) first. Issues and pull requests can be written in English or Ukrainian.
+Bug reports, ideas and pull requests are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) first, it also explains how to build Sesway from source and run the tests. Issues and pull requests can be written in English or Ukrainian.
 
 ## License
 
