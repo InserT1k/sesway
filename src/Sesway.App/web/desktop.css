@@ -122,10 +122,26 @@ input[type=checkbox] { width:16px; height:16px; }
 .fields { grid-template-columns:minmax(0,1.6fr) minmax(150px,1fr); gap:12px; }
 .fields .fields { grid-column:1/-1; }
 .error:empty { display:none; }
-.protocols { gap:6px; flex-wrap:wrap; }
-.protocols button { gap:4px; flex:1; background:var(--surface-1); color:var(--text-secondary); padding:0 10px; }
-.protocols button:not(.icon) { padding-inline:6px; }
-.protocols button.chosen { border-color:var(--accent); color:var(--accent); background:var(--selection-bg); }
+/* Profile editor: one segmented switch for the protocol, short labels, address and port in one row. */
+.protocols { gap:2px; padding:3px; background:var(--surface-1); border:1px solid var(--line); border-radius:9px; }
+.protocols button { flex:1 1 0; gap:6px; height:30px; padding:0 6px; border:0; border-radius:6px; color:var(--text-secondary); min-width:0; }
+.protocols button svg { width:15px; height:15px; }
+.protocols button:hover:not(:disabled) { color:var(--text-primary); background:var(--surface-3); }
+.protocols button.chosen,.protocols button.chosen:hover { color:var(--accent); background:var(--selection-bg); font-weight:600; }
+dialog:has(.protocols) form { gap:14px; }
+dialog:has(.protocols) .fields { column-gap:12px; row-gap:12px; grid-template-columns:repeat(2,minmax(0,1fr)); }
+dialog:has(.protocols) label { font-size:12px; gap:5px; }
+dialog:has(.protocols) label input,dialog:has(.protocols) label select { font-size:13px; }
+dialog:has(.protocols) label.row { font-size:13px; gap:8px; align-items:center; }
+.protocolHint { font-size:12px; margin-top:-6px; }
+.endpoint { display:grid; grid-template-columns:minmax(0,1fr) 92px; gap:12px; }
+.more > summary { list-style:none; display:flex; align-items:center; gap:7px; width:max-content; color:var(--text-secondary); font-weight:500; }
+.more > summary::-webkit-details-marker { display:none; }
+.more > summary::before { content:""; width:6px; height:6px; border:solid currentColor; border-width:0 1.6px 1.6px 0; transform:rotate(-45deg); transition:transform .15s; }
+.more[open] > summary::before { transform:rotate(45deg); }
+.more > summary:hover { color:var(--accent); }
+.buttons .quiet { border-color:transparent; color:var(--text-secondary); }
+.buttons .quiet:hover { color:var(--text-primary); }
 .segments { gap:18px; border-bottom:1px solid var(--border-subtle); overflow:auto; }
 .options { min-height:218px; }
 @container (max-width:1050px) {
@@ -170,14 +186,14 @@ input[type=checkbox] { width:16px; height:16px; }
 @media (max-width:500px) {
   header button.icon:not(.caption) { width:26px; }
   .fields { grid-template-columns:minmax(0,1fr); }
-  .protocols button { flex-basis:42%; }
+  .protocols button svg { display:none; }
+  .endpoint { grid-template-columns:minmax(0,1fr) 78px; }
   .segments { gap:10px; }
   .segments button { font-size:12px; }
   dialog .buttons { position:sticky; bottom:-16px; background:var(--surface-2); padding-bottom:12px; }
 }
 header .sftp { border-color:transparent; color:var(--brand); }
 form[aria-busy=true] { cursor:progress; }
-.buttons .submit { color:var(--accent); border-color:var(--accent); }
 @media (max-width:920px) {
   header .sftp { font-size:0; width:26px; gap:0; padding:0; }
 }
