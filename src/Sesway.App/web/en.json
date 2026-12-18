@@ -647,5 +647,15 @@
   "rdpUnknownCa": "The certificate chain could not be verified.",
   "rdpForget": "Forget this RDP certificate?",
   "rdpForgetHint": "Sesway will ask again for an untrusted certificate. Windows settings are unchanged.",
-  "rdpFingerprint": "Certificate fingerprint"
+  "rdpFingerprint": "Certificate fingerprint",
+  "hostOnline": "Online",
+  "hostOffline": "Offline",
+  "hostCritical": "Critical",
+  "metricLoad": "Load",
+  "metricSwap": "Swap",
+  "metricDisk": "Disk R/W",
+  "emptyHosts": "No trusted servers yet",
+  "copyLink": "Copy link",
+  "licenses": "License and third-party notices",
+  "licenseNotice": "Sesway is free software under the GNU General Public License v3.0 or later. It comes with absolutely no warranty. The source code and the license are available at the address below."
 }

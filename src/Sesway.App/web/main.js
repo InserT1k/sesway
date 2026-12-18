@@ -570,6 +570,8 @@ async function offlineUpdate() {
   if (await call('offlineUpdate')) post({ op:'quit' });
 }
 
+const repository = 'https://github.com/InserT1k/sesway';
+
 async function preferences(section = "general") {
   const language = select({ uk:'Українська',en:'English' },state.language);
   const dark = input('darkTerminal','','checkbox');
@@ -586,7 +588,7 @@ async function preferences(section = "general") {
   function known() {
     hosts.replaceChildren();
     const pins = Object.entries(state.rdpCertificates || {});
-    if (!Object.keys(state.hosts).length && !pins.length) hosts.append(t('emptyKeys'));
+    if (!Object.keys(state.hosts).length && !pins.length) hosts.append(el('p','hint',t('emptyHosts')));
     for (const [endpoint,sha256] of pins) {
       hosts.append(el('div','row',el('strong','grow cut','RDP · '+endpoint),button('remove',async () => {
         if (!await confirmAction('rdpForget',endpoint+'\nSHA-256\n'+sha256+'\n\n'+t('rdpForgetHint'),'remove')) return;
@@ -623,7 +625,11 @@ async function preferences(section = "general") {
       known();
       hosts.prepend(el('p','accent',t('imported')+' · '+(Object.keys(state.hosts).length-before)));
     },'Import'),hosts),
-    about:el('div','stack',el('p','','Sesway ' + build.version + ' · ' + t(build.signature)),updateActions)
+    about:el('div','stack',el('p','','Sesway ' + build.version + ' · ' + t(build.signature)),
+      el('p','','Copyright © 2026 Dmytro Kulish'),el('p','hint',t('licenseNotice')),
+      el('div','row',el('code','grow cut',repository),button('copyLink',() => call('copy',{ text:repository }),'Copy','icon')),
+      el('div','row',button('licenses',() => call('revealLicense').catch(notify),'Scale')),
+      el('h3','',t('offlineUpdate')),build.signature === 'signed' ? updateActions : el('p','hint',t('updateSigned')))
   };
   const menu = el('div','segments');
   const panel = el('div','options');

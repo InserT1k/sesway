@@ -148,17 +148,20 @@ internal sealed class Desktop(Window window, EmbeddedRdp rdp, PasswordSafe passw
         return privacy;
     }
 
-    private readonly System.Windows.Forms.NotifyIcon tray = new()
-    {
-        Icon = System.Drawing.SystemIcons.Warning, Text = "Sesway"
-    };
+    private System.Windows.Forms.NotifyIcon? tray;
     public void Alert(string text)
     {
-        if (!tray.Visible)
+        if (tray == null)
         {
-            tray.Visible = true;
-            window.Closed += (_,_) => tray.Dispose();
+            // The app's own icon in the notification area, shown only while an alert is on screen.
+            var appIcon = Environment.ProcessPath is { } exe ? System.Drawing.Icon.ExtractAssociatedIcon(exe) : null;
+            var icon = new System.Windows.Forms.NotifyIcon { Icon = appIcon ?? System.Drawing.SystemIcons.Application, Text = "Sesway" };
+            icon.BalloonTipClosed += (_,_) => icon.Visible = false;
+            icon.BalloonTipClicked += (_,_) => icon.Visible = false;
+            window.Closed += (_,_) => icon.Dispose();
+            tray = icon;
         }
+        tray.Visible = true;
         tray.ShowBalloonTip(8000,"Sesway",text,System.Windows.Forms.ToolTipIcon.Warning);
     }
 

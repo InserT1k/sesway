@@ -538,6 +538,9 @@ internal sealed class Controller(Store store, string local, Action<object> send,
                     }
                     finally { operation.Dispose(); operation = null; }
                     break;
+                case "revealLicense":
+                    desktop.Reveal(Path.Combine(AppContext.BaseDirectory,"LICENSE.txt"));
+                    break;
                 case "revealBundle":
                     if (latestBundle != null) desktop.Reveal(latestBundle);
                     break;
