@@ -22,7 +22,7 @@
 
 ## Звіт 0.9.0
 
-Збірка для перевірки на Windows x64. [Як запустити](../README.md) · [Як користуватися](ADMIN-09.md) · [Чекліст](ROADMAP.md) · [Збірки GitHub Actions](https://github.com/InserT1k/sesway/actions/workflows/build.yml)
+Збірка для перевірки на Windows x64. [Як запустити](../README.uk.md) · [Як користуватися](ADMIN-09.md) · [Чекліст](ROADMAP.md) · [Збірки GitHub Actions](https://github.com/InserT1k/sesway/actions/workflows/build.yml)
 
 ## 1. Що реалізовано
 

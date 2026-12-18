@@ -7,83 +7,55 @@
 
 # Sesway
 
-Windows-консоль адміністратора з профілями, вкладками SSH, WSL і PowerShell, RDP, SFTP, менеджером ключів та локальною діагностикою. Попередня збірка для Windows x64. Стан етапів та обмеження наведено в [журналі розробки](docs/PROGRESS.md).
+**English** · [Українська](README.uk.md)
 
-## Sesway 0.10.2
+Sesway is an admin console for Windows. It keeps your server profiles in one window and opens SSH, WSL, PowerShell, WinRM and RDP sessions as tabs, with SFTP, a key manager, a password vault and local diagnostics built in.
 
-[Як увійти через RDP із внутрішнім сертифікатом і перевірити відбиток](docs/ADMIN-10.md#сертифікати-rdp)
+> **Status: preview.** Sesway is a test build for Windows x64 and is not code signed yet, so Windows SmartScreen may warn you. The user interface and most of the documentation are in Ukrainian for now. An English interface is planned.
 
-[Новий екран підключення та підтвердження виходу](docs/ADMIN-10.md#підключення-та-вихід-у-0101) · [Анімація](docs/screenshots/connection.gif)
+![Sesway home screen](docs/screenshots/home.png)
 
-[Доступ sudo, системні файли, моніторинг без root і діагностика RDP](docs/ADMIN-10.md)
+## Features
 
-[Довідник адміністратора](docs/ADMIN-09.md) · [Звіт про перевірку і межі підтримки](docs/REPORT.md) · [Чекліст](docs/ROADMAP.md)
+- **Sessions in tabs.** SSH with an xterm-256color terminal, WSL distributions, local PowerShell, remote PowerShell over WinRM and embedded RDP. Split two tabs side by side or arrange several terminals in a grid.
+- **Server trust.** Host keys are pinned per address and port. A first connection asks you to confirm the SHA-256 fingerprint, and a changed key needs a double confirmation. RDP server certificates can be pinned the same way.
+- **Password vault.** Saved passwords are encrypted with AES-256-GCM under a master password (PBKDF2-HMAC-SHA256, 600,000 iterations) and wrapped with Windows DPAPI. The window can lock manually, on Windows lock or after idle time.
+- **Files.** SFTP browser with a transfer queue, conflict handling and a built-in CodeMirror editor for remote text files.
+- **Server tools.** Resource monitor, systemd and file logs, processes, services, Nginx, Docker and Kubernetes views, database tunnels and a session overview with group diagnostics.
+- **Linux audit.** 22 technical checks mapped to CIS Controls 8.0 topics (not a certification), OSCAL XML import and JSON export. Optional SSH and UFW hardening with a rollback timer, meant for test machines first.
+- **Offline by design.** The editor, highlighting and icons work without internet access. There is no telemetry. Sesway connects only to the servers you open, plus the CIS catalogue download when you ask for it. The diagnostics archive is created locally and never uploaded.
+- **For administrators.** MSI for per-machine installs, ADMX policy templates and a guide for closed networks.
 
-До версії 0.11 застосунок називався HostDesk. Під час першого запуску Sesway переносить теки HostDesk з %APPDATA% та %LOCALAPPDATA% у теки Sesway, тому профілі, сейф паролів, ключі та довіра до серверів зберігаються. Перед першим запуском закрийте попередню версію і збережіть захищену копію цих тек. Після міграції профілі прив’язані до облікового запису Windows через DPAPI. Для перенесення параметрів на інший ПК використовуйте зашифрований файл .hdb у розділі «Паролі». Приватні ключі та сейф паролів переносьте окремо.
+## Download
 
-## Запуск готової збірки на Windows
+The Windows packages are built by GitHub Actions and include .NET and the Microsoft Edge WebView2 Runtime, so nothing else has to be installed.
 
-Потрібна підтримувана Windows x64 від збірки 19041. Повний ZIP і MSI вже містять .NET та WebView2. Після завантаження ZIP застосунок запускається локально без встановлення цих компонентів. Якщо на ПК вже є Microsoft Edge WebView2 Runtime, можна взяти компактний ZIP із суфіксом `-system-webview2.zip`. У ньому теж є .NET. Розпакуйте вибраний архів у нову теку, щоб не змішувати версії. Звірити SHA-256 завантаження можна через `Get-FileHash` у PowerShell з підсумком збірки на GitHub.
+- **Releases.** When a release is published, take the ZIP or MSI from the [Releases](https://github.com/InserT1k/sesway/releases) page.
+- **Latest build.** Sign in to GitHub with any account, open [Build Sesway for Windows](https://github.com/InserT1k/sesway/actions/workflows/build.yml?query=branch%3Amain), pick the latest successful run and download the portable ZIP or MSI from **Artifacts**.
 
-1. Увійдіть у GitHub під обліковим записом із доступом до репозиторію. Відкрийте [GitHub Actions](https://github.com/InserT1k/sesway/actions/workflows/build.yml?query=branch%3Amain) і виберіть останній успішний запуск **Build Sesway for Windows**. Збірка стартує автоматично після оновлення гілки. Для повторної збірки натисніть **Run workflow**, виберіть **main** і запустіть її.
-2. На вкладці **Summary** натисніть **Download portable ZIP** або завантажте файл із розділу **Artifacts**. Переносний ZIP розпакуйте один раз. Окремий файл MSI доступний за посиланням **Download MSI installer**.
-3. Запустіть **Sesway.App.exe** з розпакованої теки. Тримайте поруч із ним решту файлів пакета. Попередня збірка без цифрового підпису може викликати попередження SmartScreen.
+There are three packages:
 
-MSI встановлює застосунок для всієї машини. Для встановлення потрібні права адміністратора. Варіанти розгортання описано в окремому посібнику. [Розгортання в закритій мережі](docs/ADMIN.md).
+| Package | Contents |
+| --- | --- |
+| Portable ZIP | .NET and WebView2 included. Unpack into a new folder and run `Sesway.App.exe`. |
+| `-system-webview2.zip` | Smaller ZIP that uses the WebView2 Runtime already installed on the PC. |
+| MSI | Per-machine install into Program Files. Needs administrator rights. |
 
-## Linux та адміністрування у 0.5.0
+Requirements: Windows 10 or 11 x64, build 19041 or later. You can check a download with `Get-FileHash` in PowerShell against the SHA-256 list in the build summary.
 
-Відкрийте вкладку SSH або WSL і виберіть **Аудит → Перевірити**. Доступні 22 технічні перевірки, завантаження архівного каталогу CIS Controls 8.0, імпорт сумісного OSCAL XML, ручна оцінка і JSON. Для пробних змін SSH та UFW потрібна окрема тестова машина Debian або Ubuntu з резервною консоллю. [Інструкція, межі перевірок і порядок відкату](docs/LINUX.md).
+Sesway was called HostDesk before version 0.11. On first start it moves the HostDesk folders in `%APPDATA%` and `%LOCALAPPDATA%` to Sesway, so profiles, the vault, keys and trusted hosts are kept. Close the old version and back up those folders first.
 
-![Аудит Linux](docs/screenshots/audit.png)
+## Build from source
 
-Кнопка **Linux** відкриває процеси, служби systemd, системні дані, Nginx та тунелі до баз даних. **Огляд сесій** зліва показує метрики підключених серверів і дозволяє запустити групову діагностику. У палітрі Ctrl+Shift+P є робочі набори й сітка терміналів. У Docker тепер є інвентаризація, у Kubernetes додаткові типи ресурсів та історія розгортань. У SFTP можна передати файл в іншу сесію, порівняти правки і залишити копію. [Що перевірено і що лишається відкритим](docs/PROGRESS.md).
+You need the [.NET SDK 10.0.405 x64](https://dotnet.microsoft.com/en-us/download/dotnet/10.0) (see `global.json`), [Node.js 24 LTS with npm](https://nodejs.org/en/download) and, for key generation, the Windows **OpenSSH Client** optional feature. The build script downloads the pinned WebView2 Fixed Version from Microsoft and checks its SHA-256.
 
-![Огляд сесій](docs/screenshots/dashboard.png)
-
-## WSL та передачі у 0.4.0
-
-- **WSL** на головному екрані відкриває стандартний Linux у вкладці. Стрілка поряд дозволяє вибрати інший дистрибутив на один запуск. Обидві дії є в палітрі Ctrl+Shift+P.
-- **Новий профіль → WSL** зберігає дистрибутив, користувача та початкову теку. Порожнє ім’я використовує стандартний обліковий запис Linux. Вкажіть `~` або шлях на кшталт `/srv/app`. Вибір «За замовчуванням» враховує зміни налаштувань Windows при новому запуску. Монітор, логи, Docker і Kubernetes використовують той самий дистрибутив та користувача. Для них потрібні відповідні утиліти й дозволи в Linux. Середовище окремих команд може відрізнятися від інтерактивного shell.
-- WSL та дистрибутив належать до Windows. Якщо їх ще немає, перевірте `wsl --list --verbose` у PowerShell та [інструкцію Microsoft](https://learn.microsoft.com/windows/wsl/install). Для WSL потрібна актуальна версія з підтримкою `--cd`. Закриття вкладки не вимикає дистрибутив. Файли WSL можна переглядати через Провідник у `\\wsl.localhost\`.
-- **SSH → Файли SFTP** або Ctrl+Shift+S показує чергу під списком файлів праворуч. Панель можна закрити без переривання передач. Натисніть «Вирішити» для конфлікту назви. «Очистити завершені» прибирає успішні записи з екрана. Розрив або закриття з’єднання скасовує незавершені операції.
-- При першому вході зі старим паролем SSH перевірте відбиток сервера перед підтвердженням прив’язки. [Звіт про перевірки захисту й пакування](docs/AUDIT-0.4.md).
-
-[Головний екран](docs/screenshots/home.png) · [Профіль WSL](docs/screenshots/wsl-profile.png) · [Черга SFTP](docs/screenshots/sftp-queue.png)
-
-## Робота із сервером
-
-Після входу через SSH над терміналом з’являються інструменти сервера. Редактор, підсвітка й піктограми працюють офлайн. На Windows додатково нічого встановлювати не потрібно. Інструменти використовують доступ поточного користувача на сервері через SSH без автоматичного sudo.
-
-- **Файли.** Відкрийте SFTP через Ctrl+Shift+S. Натисніть олівець біля файла чи «Новий файл». Ctrl+F відкриває пошук і заміну, Ctrl+G переводить на рядок, Ctrl+/ перемикає коментар, Ctrl+M переводить фокус на панель редактора, Ctrl+S записує зміни. Виберіть синтаксис, LF або CRLF, шрифт, табуляцію, нумерацію, автодужки й перенесення. Підтримано звичайні файли UTF-8 до 512 КіБ. Збереження чинного файла потребує підтримки posix-rename і доступу на запис до каталогу. Якщо файл змінився, спочатку збережіть локальну копію своїх правок.
-- **Команда.** Виділіть текст у терміналі або почніть з чистого аркуша. Перед надсиланням у поточну консоль перевірте ціль, сам текст і те, що оболонка очікує команду. Підсвітку активного рядка термінала перемикає кнопка з маркером. Вона розпізнає прості однорядкові ASCII-команди після символів $, #, > і %. Кольори сервера та повноекранні програми мають пріоритет.
-- **Логи.** Для systemd введіть назву служби та натисніть Enter. Для файла скористайтеся меню в SFTP. У Docker або поді виберіть «Логи». Доступні пошук, фільтр рівня за словами, перенесення, перехід до кінця й автооновлення кожні 4 с. Перегляд обмежено останніми 100–5000 рядками, до 128 КіБ файла або 512 КіБ виводу утиліти.
-- **Docker.** Виберіть контекст, знайдіть контейнер за назвою чи образом. «Ресурси» додає показники CPU і RAM. Доступні запуск, зупинка, пауза, відновлення, перезапуск і зміна політики перезапуску. Потрібен docker у PATH на сервері та доступ до відповідного рушія.
-- **Kubernetes.** Потрібен налаштований kubectl на сервері. Перевірте контекст і простір імен. Якщо бракує прав на список просторів, уведіть назву олівцем. Можна переглядати поди, логи контейнерів і попереднього запуску, сервіси, події та попередження. «Події» у рядку шукає за назвою ресурсу. У ConfigMaps виберіть «Редагувати ключ» для окремого файла або «Редагувати ConfigMap» для всього об’єкта data у JSON. Застосування змін і перезапуск виконуються окремо. Перезапуск є для Deployment, StatefulSet і DaemonSet, масштабування для перших двох.
-- **Монітор.** Унизу видно CPU, RAM, найзаповненіший диск і кількість видимих сеансів. Натисніть на показники для перегляду дисків, історії CPU, користувачів, інтервалу й порогів. Типово опитування йде кожні 10 с. Від 80% показник жовтий, від 95% кораловий. На головній сторінці й у локальному PowerShell вимірюється Windows, в SSH — Linux. У RDP та WinRM показники гостьової ОС недоступні.
-
-[Монітор](docs/screenshots/resources.png) · [Редактор](docs/screenshots/text-editor.png) · [Docker](docs/screenshots/docker.png) · [Kubernetes](docs/screenshots/kubernetes.png) · [Термінал](docs/screenshots/terminal.png)
-
-## Перші кроки
-
-- **SSH.** На головній сторінці виберіть SSH, заповніть адресу та користувача. Для входу ключем виберіть «Файл ключа» і вкажіть локальний файл один раз. Натисніть «Зберегти й підключити». У старому профілі можна запам’ятати шлях при першому вході. Новий відбиток сервера завжди звіряйте окремо.
-- **Паролі.** Залиште поле порожнім для запиту при вході або введіть пароль для сховища. Під час входу можна вибрати «Зберегти в сховищі після входу». Для першого збереження задайте майстер-пароль від 12 символів. Без нього відновити збережені паролі неможливо.
-- **Блокування.** Відкрийте щит на лівій панелі або «Налаштування → Паролі». Тут змінюють майстер-пароль, видаляють окремі дані входу та задають час простою ПК. Замок угорі або Ctrl+Shift+K у Sesway блокує вікно. Якщо фокус у віддаленій Windows, скористайтеся замком угорі.
-- **Папки.** Натисніть папку з плюсом над деревом. Перетягніть профіль у папку або скористайтеся меню за правою кнопкою чи Shift+F10. F2 перейменовує, Alt+Enter відкриває параметри профілю. Видалення папки залишає її профілі в «Без папки».
-- **RDP.** Профіль відкриває робочий стіл у вкладці через системний компонент Windows. Для режиму кількох моніторів виберіть у додаткових параметрах окреме вікно mstsc. Зовнішня програма має власний вхід та окреме блокування.
-- **PowerShell** на головній сторінці запускає консоль на цьому комп’ютері. Для віддаленої консолі Windows виберіть «Новий профіль → WinRM». Піктограма з чотирма квадратами повертає до списку серверів без закриття сесій.
-
-## Збірка з коду
-
-1. Встановіть [.NET SDK 10.0.405 x64](https://dotnet.microsoft.com/en-us/download/dotnet/10.0), [Node.js 24 LTS x64 з npm](https://nodejs.org/en/download). Скрипт завантажить зафіксований WebView2 від Microsoft і покладе його поруч з автономною збіркою .NET. Для генерації ключів потрібен **OpenSSH Client** у додаткових компонентах Windows.
-2. Завантажте й розпакуйте [ZIP вихідного коду](https://github.com/InserT1k/sesway/archive/refs/heads/main.zip) або клонуйте гілку `main` за допомогою Git.
-3. Відкрийте PowerShell у теці з `Sesway.slnx`. Виконайте команду нижче. Скрипт відновить залежності за lock-файлами, створить локальні ресурси, запустить тести, опублікує збірку та відкриє застосунок.
+Open PowerShell in the folder that contains `Sesway.slnx` and run:
 
 ```powershell
 .\scripts\build.ps1 -Run
 ```
 
-Якщо політика машин забороняє запуск локальних скриптів, ті самі кроки можна виконати в PowerShell вручну.
+The script restores dependencies from the lock files, builds the web assets, runs the tests, publishes the app and starts it. If local scripts are blocked by policy, run the same steps by hand:
 
 ```powershell
 npm.cmd ci --ignore-scripts
@@ -97,16 +69,7 @@ dotnet publish src/Sesway.App -c Release --no-build --no-restore -o artifacts/ap
 .\artifacts\app\Sesway.App.exe
 ```
 
-## Що перевірити на своєму Windows
-
-- Створіть локальний профіль PowerShell і відкрийте його клавішею Enter. Виконайте `Get-Date`, перевірте прокручування, виділення та зміну розміру вікна.
-- Якщо маєте дозволений тестовий SSH-сервер, створіть профіль, відкрийте його й звірте відбиток SHA-256 ключа через незалежний канал. Відкрийте SFTP через Ctrl+Shift+S та передайте пробний файл у двох напрямках.
-- Ctrl+Shift+P відкриває палітру команд. З двома вкладками Ctrl+Shift+D або Ctrl+Shift+E показує дві панелі. Ctrl+Shift+L перемикає тему.
-- Для візуальної перевірки зробіть знімки широкого й вузького вікна в обох темах. Найкорисніші кадри — профілі, PowerShell, SSH з панеллю SFTP та несподівані діалоги. Використовуйте тестові імена. Приховайте реальні адреси, імена користувачів та секрети.
-
-## Перевірки
-
-Після збірки запустіть наведені команди. Для повного інтеграційного прогону на Linux потрібен пакет openssh-sftp-server. У Windows для тестів без сервера додайте до dotnet test параметр `--filter "FullyQualifiedName!~ConnectionTests"`.
+## Tests
 
 ```sh
 npm test
@@ -115,22 +78,41 @@ npx playwright install chromium
 node tests/ui.mjs
 ```
 
-Для системного Chromium можна задати CHROMIUM_PATH. Тест піднімає SSH на випадковому порту loopback, генерує одноразові облікові дані й запускає OpenSSH sftp-server. Тестова оболонка відлунює ввід та повідомляє розміри PTY. Перевірка редакторів і мультиплексорів потребує окремого стенда.
+The full integration run on Linux needs the `openssh-sftp-server` package. It starts a throwaway SSH server on a random loopback port with one-time credentials. On Windows, add `--filter "FullyQualifiedName!~ConnectionTests"` to `dotnet test` to skip the tests that need that server. `tests/ui.mjs` drives the real web UI in Chromium through a test host; set `CHROMIUM_PATH` to use a system Chromium.
 
-## Знімки інтерфейсу
+## Project layout
 
-Локальний інтерфейс у Chromium на Linux, тестова сесія з C#-контролером.
+| Path | What it is |
+| --- | --- |
+| `src/Sesway.Core` | Profiles, workspace store, host trust, journal |
+| `src/Sesway.Ssh` | SSH and SFTP sessions (SSH.NET) |
+| `src/Sesway.App` | WPF window, WebView2 host, controller and the web UI |
+| `src/Sesway.Tools` | Network and system checks |
+| `src/Sesway.Diagnostics` | Redaction and the local diagnostics archive |
+| `src/Sesway.Installer` | WiX MSI |
+| `admin` | ADMX policy templates |
+| `tests` | .NET, Node, Python, Chromium and Windows tests |
 
-[Початковий екран](docs/screenshots/home.png) · [Меню профілю](docs/screenshots/context.png) · [Редактор](docs/screenshots/editor.png) · [Темна тема](docs/screenshots/dark.png) · [Світла тема](docs/screenshots/light.png)
+## Documentation
 
-[Архітектура](docs/ARCHITECTURE.md) · [Рішення](docs/DECISIONS.md) · [Дизайн](docs/DESIGN.md) · [Безпека](docs/SECURITY.md) · [Реліз](docs/RELEASE.md)
+Most documents are in Ukrainian.
 
-## Ліцензія
+- [Architecture](docs/ARCHITECTURE.md), [design decisions](docs/DECISIONS.md) and [threat model](docs/SECURITY.md)
+- [Administrator guide](docs/ADMIN-10.md), [closed network deployment](docs/ADMIN.md) and [Linux audit](docs/LINUX.md)
+- [Release process](docs/RELEASE.md), [changelog](CHANGELOG.md) and [development log](docs/PROGRESS.md)
 
-Sesway поширюється за [GNU General Public License v3.0 або новішою](LICENSE) (SPDX: `GPL-3.0-or-later`). Програмою можна вільно користуватися, змінювати й поширювати її. Хто поширює змінену версію, має відкрити її код на тих самих умовах.
+## Security
 
-Сторонні компоненти мають власні ліцензії, сумісні з GPL 3.0. Їх перелік і тексти наведено в [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+Please do not report vulnerabilities in public issues. See [SECURITY.md](SECURITY.md) for how to report one privately.
 
-Windows-пакети містять Microsoft Edge WebView2 Runtime, який не є вільним програмним забезпеченням. Тому до GPL додано такий виняток:
+## Contributing
+
+Bug reports, ideas and pull requests are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) first. Issues and pull requests can be written in English or Ukrainian.
+
+## License
+
+Sesway is free software under the [GNU General Public License v3.0 or later](LICENSE) (SPDX: `GPL-3.0-or-later`). Third-party components and their licenses are listed in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+
+The Windows packages include the Microsoft Edge WebView2 Runtime, which is not free software, so the license has this exception:
 
 > Additional permission under GNU GPL version 3 section 7: If you modify this Program, or any covered work, by linking or combining it with the Microsoft Edge WebView2 Runtime (or a modified version of that library), containing parts covered by the terms of the Microsoft Edge WebView2 Runtime license, the licensors of this Program grant you additional permission to convey the resulting work. Corresponding Source for a non-source form of such a combination shall not include the source code for the parts of the Microsoft Edge WebView2 Runtime used as well as that of the covered work.

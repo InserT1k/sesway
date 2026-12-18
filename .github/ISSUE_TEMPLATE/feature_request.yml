@@ -1,0 +1,20 @@
+name: Idea / Ідея
+description: Suggest a feature or an improvement. / Запропонуйте можливість чи покращення.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem does it solve? / Яку задачу це вирішує?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposal / Пропозиція
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives / Альтернативи
