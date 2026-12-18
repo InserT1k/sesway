@@ -1,0 +1,66 @@
+name: Bug report / Помилка
+description: Something in Sesway does not work as expected. / Щось у Sesway працює не так.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Do not post passwords, keys, real host names, IP addresses or user names. Security issues go to [private reporting](https://github.com/InserT1k/sesway/security/advisories/new).
+        Не публікуйте паролі, ключі, справжні адреси й імена користувачів. Про вразливості повідомляйте [приватно](https://github.com/InserT1k/sesway/security/advisories/new).
+  - type: input
+    id: version
+    attributes:
+      label: Sesway version / Версія Sesway
+      description: Shown in About. / Видно у вікні «Про програму».
+      placeholder: 0.11.0
+    validations:
+      required: true
+  - type: input
+    id: windows
+    attributes:
+      label: Windows version / Версія Windows
+      placeholder: Windows 11 24H2 x64
+    validations:
+      required: true
+  - type: dropdown
+    id: package
+    attributes:
+      label: Package / Пакет
+      options:
+        - Portable ZIP
+        - ZIP with system WebView2
+        - MSI
+        - Built from source
+  - type: dropdown
+    id: session
+    attributes:
+      label: Area / Розділ
+      multiple: true
+      options:
+        - SSH
+        - SFTP
+        - WSL
+        - PowerShell
+        - WinRM
+        - RDP
+        - Password vault / Сейф паролів
+        - Linux tools / Інструменти Linux
+        - Installer / Інсталятор
+        - Other / Інше
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce / Кроки відтворення
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected and actual result / Очікуваний і фактичний результат
+    validations:
+      required: true
+  - type: textarea
+    id: extra
+    attributes:
+      label: Logs or screenshots / Журнали чи знімки екрана
+      description: Use test data only. / Лише тестові дані.
