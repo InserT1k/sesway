@@ -18,46 +18,6 @@ function outputActions(text) {
     button('save',() => call('saveText',{ text:text() }),'Save'));
 }
 
-export async function logViewer() {
-  const filter = input('logFilter');
-  const list = el('pre');
-  const parse = line => { try { return JSON.parse(line); } catch { return null; } };
-  const events = (await call('events')).map(parse).filter(e => e?.operation && e?.utc);
-  const kind = el('select');
-  kind.setAttribute('aria-label',t('logType'));
-  kind.add(new Option(t('logType'),''));
-  for (const operation of [...new Set(events.map(e => e.operation))].sort())
-    kind.add(new Option(t(operation),operation));
-  const profile = input('logProfile');
-  const from = input('logFrom','','date');
-  const until = input('logUntil','','date');
-  let visible = [];
-  const json = button('logJson',() => call('saveText',{ format:'json',text:JSON.stringify(visible,null,2) }),'Save');
-  const csv = button('logCsv',() => {
-    const fields = ['utc','operation','status','profile'];
-    const quote = value => '"' + String(value ?? '').replaceAll('"','""') + '"';
-    const text = [fields.join(','),...visible.map(event => fields.map(field => quote(event[field])).join(','))].join('\r\n');
-    return call('saveText',{ format:'csv',text });
-  },'Save');
-  function draw() {
-    const query = filter.value.toLowerCase();
-    const id = profile.value.toLowerCase().trim();
-    visible = events.filter(event => {
-      const day = event.utc.slice(0,10);
-      return (!kind.value || event.operation === kind.value) && (!id || event.profile?.toLowerCase().startsWith(id))
-        && (!from.value || day >= from.value) && (!until.value || day <= until.value)
-        && (JSON.stringify(event).toLowerCase().includes(query) || t(event.operation).toLowerCase().includes(query));
-    });
-    json.disabled = csv.disabled = !visible.length;
-    list.textContent = visible.map(event => [date(event.utc),t(event.operation),t(event.status),event.profile]
-      .filter(Boolean).join(' · ')).join('\n') || t('emptyLog');
-  }
-  for (const field of [kind,profile,filter,from,until]) field.oninput = draw;
-  draw();
-  await modal('log',[el('div','fields',filter,kind,profile,el('label','',t('logFrom'),from),
-    el('label','',t('logUntil'),until)),list,el('div','row',json,csv)],[['close','']],filter);
-}
-
 export async function tools() {
   const method = el('select');
   method.setAttribute('aria-label',t('tools'));
