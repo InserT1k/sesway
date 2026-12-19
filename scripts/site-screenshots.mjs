@@ -77,6 +77,8 @@ async function run(lang) {
   await page.keyboard.press('Control+Shift+S');
   await click('Відвантажити');
   await page.locator('.transfers').getByText(T('Передачу завершено'), { exact: true }).first().waitFor();
+  await page.locator('#files table').getByText('payload.bin', { exact: true }).waitFor();
+  await page.waitForTimeout(400);
   await shot('sftp');
   await page.keyboard.press('Control+Shift+L'); await page.waitForSelector('body.light'); await shot('sftp-light');
   await page.close(); host.stdin.end(); await once(host, 'exit');
