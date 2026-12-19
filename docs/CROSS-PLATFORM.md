@@ -45,7 +45,7 @@ Sesway вже поділено на дві частини:
 2. ✅ Перетягування файлів у SFTP: GTK `DropTarget` над вебпереглядачем передає шляхи так само, як WebView2.
 3. ✅ Профіль «Локальний термінал» з оболонкою користувача (`$SHELL`: bash, zsh, fish), бо на Linux PowerShell рідкість. pwsh лишається вибором у профілі. PowerShell через WinRM з Linux майже не працює (немає WSMan): для віддаленого PowerShell пропонувати SSH remoting.
 4. ✅ Написи, що згадують Windows (`mstsc`, «порт Windows»), мають окремі тексти для Linux (ключ з суфіксом `.linux` у uk/en.json).
-5. Менший пакет: обрізання (trimming) .NET, мета приблизно 40 МБ замість 86 МБ.
+5. ✅ Менший пакет: часткове обрізання (trimming) бібліотек .NET у збірці CI (`-p:SeswayTrim=true`), 34 МБ замість 86 МБ, .deb 11 МБ замість 31 МБ. Автотест Linux запускається на обрізаній збірці і перевіряє також SSH і SFTP.
 6. ✅ Репозиторій apt на sesway.com/apt (`apt install sesway`, оновлення разом із системою): `scripts/apt-repo.sh` і `pages.yml` збирають його з .deb двох останніх опублікованих релізів, підпис ключем із секрету `APT_SIGNING_KEY`. Пакет .deb сам додає цей репозиторій.
 7. Flatpak (Flathub) і AppImage для дистрибутивів без .deb; збірка arm64.
 8. Ручна перевірка на GNOME (Wayland), KDE Plasma, Xfce (X11), HiDPI.

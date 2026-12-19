@@ -73,4 +73,16 @@
   <Target Name="CheckAssets" BeforeTargets="Build" Condition="!Exists('../Sesway.App/web/vendor/xterm.js')">
     <Error Text="Run npm ci and npm run assets in the repository root." />
   </Target>
+  <!-- Release packages trim the .NET libraries (partial): 86 MB becomes 34 MB. Sesway, SSH.NET and
+       GirCore stay whole and JSON keeps reflection, so the analysis warnings about them do not apply.
+       Only with -p:SeswayTrim=true (CI): trimming adds the ILLink package at the SDK's own version,
+       which must not go into packages.lock.json or every SDK update would break locked restore.
+       The Linux smoke test runs on the trimmed build. -->
+  <PropertyGroup Condition="'$(SeswayTrim)' == 'true'">
+    <PublishTrimmed>true</PublishTrimmed>
+    <TrimMode>partial</TrimMode>
+    <JsonSerializerIsReflectionEnabledByDefault>true</JsonSerializerIsReflectionEnabledByDefault>
+    <SuppressTrimAnalysisWarnings>true</SuppressTrimAnalysisWarnings>
+    <RestoreLockedMode>false</RestoreLockedMode>
+  </PropertyGroup>
 </Project>

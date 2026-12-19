@@ -82,8 +82,47 @@ internal static class Smoke
         for (var i = 0; i < 40 && !host.Locker.IsLocked; i++) await Task.Delay(100);
         Check(host.Locker.IsLocked && host.Safe.Locked && !view.GetVisible(),"locks with the desktop screen lock");
 
+        // 9. SSH and SFTP through SSH.NET against a throwaway sshd on loopback: checks that the
+        //    trimmed build kept the cryptography and reflection SSH needs.
+        if (File.Exists("/usr/sbin/sshd")) await Ssh();
+        else Console.WriteLine("SKIP ssh (no /usr/sbin/sshd)");
+
         Console.WriteLine("SMOKE PASS");
         Environment.Exit(0);
+    }
+
+    private static async Task Ssh()
+    {
+        var dir = LinuxFolders.Private(Path.Combine(Path.GetTempPath(),"sesway-sshd-" + Guid.NewGuid().ToString("N")));
+        foreach (var name in new[] { "host","client" })
+            using (var keygen = System.Diagnostics.Process.Start("ssh-keygen",["-q","-t","ed25519","-N","","-f",Path.Combine(dir,name)])!)
+                await keygen.WaitForExitAsync();
+        File.Copy(Path.Combine(dir,"client.pub"),Path.Combine(dir,"authorized_keys"));
+        var port = 22000 + Random.Shared.Next(1000);
+        File.WriteAllText(Path.Combine(dir,"sshd_config"),
+            $"ListenAddress 127.0.0.1\nPort {port}\nHostKey {dir}/host\nAuthorizedKeysFile {dir}/authorized_keys\n" +
+            $"PidFile {dir}/pid\nStrictModes no\nUsePAM no\nPasswordAuthentication no\nSubsystem sftp internal-sftp\n");
+        using var sshd = System.Diagnostics.Process.Start("/usr/sbin/sshd",["-D","-e","-f",Path.Combine(dir,"sshd_config")])!;
+        try
+        {
+            await Task.Delay(1000);
+            using var key = new Renci.SshNet.PrivateKeyFile(Path.Combine(dir,"client"));
+            var info = new Renci.SshNet.ConnectionInfo("127.0.0.1",port,Environment.UserName,new Renci.SshNet.PrivateKeyAuthenticationMethod(Environment.UserName,key));
+            using (var ssh = new Renci.SshNet.SshClient(info))
+            {
+                await ssh.ConnectAsync(CancellationToken.None);
+                Check(ssh.RunCommand("echo ssh-$((6*7))").Result.Trim() == "ssh-42","ssh command");
+            }
+            using var sftp = new Renci.SshNet.SftpClient(info);
+            await sftp.ConnectAsync(CancellationToken.None);
+            using (var upload = new MemoryStream("sftp works"u8.ToArray())) sftp.UploadFile(upload,Path.Combine(dir,"up.txt"));
+            Check(sftp.ReadAllText(Path.Combine(dir,"up.txt")) == "sftp works","sftp upload and read");
+        }
+        finally
+        {
+            sshd.Kill();
+            Directory.Delete(dir,true);
+        }
     }
 
     private static void Check(bool condition, string name)
