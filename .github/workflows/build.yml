@@ -315,7 +315,12 @@ jobs:
             "$RUNNER_TEMP/Sesway.app/Contents/MacOS/Sesway" > "$1" 2>&1 &
             pid=$!
             for i in $(seq 40); do grep -q 'sesway: controller\|sesway: keychain' "$1" && break; sleep 1; done
-            kill -0 $pid && grep -q 'sesway: controller' "$1" || { cat "$1"; exit 1; }
+            kill -0 $pid && grep -q 'sesway: controller' "$1" || {
+              cat "$1"
+              codesign --verify --deep --strict --verbose=4 "$RUNNER_TEMP/Sesway.app" || true
+              log show --last 2m --style compact --predicate 'process == "securityd" OR process == "Sesway" OR subsystem == "com.apple.securityd"' | grep -iv 'debug' | tail -60 || true
+              exit 1
+            }
             kill $pid
             wait $pid || true
           }
