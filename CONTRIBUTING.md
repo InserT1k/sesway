@@ -7,13 +7,13 @@ Thank you for your interest in Sesway. Bug reports, ideas, documentation fixes a
 ## Before you start
 
 - **Security issues** go through private reporting, never a public issue. See [SECURITY.md](SECURITY.md).
-- **Bugs.** Search the [existing issues](https://github.com/InserT1k/sesway/issues) first. Include the Sesway version (shown in **About**), the Windows version, the session type (SSH, WSL, PowerShell, WinRM, RDP) and steps to reproduce.
+- **Bugs.** Search the [existing issues](https://github.com/InserT1k/sesway/issues) first. Include the Sesway version (shown in **About**), the system and its version (Windows, Linux distribution and desktop, or macOS), the session type (SSH, WSL, PowerShell, WinRM, RDP) and steps to reproduce.
 - **Larger changes.** Open an issue to discuss the idea before writing a lot of code. Sesway is a preview and some areas are still moving, so this saves you time.
 - **Never post secrets.** Replace real host names, IP addresses, user names, passwords and keys in logs and screenshots with test values.
 
 ## Development setup
 
-You need Windows x64 to run the app. Large parts of the code and tests also build and run on Linux.
+Sesway has one shared core and web UI, and a small shell for each system: `Sesway.App` (Windows, WPF and WebView2), `Sesway.Linux` (GTK 4 and WebKitGTK) and `Sesway.Mac` (AppKit and WKWebView). The shared code and most tests build and run on any system. Each shell builds on its own system.
 
 - [.NET SDK 10.0.405](https://dotnet.microsoft.com/en-us/download/dotnet/10.0) (pinned in `global.json`)
 - [Node.js 24 LTS with npm](https://nodejs.org/en/download)
@@ -39,20 +39,45 @@ dotnet publish src/Sesway.App -c Release --no-build --no-restore -o artifacts/ap
 .\artifacts\app\Sesway.App.exe
 ```
 
+On Linux (Ubuntu 24.04 or later; needs `libgtk-4-1`, `libwebkitgtk-6.0-4` and `libsecret-1-0`):
+
+```sh
+npm ci --ignore-scripts && npm run assets
+dotnet publish src/Sesway.Linux -c Release -o artifacts/linux
+./artifacts/linux/sesway
+```
+
+`scripts/package-linux.sh VERSION artifacts/linux artifacts/linux-packages` makes the `.deb` and `.tar.gz`.
+
+On macOS (Xcode 26.0 and the .NET `macos` workload; `Sesway.Mac` is not part of `Sesway.slnx`):
+
+```sh
+npm ci --ignore-scripts && npm run assets
+dotnet workload install macos
+dotnet build src/Sesway.Mac -c Release
+```
+
+`scripts/package-macos.sh VERSION PATH/TO/Sesway.app artifacts/macos` makes the `.dmg`. [.github/workflows/build.yml](.github/workflows/build.yml) has the exact steps CI uses on every system.
+
 ### Project layout
 
 | Path | What it is |
 | --- | --- |
 | `src/Sesway.Core` | Profiles, workspace store, host trust, journal |
 | `src/Sesway.Ssh` | SSH and SFTP sessions (SSH.NET) |
-| `src/Sesway.App` | WPF window, WebView2 host, controller and the web UI |
+| `src/Sesway.App` | Shared controller and web UI (`web/`), plus the Windows shell: WPF window, WebView2, embedded RDP |
+| `src/Sesway.Linux` | Linux shell: GTK 4 window, WebKitGTK, Secret Service, pseudo-terminal |
+| `src/Sesway.Mac` | macOS shell: AppKit window, WKWebView, Keychain, pseudo-terminal |
 | `src/Sesway.Tools` | Network and system checks |
 | `src/Sesway.Diagnostics` | Redaction and the local diagnostics archive |
-| `src/Sesway.Installer` | WiX MSI |
-| `admin` | ADMX policy templates |
+| `src/Sesway.Installer` | WiX MSI for Windows |
+| `admin` | ADMX policy templates for Windows |
+| `packaging` | Linux desktop file, AppArmor profile and apt source; macOS icon and entitlements |
+| `scripts` | Build, packaging, apt repository and screenshot scripts |
+| `site` | The [sesway.com](https://sesway.com) website, see [site/README.md](site/README.md) |
 | `tests` | .NET, Node, Python, Chromium and Windows tests |
 
-Design documents (mostly in Ukrainian): [architecture](docs/ARCHITECTURE.md), [design decisions](docs/DECISIONS.md), [UI design](docs/DESIGN.md), [threat model](docs/SECURITY.md), [release process](docs/RELEASE.md) and the [archive of earlier reports and the development log](docs/archive/README.md).
+Design documents (mostly in Ukrainian): [architecture](docs/ARCHITECTURE.md), [design decisions](docs/DECISIONS.md), [UI design](docs/DESIGN.md), [threat model](docs/SECURITY.md), [release process](docs/RELEASE.md) and [Linux and macOS](docs/CROSS-PLATFORM.md). Reports and the development log of versions before 0.11 are in the Git history (`docs/archive`).
 
 ## Checks before a pull request
 
@@ -90,8 +115,8 @@ Sesway is licensed under [GPL-3.0-or-later](LICENSE) with an additional permissi
 Дякуємо за інтерес до Sesway. Задачі та pull request можна писати українською або англійською.
 
 - Про вразливості повідомляйте лише приватно, як описано в [SECURITY.md](SECURITY.md).
-- У звіті про помилку вкажіть версію Sesway (вікно «Про програму»), версію Windows, тип сесії та кроки відтворення. Замініть справжні адреси, імена користувачів, паролі й ключі на тестові.
+- У звіті про помилку вкажіть версію Sesway (вікно «Про програму»), систему та її версію (Windows, дистрибутив Linux або macOS), тип сесії та кроки відтворення. Замініть справжні адреси, імена користувачів, паролі й ключі на тестові.
 - Великі зміни спершу обговоріть у задачі.
-- Збірка з коду, структура проєкту й перевірки описані вище, в англійській частині. Найшвидше зібрати й запустити застосунок на Windows командою `.\scripts\build.ps1 -Run`. Перед pull request запустіть тести, що стосуються зміни.
+- Збірка з коду, структура проєкту й перевірки описані вище, в англійській частині. Найшвидше зібрати й запустити застосунок на Windows командою `.\scripts\build.ps1 -Run`, команди для Linux і macOS наведено там само. Перед pull request запустіть тести, що стосуються зміни.
 - Один pull request містить одну зміну. Додайте тести, оновіть документацію й CHANGELOG для помітних користувачу змін. Не послаблюйте захисні налаштування без обговорення.
 - Надсилаючи внесок, ви погоджуєтеся поширювати його на умовах [GPL-3.0-or-later](LICENSE) разом із додатковим дозволом для WebView2.
