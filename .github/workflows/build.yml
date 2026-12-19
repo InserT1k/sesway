@@ -300,7 +300,8 @@ jobs:
           security create-keychain -p sesway-ci "$RUNNER_TEMP/sesway.keychain-db"
           security set-keychain-settings "$RUNNER_TEMP/sesway.keychain-db"
           security unlock-keychain -p sesway-ci "$RUNNER_TEMP/sesway.keychain-db"
-          security list-keychains -d user -s "$RUNNER_TEMP/sesway.keychain-db" $(security list-keychains -d user | tr -d '"')
+          # Only the test keychain is searched: a lookup that reaches the locked login keychain fails.
+          security list-keychains -d user -s "$RUNNER_TEMP/sesway.keychain-db"
           security default-keychain -d user -s "$RUNNER_TEMP/sesway.keychain-db"
       - name: Open the disk image and start the signed app twice
         run: |
