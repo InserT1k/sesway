@@ -37,7 +37,9 @@ Take the portable ZIP or the MSI from the [Releases](https://github.com/InserT1k
 
 Requirements: Windows 10 or 11 x64, build 19041 or later.
 
-**Linux (preview).** Every build in [Actions](https://github.com/InserT1k/sesway/actions) produces a `.deb` and a portable `.tar.gz` for x86-64 and ARM64 (`amd64` and `arm64`). Install with `sudo apt install ./sesway_VERSION_amd64.deb`, or unpack the archive and run `./sesway`. Needs GTK 4.10+ and WebKitGTK 6 (Ubuntu 24.04+, Debian 13+, Fedora 39+). RDP opens in FreeRDP or Remmina. The .deb adds an AppArmor profile so the WebKitGTK sandbox works on Ubuntu 24.04; the portable archive needs the same profile there (`packaging/linux/apparmor-sesway` with your path). macOS is planned, see [the cross-platform plan](docs/CROSS-PLATFORM.md).
+**Linux (preview).** Every build in [Actions](https://github.com/InserT1k/sesway/actions) produces a `.deb` and a portable `.tar.gz` for x86-64 and ARM64 (`amd64` and `arm64`). Install with `sudo apt install ./sesway_VERSION_amd64.deb`, or unpack the archive and run `./sesway`. Needs GTK 4.10+ and WebKitGTK 6 (Ubuntu 24.04+, Debian 13+, Fedora 39+). RDP opens in FreeRDP or Remmina. The .deb adds an AppArmor profile so the WebKitGTK sandbox works on Ubuntu 24.04; the portable archive needs the same profile there (`packaging/linux/apparmor-sesway` with your path).
+
+**macOS (preview).** Every build in [Actions](https://github.com/InserT1k/sesway/actions) produces `Sesway-VERSION-macos.dmg`, one app for Apple Silicon and Intel, macOS 13 or later. Drag Sesway into Applications. It is not notarised by Apple, so the first start is blocked: open System Settings > Privacy & Security and click **Open Anyway**. The data key is kept in your login Keychain. RDP opens in Microsoft's Windows App or FreeRDP. See [the cross-platform plan](docs/CROSS-PLATFORM.md).
 
 Starting with the first release that includes Linux, Sesway can also be installed from its apt repository (Debian, Ubuntu and derivatives) and then updates with the rest of the system:
 

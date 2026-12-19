@@ -37,7 +37,9 @@ Sesway — консоль адміністратора для Windows. Проф�
 
 Вимоги: Windows 10 або 11 x64, збірка 19041 або новіша.
 
-**Linux (попередня версія).** Кожна збірка в [Actions](https://github.com/InserT1k/sesway/actions) містить `.deb` і переносний `.tar.gz` для x86-64 і ARM64 (`amd64` і `arm64`). Встановлення: `sudo apt install ./sesway_ВЕРСІЯ_amd64.deb`, або розпакуйте архів і запустіть `./sesway`. Потрібні GTK 4.10+ і WebKitGTK 6 (Ubuntu 24.04+, Debian 13+, Fedora 39+). RDP відкривається у FreeRDP або Remmina. Пакет .deb додає профіль AppArmor, без якого пісочниця WebKitGTK не запускається на Ubuntu 24.04; для переносного архіву там потрібен такий самий профіль (`packaging/linux/apparmor-sesway` зі своїм шляхом). macOS заплановано, див. [план для Linux і macOS](docs/CROSS-PLATFORM.md).
+**Linux (попередня версія).** Кожна збірка в [Actions](https://github.com/InserT1k/sesway/actions) містить `.deb` і переносний `.tar.gz` для x86-64 і ARM64 (`amd64` і `arm64`). Встановлення: `sudo apt install ./sesway_ВЕРСІЯ_amd64.deb`, або розпакуйте архів і запустіть `./sesway`. Потрібні GTK 4.10+ і WebKitGTK 6 (Ubuntu 24.04+, Debian 13+, Fedora 39+). RDP відкривається у FreeRDP або Remmina. Пакет .deb додає профіль AppArmor, без якого пісочниця WebKitGTK не запускається на Ubuntu 24.04; для переносного архіву там потрібен такий самий профіль (`packaging/linux/apparmor-sesway` зі своїм шляхом).
+
+**macOS (попередня версія).** Кожна збірка в [Actions](https://github.com/InserT1k/sesway/actions) містить `Sesway-ВЕРСІЯ-macos.dmg`: одна програма для Apple Silicon та Intel, macOS 13 і новіші. Перетягніть Sesway у «Програми». Програму не нотаризовано в Apple, тож перший запуск буде заблоковано: відкрийте Системні параметри > Приватність і безпека й натисніть **Усе одно відкрити**. Ключ даних зберігається у вашому Keychain. RDP відкривається у Windows App від Microsoft або FreeRDP. Див. [план для Linux і macOS](docs/CROSS-PLATFORM.md).
 
 Починаючи з першого релізу з Linux, Sesway можна встановити з його репозиторію apt (Debian, Ubuntu та похідні), і далі він оновлюється разом із системою:
 

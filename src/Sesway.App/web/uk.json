@@ -821,5 +821,13 @@
   "localMetrics.linux": "Ресурси цього комп’ютера.",
   "podPortHint.linux": "TCP-порт пода. Локальний порт буде вибрано автоматично. Закрити можна в SSH-тунелях.",
   "manual.linux": "Лише вручну та разом із блокуванням системи",
-  "thisPC.linux": "Цей комп’ютер"
+  "noShell.macos": "Оболонку не знайдено. Перевірте вибір оболонки в профілі. PowerShell для Mac: brew install powershell.",
+  "external.macos": "Відкрити в окремому клієнті RDP (Windows App або FreeRDP)",
+  "rdpExternal.macos": "Відкрити в клієнті RDP",
+  "localMetrics.macos": "Ресурси цього Mac.",
+  "podPortHint.macos": "TCP-порт пода. Локальний порт буде вибрано автоматично. Закрити можна в SSH-тунелях.",
+  "manual.macos": "Лише вручну та разом із блокуванням системи",
+  "localShellShort.macos": "Оболонка на цьому Mac",
+  "thisPC.linux": "Цей комп’ютер",
+  "thisPC.macos": "Цей Mac"
 }

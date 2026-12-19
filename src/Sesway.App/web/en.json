@@ -821,5 +821,13 @@
   "localMetrics.linux": "Resources of this computer.",
   "podPortHint.linux": "Pod TCP port. An available local port will be assigned. Stop in SSH tunnels.",
   "manual.linux": "Manually and with the system lock only",
-  "thisPC.linux": "This computer"
+  "noShell.macos": "Shell not found. Check the shell selected in the profile. PowerShell for Mac: brew install powershell.",
+  "external.macos": "Open in a separate RDP client (Windows App or FreeRDP)",
+  "rdpExternal.macos": "Open in RDP client",
+  "localMetrics.macos": "Resources of this Mac.",
+  "podPortHint.macos": "Pod TCP port. An available local port will be assigned. Stop in SSH tunnels.",
+  "manual.macos": "Manually and with the system lock only",
+  "localShellShort.macos": "Shell on this Mac",
+  "thisPC.linux": "This computer",
+  "thisPC.macos": "This Mac"
 }
