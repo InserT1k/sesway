@@ -275,7 +275,7 @@ jobs:
           dotnet workload list
       - run: npm ci --ignore-scripts
       - run: npm run assets
-      - run: dotnet restore src/Sesway.Mac
+      - run: dotnet restore src/Sesway.Mac --locked-mode
       - name: Resolve release version
         run: |
           version=$(dotnet msbuild src/Sesway.Mac -nologo -getProperty:Version | tr -d '[:space:]')
