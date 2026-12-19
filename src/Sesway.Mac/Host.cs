@@ -189,16 +189,19 @@ internal sealed class Host
         var buttons = new[] { NSWindowButton.CloseButton,NSWindowButton.MiniaturizeButton,NSWindowButton.ZoomButton }
             .Select(window.StandardWindowButton).ToArray();
         if (buttons.Any(b => b == null) || buttons[0].Superview?.Superview is not { } container) return;
-        var height = buttons[0].Frame.Height;
-        var top = Math.Round((HeaderHeight - height) / 2);
+        // The title bar container spans the whole header; clicks still reach the page under it.
         var frame = container.Frame;
-        frame.Height = (System.Runtime.InteropServices.NFloat)(height + top);
+        frame.Height = (System.Runtime.InteropServices.NFloat)HeaderHeight;
         frame.Y = window.Frame.Height - frame.Height;
         container.Frame = frame;
+        if (buttons[0].Superview is { } titlebar) titlebar.Frame = container.Bounds;
+        // Centre of the header, in window coordinates.
+        var middle = window.ContentView!.ConvertPointToView(new CGPoint(0,window.ContentView.IsFlipped ? HeaderHeight / 2 : window.ContentView.Frame.Height - HeaderHeight / 2),null);
         var x = 18.0;
         foreach (var button in buttons)
         {
-            button.SetFrameOrigin(new CGPoint(x,button.Frame.Y));
+            var target = button.Superview!.ConvertPointFromView(middle,null);
+            button.SetFrameOrigin(new CGPoint(x,target.Y - button.Frame.Height / 2));
             x += button.Frame.Width + 6;
         }
     }
