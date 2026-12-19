@@ -8,8 +8,9 @@ namespace Sesway.Mac;
 // Keychain, which the Mac sign-in unlocks, the same way Windows ties DPAPI to the sign-in.
 // Data is sealed with AES-GCM under that key (same format as the Linux app).
 //
-// Sesway has no Apple developer certificate, so the Keychain recognises it only by its ad-hoc
-// signature. After an update macOS may ask once whether Sesway may read its key again.
+// Sesway has no Apple developer certificate, so the Keychain recognises it only by the hash
+// of its ad-hoc signature. The first time a build reads the key, macOS asks whether Sesway may
+// use it ("Always Allow" remembers the answer until the next update).
 // A marker file remembers that a key was created: if the Keychain item disappears later,
 // Sesway stops with an error instead of silently starting with a new, empty key.
 internal sealed class KeyProtector
@@ -67,9 +68,6 @@ internal sealed class KeyProtector
         // team ID cannot use the data-protection Keychain.
         var added = SecKeyChain.Add(record);
         if (added != SecStatusCode.Success) throw new IOException("keychain " + added);
-        var check = SecKeyChain.QueryAsData(Query(account),false,out status);
-        if (status != SecStatusCode.Success || check == null) throw new IOException("keychain read back " + status);
-        if (!check.ToArray().AsSpan().SequenceEqual(created)) throw new IOException("keychain read back " + check.Length + " bytes");
         Write(marker,"keychain"u8);
         return new(created);
     }
