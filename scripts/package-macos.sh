@@ -27,9 +27,7 @@ stage=$work/Sesway
 mkdir -p "$stage"
 ditto "$app" "$stage/Sesway.app"
 xattr -cr "$stage/Sesway.app"
-# Ad-hoc signature over the whole bundle, nested libraries included.
-codesign --force --deep --sign - "$stage/Sesway.app"
-codesign --verify --deep --strict --verbose=2 "$stage/Sesway.app"
+"$root/scripts/sign-macos.sh" "$stage/Sesway.app"
 ln -s /Applications "$stage/Applications"
 cp "$root/packaging/macos/Read me first.txt" "$stage/"
 

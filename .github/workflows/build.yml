@@ -308,6 +308,7 @@ jobs:
           mount=$(mktemp -d)
           hdiutil attach "${{ steps.package.outputs.dmg }}" -nobrowse -readonly -mountpoint "$mount"
           codesign --verify --deep --strict "$mount/Sesway.app"
+          codesign -d --entitlements - "$mount/Sesway.app" | grep -q allow-jit
           ditto "$mount/Sesway.app" "$RUNNER_TEMP/Sesway.app"
           hdiutil detach "$mount"
           export SESWAY_TRACE=1
@@ -340,7 +341,7 @@ jobs:
         run: |
           dotnet build src/Sesway.Mac -c Release --no-restore -p:MacSmoke=true -p:IntermediateOutputPath=obj/smoke/ -p:OutputPath=bin/smoke/
           app=$(find src/Sesway.Mac/bin/smoke -maxdepth 2 -name Sesway.app -type d | head -1)
-          codesign --force --deep --sign - "$app"
+          scripts/sign-macos.sh "$app"
           SESWAY_SMOKE_SCREENSHOT=$PWD/artifacts/macos-window.png timeout 180 "$app/Contents/MacOS/Sesway" | tee artifacts/macos-smoke.log
           grep -q '^SMOKE PASS' artifacts/macos-smoke.log
       - name: Upload smoke picture and lock file
