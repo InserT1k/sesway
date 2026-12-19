@@ -9,7 +9,13 @@ root=$(cd "$(dirname "$0")/.." && pwd)
 : "${APT_SIGNING_KEY:?APT_SIGNING_KEY is not set}"
 export GNUPGHOME=$(mktemp -d)
 trap 'rm -rf "$GNUPGHOME"' EXIT
-gpg --batch --quiet --import <<<"$APT_SIGNING_KEY"
+# A key pasted into the GitHub secret form can lose the empty line after the BEGIN line or gain
+# carriage returns; gpg then reports "invalid armor header". Put the key back into armor shape.
+key=$(printf '%s\n' "$APT_SIGNING_KEY" | tr -d '\r' | awk '
+  /^-----BEGIN PGP/ { print; begin = 1; next }
+  begin { begin = 0; if ($0 != "" && $0 !~ /^[A-Za-z-]+: /) print "" }
+  { print }')
+gpg --batch --quiet --import <<<"$key"
 expected=$(gpg --batch --with-colons --show-keys "$root/packaging/linux/sesway-archive-keyring.asc" | awk -F: '/^fpr/{print $10; exit}')
 gpg --batch --with-colons --list-secret-keys "$expected" >/dev/null || { echo "APT_SIGNING_KEY does not match the published key" >&2; exit 1; }
 
