@@ -333,8 +333,10 @@ jobs:
           security delete-generic-password -s com.sesway.Sesway -a data-protection > /dev/null
       - name: Smoke test AppKit window, WKWebView bridge, Keychain and terminal
         run: |
-          dotnet build src/Sesway.Mac -c Release --no-restore -p:MacSmoke=true -p:IntermediateOutputPath=obj/smoke/ -p:OutputPath=bin/smoke/
-          app=$(find src/Sesway.Mac/bin/smoke -maxdepth 2 -name Sesway.app -type d | head -1)
+          # Only for this runner's processor; the universal app above is already packaged.
+          dotnet build src/Sesway.Mac -c Release --no-restore -p:MacSmoke=true -p:RuntimeIdentifiers=osx-arm64 -r osx-arm64
+          app=src/Sesway.Mac/bin/Release/net10.0-macos26.0/osx-arm64/Sesway.app
+          test -x "$app/Contents/MacOS/Sesway"
           scripts/sign-macos.sh "$app"
           SESWAY_SMOKE_SCREENSHOT=$PWD/artifacts/macos-window.png timeout 180 "$app/Contents/MacOS/Sesway" | tee artifacts/macos-smoke.log
           grep -q '^SMOKE PASS' artifacts/macos-smoke.log
