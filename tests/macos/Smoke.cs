@@ -86,6 +86,9 @@ internal static class Smoke
         Check(text.Contains("term=xterm-256color") && text.Contains("/dev/ttys") && text.Contains("ctty=yes"),"pty (" + text + ")");
         Check(status >> 8 == 3,"pty exit status (" + status + ")");
 
+        var shell = Pty.UserShell();
+        Check(shell.StartsWith("/bin/") || shell.StartsWith("/usr/") || shell.StartsWith("/opt/"),"user shell from the account record (" + shell + ")");
+
         // 7. Dashboard counters for this Mac.
         var resources = await LocalResources.Read();
         Check(resources.Contains("cpu ") && resources.Contains("mem ") && resources.Contains("disk "),"local resources (" + resources.Replace('\n','|') + ")");

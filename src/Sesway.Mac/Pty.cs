@@ -35,11 +35,17 @@ internal sealed class Pty : ITerminal
     {
         profile.Validate();
         var options = profile.PowerShell ?? throw new NotSupportedException();
-        var shell = Find(options.Shell == "powershell" ? ["powershell","pwsh"] : ["pwsh","powershell"])
-            ?? throw new FileNotFoundException(null,"pwsh.exe");
         var home = System.Environment.GetFolderPath(System.Environment.SpecialFolder.UserProfile);
         var folder = options.Folder.Length == 0 ? home : options.Folder;
         if (!Path.IsPathFullyQualified(folder) || !Directory.Exists(folder)) throw new InvalidDataException();
+        if (options.Shell == "system" && !options.Remote)
+        {
+            // The user's login shell (zsh by default on macOS), as Terminal starts it.
+            var own = UserShell();
+            return new Pty(own,[own,"-l"],folder,columns,rows);
+        }
+        var shell = Find(options.Shell == "powershell" ? ["powershell","pwsh"] : ["pwsh","powershell"])
+            ?? throw new FileNotFoundException(null,"pwsh.exe");
         return new Pty(shell,[shell, .. options.Arguments(profile)],folder,columns,rows);
     }
 
@@ -88,6 +94,22 @@ internal sealed class Pty : ITerminal
             writer.Dispose();
             throw;
         }
+    }
+
+    // The shell from the user's account record (System Settings > Users & Groups), which
+    // apps started from Finder do not get in $SHELL. Only shells listed in /etc/shells count.
+    public static string UserShell()
+    {
+        string? account = null;
+        var entry = getpwuid(getuid());
+        // struct passwd on 64-bit macOS: pw_shell is the ninth field, at byte 56.
+        if (entry != 0) account = Marshal.PtrToStringUTF8(Marshal.ReadIntPtr(entry,56));
+        var allowed = File.Exists("/etc/shells") ? File.ReadLines("/etc/shells").Select(line => line.Trim()).ToHashSet() : null;
+        foreach (var candidate in new[] { account,System.Environment.GetEnvironmentVariable("SHELL"),"/bin/zsh","/bin/bash" })
+            if (candidate is { Length: > 0 } && Path.IsPathFullyQualified(candidate) && File.Exists(candidate)
+                && (allowed == null || allowed.Contains(candidate)))
+                return candidate;
+        return "/bin/sh";
     }
 
     public static string? Find(string[] names)
@@ -230,6 +252,8 @@ internal sealed class Pty : ITerminal
     [DllImport(C)] private static extern int unlockpt(int fd);
     [DllImport(C)] private static extern int ptsname_r(int fd, byte[] buffer, nuint length);
     [DllImport(C)] private static extern int dup(int fd);
+    [DllImport(C)] private static extern uint getuid();
+    [DllImport(C)] private static extern nint getpwuid(uint uid);
     [DllImport(C)] private static extern int kill(int pid, int signal);
     [DllImport(C, SetLastError = true)] private static extern int waitpid(int pid, out int status, int options);
     [DllImport(C)] private static extern int sigfillset(nint set);
