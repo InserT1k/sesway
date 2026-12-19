@@ -44,7 +44,7 @@ jobs:
           if [ -z "$APT_SIGNING_KEY" ]; then echo "::notice::APT_SIGNING_KEY is not set; publishing without the apt repository"; exit 0; fi
           mkdir -p debs
           for tag in $(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=20" --jq '[.[] | select(.draft or .prerelease | not)][:2][].tag_name'); do
-            gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" --jq '.assets[] | select(.name | test("^sesway_[0-9]+\\.[0-9]+\\.[0-9]+_amd64\\.deb$")) | "\(.name) \(.url)"' |
+            gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" --jq '.assets[] | select(.name | test("^sesway_[0-9]+\\.[0-9]+\\.[0-9]+_(amd64|arm64)\\.deb$")) | "\(.name) \(.url)"' |
               while read -r name url; do curl -fsSL -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/octet-stream" -o "debs/$name" "$url"; done
           done
           scripts/apt-repo.sh debs _site/apt

@@ -19,13 +19,7 @@ internal static class LinuxPolicy
         return (mode & (UnixFileMode.GroupWrite | UnixFileMode.OtherWrite)) == 0;
     }
 
-    private static uint Owner(string path)
-    {
-        // The struct layout below is the x86_64 one; anything else counts as untrusted.
-        if (System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture != System.Runtime.InteropServices.Architecture.X64
-            || Native.stat(path,out var status) != 0) return uint.MaxValue;
-        return status.Owner;
-    }
+    private static uint Owner(string path) => Native.Owner(path);
 
     public static (Policy Policy, Profile[] Shared) Load(string local)
     {

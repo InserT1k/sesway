@@ -4,20 +4,23 @@ namespace Sesway.Linux;
 
 internal static class Native
 {
-    // struct stat on x86_64 glibc (2.33+ exports stat); only the owner is read.
-    [StructLayout(LayoutKind.Sequential)]
+    // struct statx has the same layout on every Linux architecture (glibc 2.28+), unlike struct stat.
+    // Only the owner is read; the rest of the 256-byte buffer is left alone.
+    [StructLayout(LayoutKind.Sequential, Size = 256)]
     public struct Status
     {
-        public ulong Device, Inode;
-        public ulong Links;
-        public uint Mode, Owner, Group;
-        public int Padding;
-        public ulong Special;
-        public long Size, BlockSize, Blocks;
-        public long AccessSeconds, AccessNanoseconds, ModifySeconds, ModifyNanoseconds, ChangeSeconds, ChangeNanoseconds;
-        public long Reserved1, Reserved2, Reserved3;
+        public uint Mask, BlockSize;
+        public ulong Attributes;
+        public uint Links, Owner, Group;
     }
 
+    private const int CurrentDirectory = -100;
+    public const uint OwnerField = 0x8;
+
     [DllImport("libc", SetLastError = true)]
-    public static extern int stat(string path, out Status status);
+    private static extern int statx(int directory, string path, int flags, uint mask, out Status status);
+
+    // The owner of the file (after symbolic links, like stat and File.GetUnixFileMode), or uint.MaxValue when unknown.
+    public static uint Owner(string path) =>
+        statx(CurrentDirectory,path,0,OwnerField,out var status) == 0 && (status.Mask & OwnerField) != 0 ? status.Owner : uint.MaxValue;
 }

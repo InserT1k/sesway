@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # Builds the Linux packages from a `dotnet publish src/Sesway.Linux` folder:
-#   sesway-VERSION-linux-x64.tar.gz  portable folder, run ./sesway
-#   sesway_VERSION_amd64.deb          installs to /opt/sesway with a menu entry
-# Usage: scripts/package-linux.sh VERSION PUBLISH_DIR OUTPUT_DIR
+#   sesway-VERSION-linux-RID.tar.gz  portable folder, run ./sesway
+#   sesway_VERSION_ARCH.deb          installs to /opt/sesway with a menu entry
+# Usage: scripts/package-linux.sh VERSION PUBLISH_DIR OUTPUT_DIR [x64|arm64]
 set -euo pipefail
-version=$1 publish=$(realpath "$2") output=$(realpath -m "$3")
+version=$1 publish=$(realpath "$2") output=$(realpath -m "$3") rid=${4:-x64}
+case $rid in x64) arch=amd64 ;; arm64) arch=arm64 ;; *) echo "Expected x64 or arm64" >&2; exit 1 ;; esac
 root=$(cd "$(dirname "$0")/.." && pwd)
 [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Expected MAJOR.MINOR.PATCH" >&2; exit 1; }
 [[ -x $publish/sesway && -f $publish/web/index.html && -f $publish/licenses/LICENSE.txt ]] || { echo "Incomplete publish folder" >&2; exit 1; }
@@ -13,12 +14,12 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
 # Portable archive: the published folder plus the desktop file and icons.
-portable=$work/sesway-$version-linux-x64
+portable=$work/sesway-$version-linux-$rid
 cp -a "$publish" "$portable"
 mkdir -p "$portable/share"
 cp "$root/packaging/linux/com.sesway.Sesway.desktop" "$portable/share/"
 cp "$root/docs/brand/sesway-mark.svg" "$portable/share/com.sesway.Sesway.svg"
-tar --owner=0 --group=0 --sort=name --mtime='2026-01-01' -C "$work" -czf "$output/sesway-$version-linux-x64.tar.gz" "sesway-$version-linux-x64"
+tar --owner=0 --group=0 --sort=name --mtime='2026-01-01' -C "$work" -czf "$output/sesway-$version-linux-$rid.tar.gz" "sesway-$version-linux-$rid"
 
 # Debian package.
 deb=$work/deb
@@ -42,7 +43,7 @@ size=$(du -sk "$deb" | cut -f1)
 cat > "$deb/DEBIAN/control" <<CONTROL
 Package: sesway
 Version: $version
-Architecture: amd64
+Architecture: $arch
 Maintainer: Dmytro Kulish <64252942+InserT1k@users.noreply.github.com>
 Installed-Size: $size
 Depends: libc6 (>= 2.35), libgtk-4-1 (>= 4.10), libwebkitgtk-6.0-4, libsecret-1-0, libssl3 | libssl3t64, libicu74 | libicu76 | libicu72
@@ -72,7 +73,7 @@ if [ "$1" = remove ] || [ "$1" = purge ]; then
 fi
 POSTRM
 chmod 755 "$deb/DEBIAN/postinst" "$deb/DEBIAN/postrm"
-dpkg-deb --root-owner-group --build "$deb" "$output/sesway_${version}_amd64.deb" >/dev/null
-(cd "$output" && sha256sum "sesway-$version-linux-x64.tar.gz" "sesway_${version}_amd64.deb" > SHA256SUMS-linux.txt)
-echo "$output/sesway-$version-linux-x64.tar.gz"
-echo "$output/sesway_${version}_amd64.deb"
+dpkg-deb --root-owner-group --build "$deb" "$output/sesway_${version}_${arch}.deb" >/dev/null
+(cd "$output" && sha256sum "sesway-$version-linux-$rid.tar.gz" "sesway_${version}_${arch}.deb" > "SHA256SUMS-linux-$rid.txt")
+echo "$output/sesway-$version-linux-$rid.tar.gz"
+echo "$output/sesway_${version}_${arch}.deb"
