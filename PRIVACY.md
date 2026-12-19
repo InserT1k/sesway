@@ -11,12 +11,13 @@ Sesway has no telemetry, no analytics and no accounts. It makes network connecti
 - **CIS Controls catalogue (on request).** When you press the download button in the Linux audit view, Sesway downloads the catalogue file from `raw.githubusercontent.com`.
 - **Links you click.** Links to documentation or a release page open in your web browser.
 
-Profiles, the password vault, keys, trusted hosts, logs and settings are stored only on your computer, in `%APPDATA%\Sesway` and `%LOCALAPPDATA%\Sesway`. The diagnostics archive is created locally and is never uploaded.
+Profiles, the password vault, keys, trusted hosts, logs and settings are stored only on your computer: in `%APPDATA%\Sesway` and `%LOCALAPPDATA%\Sesway` on Windows, `~/.config/sesway` and `~/.local/share/sesway` on Linux, and `~/Library/Application Support/Sesway` on macOS. The diagnostics archive is created locally and is never uploaded.
 
 ## Third-party components
 
 - **Microsoft Edge WebView2 Runtime** draws the Sesway window. Sesway loads only its own local files in it. The runtime is covered by the [Microsoft Privacy Statement](https://www.microsoft.com/privacy/privacystatement) and follows your Windows diagnostic data settings.
 - **Windows Remote Desktop client** (part of Windows) is used for embedded RDP sessions and is covered by the same Microsoft statement.
+- **On Linux and macOS** the window is drawn by the system's WebKitGTK or WKWebView, and RDP opens in a separate client you install yourself (FreeRDP, Remmina or Microsoft's Windows App), covered by its own policy.
 - GitHub's handling of requests is described in the [GitHub Privacy Statement](https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement).
 
 ---
@@ -32,10 +33,11 @@ Profiles, the password vault, keys, trusted hosts, logs and settings are stored 
 - **Каталог CIS Controls (на запит).** Коли ви натискаєте кнопку завантаження в аудиті Linux, Sesway завантажує файл каталогу з `raw.githubusercontent.com`.
 - **Посилання, які ви відкриваєте.** Посилання на документацію чи сторінку релізу відкриваються у вашому браузері.
 
-Профілі, сейф паролів, ключі, довірені сервери, журнали й налаштування зберігаються лише на вашому комп’ютері, у `%APPDATA%\Sesway` і `%LOCALAPPDATA%\Sesway`. Архів діагностики створюється локально й нікуди не надсилається.
+Профілі, сейф паролів, ключі, довірені сервери, журнали й налаштування зберігаються лише на вашому комп’ютері: у `%APPDATA%\Sesway` і `%LOCALAPPDATA%\Sesway` на Windows, `~/.config/sesway` і `~/.local/share/sesway` на Linux та `~/Library/Application Support/Sesway` на macOS. Архів діагностики створюється локально й нікуди не надсилається.
 
 ## Сторонні компоненти
 
 - **Microsoft Edge WebView2 Runtime** малює вікно Sesway. Sesway завантажує в нього лише власні локальні файли. На runtime поширюється [Заява Microsoft про конфіденційність](https://www.microsoft.com/privacy/privacystatement), і він дотримується ваших налаштувань діагностичних даних Windows.
 - **Клієнт віддаленого робочого стола Windows** (частина Windows) використовується для вбудованого RDP, на нього поширюється та сама заява Microsoft.
+- **На Linux і macOS** вікно малює системний WebKitGTK або WKWebView, а RDP відкривається в окремому клієнті, який ви встановлюєте самі (FreeRDP, Remmina або Windows App від Microsoft), з його власною політикою.
 - Як GitHub обробляє запити, описано в [Заяві GitHub про конфіденційність](https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement).

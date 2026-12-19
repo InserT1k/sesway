@@ -20,8 +20,8 @@ Report it privately through GitHub:
 
 Please include:
 
-- the Sesway version or commit, and the Windows version;
-- what an attacker can do and what they need for it (for example a malicious SSH server, a crafted profile file, or local access as the same Windows user);
+- the Sesway version or commit, and the system and its version (Windows, Linux or macOS);
+- what an attacker can do and what they need for it (for example a malicious SSH server, a crafted profile file, or local access as the same system user);
 - steps to reproduce on test data, or a minimal proof of concept.
 
 Remove real passwords, keys, host names, IP addresses and user names from logs, screenshots and diagnostics archives before you attach them.
@@ -49,9 +49,9 @@ The threat model, trust boundaries and where data is stored are described in [do
 
 These are out of scope:
 
-- attacks that need control of the same Windows account, its profile folders or the Sesway install folder, as described in the threat model;
+- attacks that need control of the same user account, its profile folders or the Sesway install folder, as described in the threat model;
 - missing code signing and the resulting SmartScreen warnings (known, the app is a preview);
-- vulnerabilities in Windows, WebView2, .NET or OpenSSH themselves, which should go to their vendors, unless Sesway uses them in an unsafe way;
+- vulnerabilities in Windows, Linux, macOS, WebView2, WebKit, .NET or OpenSSH themselves, which should go to their vendors, unless Sesway uses them in an unsafe way;
 - reports from automated scanners without a demonstrated impact.
 
 ---
@@ -60,6 +60,6 @@ These are out of scope:
 
 Будь ласка, не відкривайте публічну задачу чи pull request про вразливість. Повідомте приватно через GitHub: вкладка [Security](https://github.com/InserT1k/sesway/security), кнопка **Report a vulnerability** ([пряме посилання](https://github.com/InserT1k/sesway/security/advisories/new)). Звіт бачите лише ви та розробник.
 
-Додайте версію Sesway і Windows, опис впливу, умови атаки та кроки відтворення на тестових даних. Перед додаванням журналів, знімків екрана чи архіву діагностики вилучіть справжні паролі, ключі, адреси та імена користувачів.
+Додайте версію Sesway і системи (Windows, Linux або macOS), опис впливу, умови атаки та кроки відтворення на тестових даних. Перед додаванням журналів, знімків екрана чи архіву діагностики вилучіть справжні паролі, ключі, адреси та імена користувачів.
 
 Виправлення отримує лише остання версія з гілки `main`. Мета: підтвердити отримання протягом 7 днів, дати першу оцінку протягом 14 днів і узгодити з вами розкриття перед публікацією. Модель загроз описано в [docs/SECURITY.md](docs/SECURITY.md).

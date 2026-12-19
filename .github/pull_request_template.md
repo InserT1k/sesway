@@ -5,7 +5,7 @@
 - [ ] `npm test`
 - [ ] `dotnet test tests/Sesway.Tests`
 - [ ] `node tests/ui.mjs`
-- [ ] Checked on Windows / Перевірено на Windows
+- [ ] Checked on Windows / Linux / macOS (say which) / Перевірено на Windows / Linux / macOS (вкажіть, де)
 
 ## Checklist / Перевірка
 

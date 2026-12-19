@@ -16,10 +16,11 @@ body:
     validations:
       required: true
   - type: input
-    id: windows
+    id: system
     attributes:
-      label: Windows version / Версія Windows
-      placeholder: Windows 11 24H2 x64
+      label: System / Система
+      description: Windows, Linux distribution and desktop, or macOS, with the version. / Windows, дистрибутив Linux і стільниця або macOS, з версією.
+      placeholder: Windows 11 24H2 x64 / Ubuntu 24.04 GNOME / macOS 15
     validations:
       required: true
   - type: dropdown
@@ -30,6 +31,10 @@ body:
         - Portable ZIP
         - ZIP with system WebView2
         - MSI
+        - apt repository
+        - .deb
+        - Linux .tar.gz
+        - macOS .dmg
         - Built from source
   - type: dropdown
     id: session
@@ -42,6 +47,7 @@ body:
         - WSL
         - PowerShell
         - WinRM
+        - Local terminal / Локальний термінал
         - RDP
         - Password vault / Сейф паролів
         - Linux tools / Інструменти Linux

@@ -9,39 +9,49 @@
 
 **English** · [Українська](README.uk.md)
 
-Sesway is an admin console for Windows. It keeps your server profiles in one window and opens SSH, WSL, PowerShell, WinRM and RDP sessions as tabs, with SFTP, a key manager, a password vault and local diagnostics built in.
+Sesway is an admin console for Windows, Linux and macOS. It keeps your server profiles in one window and opens SSH, RDP and local terminal sessions as tabs, with SFTP, a key manager, a password vault and server tools built in.
 
-> **Status: preview.** Sesway is a test build for Windows x64 and is not code signed yet, so Windows SmartScreen may warn you. The interface is available in English and Ukrainian: the installer or the Windows display language picks one, and you can switch it in Settings. Most of the documentation is in Ukrainian for now.
+**Website:** [sesway.com](https://sesway.com) · **Download:** [Releases](https://github.com/InserT1k/sesway/releases)
+
+> **Status: preview.** The Windows version is the most complete. Linux and macOS are previews with the same interface and the same SSH, SFTP and server tools. Packages are not code signed yet, so Windows SmartScreen and macOS Gatekeeper may warn you. The interface is in English and Ukrainian, and you can switch it in Settings. Most of the documentation is in Ukrainian for now.
 
 ![Sesway home screen](docs/screenshots/home-en.png)
 
 ## Features
 
-- **Sessions in tabs.** SSH with an xterm-256color terminal, WSL distributions, local PowerShell, remote PowerShell over WinRM and embedded RDP. Split two tabs side by side or arrange several terminals in a grid. A profile can go through an SSH bastion, and Sesway opens the bastion on its own when it is not already open in a tab.
+- **Sessions in tabs.** SSH with an xterm-256color terminal and a local terminal on every system. On Windows also WSL distributions, PowerShell, remote PowerShell over WinRM and embedded RDP. Split two tabs side by side or arrange several terminals in a grid. A profile can go through an SSH bastion, and Sesway opens the bastion on its own when it is not already open in a tab.
 - **Bring your servers.** Import from PuTTY, mRemoteNG (`confCons.xml`), Remote Desktop Connection Manager (`.rdg`), `.rdp` files, OpenSSH config (including `ProxyJump`) and `known_hosts`. Passwords are never imported, and drive and clipboard redirection stays off.
 - **Server trust.** Host keys are pinned per address and port. A first connection asks you to confirm the SHA-256 fingerprint, and a changed key needs a double confirmation. RDP server certificates can be pinned the same way.
-- **Password vault.** Saved passwords are encrypted with AES-256-GCM under a master password (PBKDF2-HMAC-SHA256, 600,000 iterations) and wrapped with Windows DPAPI. The window can lock manually, on Windows lock or after idle time.
-- **Files.** SFTP browser with a transfer queue, conflict handling and a built-in CodeMirror editor for remote text files.
+- **Password vault.** Saved passwords are encrypted with AES-256-GCM under a master password (PBKDF2-HMAC-SHA256, 600,000 iterations). The data key is protected by Windows DPAPI, the Secret Service keyring on Linux or the Keychain on macOS. The window locks manually, together with the system or after idle time.
+- **Files.** SFTP browser with a transfer queue, drag and drop from the file manager (Windows and Linux), conflict handling and a built-in CodeMirror editor for remote text files.
 - **Server tools.** Resource monitor, systemd and file logs, processes, services, Nginx, Docker and Kubernetes views, database tunnels and a session overview with group diagnostics.
 - **Linux audit.** 22 technical checks mapped to CIS Controls 8.0 topics (not a certification), OSCAL XML import and JSON export. Optional SSH and UFW hardening with a rollback timer, meant for test machines first.
 - **Offline by design.** The editor, highlighting and icons work without internet access. There is no telemetry. Sesway connects only to the servers you open, plus the CIS catalogue download when you ask for it and, if you agree on first start, one anonymous request to the GitHub releases API to see whether a newer version exists. The diagnostics archive is created locally and never uploaded.
-- **For administrators.** MSI for per-machine installs, ADMX policy templates and a guide for closed networks.
+- **For administrators.** MSI for per-machine installs, ADMX policy templates and a guide for closed networks on Windows; a `policy.json` file on Linux and macOS.
 
 ## Download
 
-Take the portable ZIP or the MSI from the [Releases](https://github.com/InserT1k/sesway/releases) page. Both include .NET and the Microsoft Edge WebView2 Runtime, so nothing else has to be installed.
+Everything is on the [Releases](https://github.com/InserT1k/sesway/releases) page. Linux and macOS packages appear there starting with the first release after 0.11.0; until then they can be taken from any build in [Actions](https://github.com/InserT1k/sesway/actions).
 
+| System | Package | Requirements |
+| --- | --- | --- |
+| Windows | MSI, portable ZIP | Windows 10 or 11 x64, build 19041 or later |
+| Linux | apt repository, `.deb`, portable `.tar.gz` (x86-64 and ARM64) | GTK 4.10+ and WebKitGTK 6: Ubuntu 24.04+, Debian 13+, Fedora 39+ |
+| macOS | `.dmg`, one app for Apple Silicon and Intel | macOS 13 or later |
+
+### Windows
+
+- **MSI.** Installs Sesway for all users. Needs administrator rights.
 - **Portable ZIP.** Unpack into a new folder and run `Sesway.App.exe`.
 - **`-system-webview2.zip`.** A smaller ZIP that uses the WebView2 Runtime already installed on the PC.
-- **MSI.** Installs Sesway for all users. Needs administrator rights.
 
-Requirements: Windows 10 or 11 x64, build 19041 or later.
+The MSI and the ZIP include .NET and the Microsoft Edge WebView2 Runtime, so nothing else has to be installed.
 
-**Linux (preview).** Every build in [Actions](https://github.com/InserT1k/sesway/actions) produces a `.deb` and a portable `.tar.gz` for x86-64 and ARM64 (`amd64` and `arm64`). Install with `sudo apt install ./sesway_VERSION_amd64.deb`, or unpack the archive and run `./sesway`. Needs GTK 4.10+ and WebKitGTK 6 (Ubuntu 24.04+, Debian 13+, Fedora 39+). RDP opens in FreeRDP or Remmina. The .deb adds an AppArmor profile so the WebKitGTK sandbox works on Ubuntu 24.04; the portable archive needs the same profile there (`packaging/linux/apparmor-sesway` with your path).
+Sesway was called HostDesk before version 0.11. On first start it moves the HostDesk folders in `%APPDATA%` and `%LOCALAPPDATA%` to Sesway, so profiles, the vault, keys and trusted hosts are kept. Close the old version and back up those folders first.
 
-**macOS (preview).** Every build in [Actions](https://github.com/InserT1k/sesway/actions) produces `Sesway-VERSION-macos.dmg`, one app for Apple Silicon and Intel, macOS 13 or later. Drag Sesway into Applications. It is not notarised by Apple, so the first start is blocked: open System Settings > Privacy & Security and click **Open Anyway**. The data key is kept in your login Keychain. RDP opens in Microsoft's Windows App or FreeRDP. See [the cross-platform plan](docs/CROSS-PLATFORM.md).
+### Linux
 
-Starting with the first release that includes Linux, Sesway can also be installed from its apt repository (Debian, Ubuntu and derivatives) and then updates with the rest of the system:
+On Debian, Ubuntu and derivatives, install from the apt repository and Sesway updates with the rest of the system:
 
 ```sh
 sudo curl -fsSLo /usr/share/keyrings/sesway-archive-keyring.gpg https://sesway.com/apt/sesway-archive-keyring.gpg
@@ -49,9 +59,13 @@ sudo curl -fsSLo /etc/apt/sources.list.d/sesway.sources https://sesway.com/apt/s
 sudo apt update && sudo apt install sesway
 ```
 
-A `.deb` installed by hand adds the same repository, so it updates through apt too. Key fingerprint: `5179 C9D8 5997 F2A3 2A0E  AB73 F692 E54B 1BC2 C0C5`.
+Key fingerprint: `5179 C9D8 5997 F2A3 2A0E  AB73 F692 E54B 1BC2 C0C5`. A `.deb` installed by hand (`sudo apt install ./sesway_VERSION_amd64.deb`) adds the same repository. On other distributions unpack the `.tar.gz` and run `./sesway`.
 
-Sesway was called HostDesk before version 0.11. On first start it moves the HostDesk folders in `%APPDATA%` and `%LOCALAPPDATA%` to Sesway, so profiles, the vault, keys and trusted hosts are kept. Close the old version and back up those folders first.
+RDP opens in FreeRDP or Remmina. The .deb adds an AppArmor profile so the WebKitGTK sandbox works on Ubuntu 24.04; the portable archive needs the same profile there (`packaging/linux/apparmor-sesway` with your path).
+
+### macOS
+
+Open the `.dmg` and drag Sesway into Applications. It is not notarised by Apple, so the first start is blocked: open System Settings > Privacy & Security and click **Open Anyway**. RDP opens in Microsoft's Windows App or FreeRDP.
 
 ## Code signing policy
 
@@ -63,7 +77,7 @@ Most documents are in Ukrainian.
 
 - [User guide](docs/GUIDE.md): first steps, server tools, WSL and SFTP
 - [Administrator guide](docs/ADMIN-10.md), [closed network deployment](docs/ADMIN.md) and [Linux audit](docs/LINUX.md)
-- [Linux and macOS plan](docs/CROSS-PLATFORM.md)
+- [Linux and macOS: how they differ from Windows and what comes next](docs/CROSS-PLATFORM.md)
 - [Changelog](CHANGELOG.md)
 
 ## Security
