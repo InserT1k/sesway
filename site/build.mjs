@@ -18,7 +18,7 @@ function route(t) {
     { y: 60, name: 'web-01', kind: 'SSH', d: 'M250 104 C 312 104, 318 60, 380 60' },
     { y: 140, name: 'db-01', kind: 'SSH', d: 'M250 104 C 312 104, 318 140, 380 140' },
     { y: 262, name: 'app-01', kind: 'RDP', d: 'M76 210 C 214 210, 236 262, 380 262' },
-    { y: 342, name: 'Ubuntu', kind: 'WSL', d: 'M76 210 C 214 210, 236 342, 380 342' },
+    { y: 342, name: 'local', kind: t.hero.route.local, d: 'M76 210 C 214 210, 236 342, 380 342' },
   ];
   return `<figure class="route" aria-label="${esc(t.hero.route.tabs)}">
 <svg viewBox="0 0 540 400" role="img" aria-hidden="true">
@@ -43,7 +43,7 @@ function jsonld(t) {
     {
       '@context': 'https://schema.org', '@type': 'SoftwareApplication', name: 'Sesway', url,
       description: t.description, applicationCategory: 'DeveloperApplication', applicationSubCategory: 'Remote access',
-      operatingSystem: 'Windows 10, Windows 11', softwareVersion: version, inLanguage: ['en', 'uk'],
+      operatingSystem: 'Windows 10, Windows 11, Linux, macOS 13', softwareVersion: version, inLanguage: ['en', 'uk'],
       license: 'https://www.gnu.org/licenses/gpl-3.0.html', downloadUrl: links.releases, codeRepository: links.repo,
       image: `${origin}/img/sftp-${t.lang}.webp`, screenshot: `${origin}/img/sftp-${t.lang}.webp`,
       offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
@@ -137,7 +137,7 @@ ${header(t)}
 <div class="pitch">
 <h1>${esc(h.h1)}</h1>
 <p class="lede">${esc(h.lede)}</p>
-<p class="cta"><a class="button primary" href="${links.releases}">${esc(h.download)}</a><a class="button" href="${links.repo}">${esc(h.source)}</a></p>
+<p class="cta"><a class="button primary" id="get" href="${links.releases}" data-linux="${esc(h.download.linux)}" data-macos="${esc(h.download.macos)}">${esc(h.download.windows)}</a><a class="button" href="${links.repo}">${esc(h.source)}</a></p>
 <ul class="facts">${h.facts.map(f => `<li>${esc(f)}</li>`).join('')}</ul>
 </div>
 ${route(t)}
@@ -181,11 +181,17 @@ ${tour.tabs.map((s, i) => `<figure role="tabpanel" id="panel-${s.id}" aria-label
 <section id="download" class="download wrap" aria-labelledby="download-h">
 <h2 id="download-h">${esc(t.download.h2)}</h2>
 <p class="lede">${esc(t.download.lede)}</p>
-<dl class="packages">${t.download.rows.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join('\n')}</dl>
-<p class="cta"><a class="button primary" href="${links.releases}">${esc(t.download.button)}</a></p>
-<p class="small">${esc(t.download.req)}</p>
-<p class="note">${esc(t.download.smartscreen)}</p>
-<p class="small">${esc(t.download.migrate)}</p>
+<div class="tabs left" role="tablist" aria-labelledby="download-h">
+${Object.entries(t.download.platforms).map(([id, p], i) => `<button role="tab" id="tab-${id}" aria-controls="panel-${id}" aria-selected="${i === 0}" tabindex="${i === 0 ? 0 : -1}">${esc(p.label)}</button>`).join('\n')}
+</div>
+${Object.entries(t.download.platforms).map(([id, p], i) => `<div class="platform" role="tabpanel" id="panel-${id}" aria-labelledby="tab-${id}"${i ? ' hidden' : ''}>
+<dl class="packages">${p.rows.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join('\n')}</dl>
+${p.code ? `<figure class="shell"><figcaption>${esc(p.codeLabel)}<button type="button" class="copy" data-copied="${esc(p.copied)}">${esc(p.copy)}</button></figcaption><pre><code>${esc(p.code)}</code></pre><p class="small">${esc(p.fingerprint)}</p></figure>` : ''}
+<p class="cta"><a class="button primary" href="${links[p.href]}">${esc(p.button)}</a></p>
+<p class="small">${esc(p.req)}</p>
+<p class="note">${esc(p.note)}</p>
+${p.extra ? `<p class="small">${esc(p.extra)}</p>` : ''}
+</div>`).join('\n')}
 <p class="small policy">${ext(links.signing, t.download.signing)} ${ext(links.privacy, t.download.privacy)}</p>
 </section>
 
