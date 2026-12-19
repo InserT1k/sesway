@@ -44,7 +44,7 @@ function jsonld(t) {
       '@context': 'https://schema.org', '@type': 'SoftwareApplication', name: 'Sesway', url,
       description: t.description, applicationCategory: 'DeveloperApplication', applicationSubCategory: 'Remote access',
       operatingSystem: 'Windows 10, Windows 11, Linux, macOS 13', softwareVersion: version, inLanguage: ['en', 'uk'],
-      license: 'https://www.gnu.org/licenses/gpl-3.0.html', downloadUrl: links.releases, codeRepository: links.repo,
+      license: 'https://www.gnu.org/licenses/gpl-3.0.html', downloadUrl: links.latest, codeRepository: links.repo,
       image: `${origin}/img/sftp-${t.lang}.webp`, screenshot: `${origin}/img/sftp-${t.lang}.webp`,
       offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
     },
@@ -137,7 +137,7 @@ ${header(t)}
 <div class="pitch">
 <h1>${esc(h.h1)}</h1>
 <p class="lede">${esc(h.lede)}</p>
-<p class="cta"><a class="button primary" id="get" href="${links.releases}" data-linux="${esc(h.download.linux)}" data-macos="${esc(h.download.macos)}">${esc(h.download.windows)}</a><a class="button" href="${links.repo}">${esc(h.source)}</a></p>
+<p class="cta"><a class="button primary" id="get" href="${links.latest}" data-linux="${esc(h.download.linux)}" data-macos="${esc(h.download.macos)}">${esc(h.download.windows)}</a><a class="button" href="${links.repo}">${esc(h.source)}</a></p>
 <ul class="facts">${h.facts.map(f => `<li>${esc(f)}</li>`).join('')}</ul>
 </div>
 ${route(t)}
