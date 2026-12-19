@@ -47,7 +47,8 @@ jobs:
             gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" --jq '.assets[] | select(.name | test("^sesway_[0-9]+\\.[0-9]+\\.[0-9]+_(amd64|arm64)\\.deb$")) | "\(.name) \(.url)"' |
               while read -r name url; do curl -fsSL -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/octet-stream" -o "debs/$name" "$url"; done
           done
-          scripts/apt-repo.sh debs _site/apt
+          # A broken apt repository must not keep the website itself from being published.
+          if ! scripts/apt-repo.sh debs _site/apt; then rm -rf _site/apt; echo "::error::The apt repository could not be built; the site is published without it"; fi
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
           path: _site
