@@ -57,6 +57,11 @@ internal static class Smoke
         await reading;
         Check(output.ToString().Contains("term=xterm-256color") && output.ToString().Contains("/dev/pts/"),"pty (" + output.ToString().Trim().Replace('\n',' ') + ")");
         Check(status >> 8 == 3,"pty exit status");
+        // Owner check for the machine policy (statx, same layout on x64 and arm64).
+        var mine = Path.Combine(local,"owner-check");
+        File.WriteAllText(mine,"");
+        Check(Native.Owner("/etc/passwd") == 0 && Native.Owner(mine) == getuid(),"file owner (statx)");
+
         // 6. The user's own shell for the local profile.
         var localProfile = new Profile("local","localhost","shell",PowerShell: new PowerShellOptions(Shell: "system"));
         using (var shell = Pty.Shell(localProfile,80,24))
@@ -124,6 +129,8 @@ internal static class Smoke
             Directory.Delete(dir,true);
         }
     }
+
+    [System.Runtime.InteropServices.DllImport("libc")] private static extern uint getuid();
 
     private static void Check(bool condition, string name)
     {

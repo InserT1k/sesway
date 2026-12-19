@@ -21,7 +21,7 @@ Sesway вже поділено на дві частини:
 | Біометрія | Windows Hello | — | Touch ID (LocalAuthentication) |
 | RDP | вбудований клієнт Windows | FreeRDP або Remmina окремим вікном | Windows App (Microsoft) або FreeRDP окремим вікном |
 | Політики | реєстр і `%ProgramData%` | `/etc/sesway/policy.json` | профіль конфігурації (MDM) або `/Library/Application Support/Sesway` |
-| Пакет | MSI, ZIP | .deb, .tar.gz (далі Flatpak/AppImage) | .dmg з .app (x64 + arm64) |
+| Пакет | MSI, ZIP | .deb, .tar.gz, apt (x64 і arm64; далі Flatpak) | .dmg з .app (x64 + arm64) |
 
 Інтерфейс питає оболонку, що вона вміє (`platform`), і ховає те, чого немає: WSL, Windows Hello, захист від захоплення екрана, запуск PowerShell від адміністратора, оновлення MSI, вбудований RDP.
 
@@ -47,7 +47,7 @@ Sesway вже поділено на дві частини:
 4. ✅ Написи, що згадують Windows (`mstsc`, «порт Windows»), мають окремі тексти для Linux (ключ з суфіксом `.linux` у uk/en.json).
 5. ✅ Менший пакет: часткове обрізання (trimming) бібліотек .NET у збірці CI (`-p:SeswayTrim=true`), 34 МБ замість 86 МБ, .deb 11 МБ замість 31 МБ. Автотест Linux запускається на обрізаній збірці і перевіряє також SSH і SFTP.
 6. ✅ Репозиторій apt на sesway.com/apt (`apt install sesway`, оновлення разом із системою): `scripts/apt-repo.sh` і `pages.yml` збирають його з .deb двох останніх опублікованих релізів, підпис ключем із секрету `APT_SIGNING_KEY`. Пакет .deb сам додає цей репозиторій.
-7. Flatpak (Flathub) і AppImage для дистрибутивів без .deb; збірка arm64.
+7. ✅ Збірка arm64 (.deb, .tar.gz, apt) на ARM-машинах GitHub Actions, з тим самим автотестом. AppImage вирішено не робити: на Ubuntu 24.04 йому заважає те саме обмеження AppArmor, що й пісочниці WebKitGTK, і потрібен libfuse2, якого там немає за замовчуванням. Для дистрибутивів без apt лишаються .tar.gz і згодом Flatpak (Flathub).
 8. Ручна перевірка на GNOME (Wayland), KDE Plasma, Xfce (X11), HiDPI.
 
 ## Етап 3. macOS

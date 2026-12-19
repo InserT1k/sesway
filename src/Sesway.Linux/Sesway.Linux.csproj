@@ -6,7 +6,11 @@
     <OutputType>Exe</OutputType>
     <AssemblyName>sesway</AssemblyName>
     <RootNamespace>Sesway.Linux</RootNamespace>
-    <RuntimeIdentifier>linux-x64</RuntimeIdentifier>
+    <!-- x64 by default; CI also builds -p:SeswayRid=linux-arm64 (not -r, which would reach the
+         libraries and their lock files too). Both are in this project's lock file. -->
+    <SeswayRid Condition="'$(SeswayRid)' == ''">linux-x64</SeswayRid>
+    <RuntimeIdentifiers>linux-x64;linux-arm64</RuntimeIdentifiers>
+    <RuntimeIdentifier>$(SeswayRid)</RuntimeIdentifier>
     <SelfContained>true</SelfContained>
     <PublishSingleFile>true</PublishSingleFile>
     <IncludeNativeLibrariesForSelfExtract>false</IncludeNativeLibrariesForSelfExtract>
