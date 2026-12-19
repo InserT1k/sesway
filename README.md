@@ -31,7 +31,7 @@ Sesway is an admin console for Windows, Linux and macOS. It keeps your server pr
 
 ## Download
 
-Everything is on the [Releases](https://github.com/InserT1k/sesway/releases) page. Linux and macOS packages appear there starting with the first release after 0.11.0; until then they can be taken from any build in [Actions](https://github.com/InserT1k/sesway/actions).
+Everything is on the [Releases](https://github.com/InserT1k/sesway/releases) page. Linux and macOS packages are there starting with 0.12.0, as previews.
 
 | System | Package | Requirements |
 | --- | --- | --- |

@@ -31,7 +31,7 @@ Sesway — консоль адміністратора для Windows, Linux і 
 
 ## Завантаження
 
-Усе є на сторінці [Releases](https://github.com/InserT1k/sesway/releases). Пакети для Linux і macOS з’являться там починаючи з першого релізу після 0.11.0, а доти їх можна взяти з будь-якої збірки в [Actions](https://github.com/InserT1k/sesway/actions).
+Усе є на сторінці [Releases](https://github.com/InserT1k/sesway/releases). Пакети для Linux і macOS є там починаючи з 0.12.0, як попередні версії.
 
 | Система | Пакет | Вимоги |
 | --- | --- | --- |
