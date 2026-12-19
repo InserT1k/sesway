@@ -197,7 +197,7 @@ jobs:
         with:
           node-version: '24'
       - run: sudo apt-get update
-      - run: sudo apt-get install -y libgtk-4-1 libwebkitgtk-6.0-4 libsecret-1-0 gnome-keyring xvfb dbus-x11
+      - run: sudo apt-get install -y libgtk-4-1 libwebkitgtk-6.0-4 libsecret-1-0 gnome-keyring xvfb dbus-x11 openssh-server
       - run: npm ci --ignore-scripts
       - run: npm run assets
       - run: dotnet restore src/Sesway.Linux --locked-mode
@@ -209,7 +209,8 @@ jobs:
             version=${BASH_REMATCH[1]}
           fi
           echo "APP_VERSION=$version" >> "$GITHUB_ENV"
-      - run: dotnet publish src/Sesway.Linux -c Release --no-restore -p:Version=$APP_VERSION -o artifacts/linux
+      # Trimmed build: restores the ILLink package of this SDK outside the lock file (see Sesway.Linux.csproj).
+      - run: dotnet publish src/Sesway.Linux -c Release -p:SeswayTrim=true -p:Version=$APP_VERSION -o artifacts/linux
       - id: package
         run: |
           scripts/package-linux.sh "$APP_VERSION" artifacts/linux artifacts/linux-packages
@@ -232,16 +233,17 @@ jobs:
           SH
           xvfb-run -a -s '-screen 0 1400x900x24' dbus-run-session -- bash artifacts/installed.sh
           sudo apt-get remove -y sesway
-      - name: Smoke test GTK window, WebKitGTK bridge, keyring and terminal
+      - name: Smoke test GTK window, WebKitGTK bridge, keyring, terminal and SSH
         run: |
           # The test build runs from the workspace, outside the AppArmor profile of the package.
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-          dotnet build src/Sesway.Linux -c Release --no-restore -p:LinuxSmoke=true -o artifacts/linux-smoke
+          dotnet publish src/Sesway.Linux -c Release -p:SeswayTrim=true -p:LinuxSmoke=true -o artifacts/linux-smoke
           cat > artifacts/smoke.sh <<'SH'
           set -e
           export HOME=$(mktemp -d) GSK_RENDERER=cairo LIBGL_ALWAYS_SOFTWARE=1
           eval "$(printf test | gnome-keyring-daemon --unlock --components=secrets)"
           timeout 120 artifacts/linux-smoke/sesway | tee artifacts/linux-smoke.log
+          grep -q '^PASS sftp upload and read' artifacts/linux-smoke.log
           grep -q '^SMOKE PASS' artifacts/linux-smoke.log
           SH
           xvfb-run -a -s '-screen 0 1400x900x24' dbus-run-session -- bash artifacts/smoke.sh

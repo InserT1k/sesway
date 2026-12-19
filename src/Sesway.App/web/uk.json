@@ -827,5 +827,7 @@
   "localMetrics.macos": "Ресурси цього Mac.",
   "podPortHint.macos": "TCP-порт пода. Локальний порт буде вибрано автоматично. Закрити можна в SSH-тунелях.",
   "manual.macos": "Лише вручну та разом із блокуванням системи",
-  "localShellShort.macos": "Оболонка на цьому Mac"
+  "localShellShort.macos": "Оболонка на цьому Mac",
+  "thisPC.linux": "Цей комп’ютер",
+  "thisPC.macos": "Цей Mac"
 }
