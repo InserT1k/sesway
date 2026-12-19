@@ -4,7 +4,7 @@
 
 Free code signing provided by [SignPath.io](https://about.signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).
 
-> **Status:** Sesway has applied for the SignPath Foundation open source program. Until the application is accepted, releases are **not signed** and Windows SmartScreen may warn you. This page will say when signed releases start.
+> **Status:** releases are **not signed** yet, so Windows SmartScreen may warn you. SignPath Foundation reviewed Sesway in December 2026 and asked us to reapply once the project is more widely known, which we plan to do. This page will say when signed releases start.
 
 ## What is signed
 
@@ -37,7 +37,7 @@ If you believe a signed Sesway file does something it should not, report it priv
 
 Безкоштовний підпис коду надає [SignPath.io](https://about.signpath.io/), сертифікат від [SignPath Foundation](https://signpath.org/).
 
-> **Стан:** Sesway подав заявку до програми SignPath Foundation для відкритих проєктів. Доки заявку не схвалено, релізи **не підписані**, і Windows SmartScreen може показувати попередження. Коли з’являться підписані релізи, тут буде про це сказано.
+> **Стан:** релізи поки **не підписані**, тому Windows SmartScreen може показувати попередження. SignPath Foundation розглянула Sesway у грудні 2026 і запропонувала подати заявку повторно, коли проєкт стане відомішим. Ми так і зробимо. Коли з’являться підписані релізи, тут буде про це сказано.
 
 ## Що підписується
 
