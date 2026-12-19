@@ -41,13 +41,14 @@ Sesway вже поділено на дві частини:
 
 ## Етап 2. Linux: довести до рівня Windows
 
-1. Блокування разом із сеансом системи: сигнали `org.freedesktop.login1.Session.Lock` і `org.freedesktop.ScreenSaver`, системний простій через `org.gnome.Mutter.IdleMonitor` або `ext-idle-notify` на Wayland.
-2. Перетягування файлів у SFTP: GTK `DropTarget` над вебпереглядачем передає шляхи так само, як WebView2.
-3. Профіль «Локальний термінал» з оболонкою користувача (bash, zsh, fish), бо на Linux PowerShell рідкість. PowerShell через WinRM з Linux майже не працює (немає WSMan): для віддаленого PowerShell пропонувати SSH remoting.
-4. Написи, що згадують Windows (`mstsc`, «цей ПК»), — окремі тексти для Linux.
+1. ✅ Блокування разом із сеансом системи: сигнали `org.freedesktop.login1.Session.Lock`, `PrepareForSleep` і `ActiveChanged` від ScreenSaver (freedesktop, GNOME, MATE, Cinnamon). Ще не зроблено: системний простій через `org.gnome.Mutter.IdleMonitor` або `ext-idle-notify` на Wayland (зараз рахується простій лише у вікні Sesway).
+2. ✅ Перетягування файлів у SFTP: GTK `DropTarget` над вебпереглядачем передає шляхи так само, як WebView2.
+3. ✅ Профіль «Локальний термінал» з оболонкою користувача (`$SHELL`: bash, zsh, fish), бо на Linux PowerShell рідкість. pwsh лишається вибором у профілі. PowerShell через WinRM з Linux майже не працює (немає WSMan): для віддаленого PowerShell пропонувати SSH remoting.
+4. ✅ Написи, що згадують Windows (`mstsc`, «порт Windows»), мають окремі тексти для Linux (ключ з суфіксом `.linux` у uk/en.json).
 5. Менший пакет: обрізання (trimming) .NET, мета приблизно 40 МБ замість 86 МБ.
-6. Flatpak (Flathub) і AppImage для дистрибутивів без .deb; збірка arm64.
-7. Ручна перевірка на GNOME (Wayland), KDE Plasma, Xfce (X11), HiDPI.
+6. ✅ Репозиторій apt на sesway.com/apt (`apt install sesway`, оновлення разом із системою): `scripts/apt-repo.sh` і `pages.yml` збирають його з .deb двох останніх опублікованих релізів, підпис ключем із секрету `APT_SIGNING_KEY`. Пакет .deb сам додає цей репозиторій.
+7. Flatpak (Flathub) і AppImage для дистрибутивів без .deb; збірка arm64.
+8. Ручна перевірка на GNOME (Wayland), KDE Plasma, Xfce (X11), HiDPI.
 
 ## Етап 3. macOS (попередня версія зроблена)
 

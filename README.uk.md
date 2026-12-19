@@ -41,6 +41,16 @@ Sesway — консоль адміністратора для Windows. Проф�
 
 **macOS (попередня версія).** Кожна збірка в [Actions](https://github.com/InserT1k/sesway/actions) містить `Sesway-ВЕРСІЯ-macos.dmg`: одна програма для Apple Silicon та Intel, macOS 13 і новіші. Перетягніть Sesway у «Програми». Програму не нотаризовано в Apple, тож перший запуск буде заблоковано: відкрийте Системні параметри > Приватність і безпека й натисніть **Усе одно відкрити**. Ключ даних зберігається у вашому Keychain. RDP відкривається у Windows App від Microsoft або FreeRDP. Див. [план для Linux і macOS](docs/CROSS-PLATFORM.md).
 
+Починаючи з першого релізу з Linux, Sesway можна встановити з його репозиторію apt (Debian, Ubuntu та похідні), і далі він оновлюється разом із системою:
+
+```sh
+sudo curl -fsSLo /usr/share/keyrings/sesway-archive-keyring.gpg https://sesway.com/apt/sesway-archive-keyring.gpg
+sudo curl -fsSLo /etc/apt/sources.list.d/sesway.sources https://sesway.com/apt/sesway.sources
+sudo apt update && sudo apt install sesway
+```
+
+Пакет `.deb`, встановлений вручну, додає той самий репозиторій, тож теж оновлюється через apt. Відбиток ключа: `5179 C9D8 5997 F2A3 2A0E  AB73 F692 E54B 1BC2 C0C5`.
+
 До версії 0.11 застосунок називався HostDesk. Під час першого запуску Sesway переносить теки HostDesk з `%APPDATA%` та `%LOCALAPPDATA%` у теки Sesway, тому профілі, сейф паролів, ключі та довіра до серверів зберігаються. Перед цим закрийте попередню версію і збережіть копію цих тек.
 
 ## Політика підпису коду (Code signing policy)

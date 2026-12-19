@@ -41,6 +41,16 @@ Requirements: Windows 10 or 11 x64, build 19041 or later.
 
 **macOS (preview).** Every build in [Actions](https://github.com/InserT1k/sesway/actions) produces `Sesway-VERSION-macos.dmg`, one app for Apple Silicon and Intel, macOS 13 or later. Drag Sesway into Applications. It is not notarised by Apple, so the first start is blocked: open System Settings > Privacy & Security and click **Open Anyway**. The data key is kept in your login Keychain. RDP opens in Microsoft's Windows App or FreeRDP. See [the cross-platform plan](docs/CROSS-PLATFORM.md).
 
+Starting with the first release that includes Linux, Sesway can also be installed from its apt repository (Debian, Ubuntu and derivatives) and then updates with the rest of the system:
+
+```sh
+sudo curl -fsSLo /usr/share/keyrings/sesway-archive-keyring.gpg https://sesway.com/apt/sesway-archive-keyring.gpg
+sudo curl -fsSLo /etc/apt/sources.list.d/sesway.sources https://sesway.com/apt/sesway.sources
+sudo apt update && sudo apt install sesway
+```
+
+A `.deb` installed by hand adds the same repository, so it updates through apt too. Key fingerprint: `5179 C9D8 5997 F2A3 2A0E  AB73 F692 E54B 1BC2 C0C5`.
+
 Sesway was called HostDesk before version 0.11. On first start it moves the HostDesk folders in `%APPDATA%` and `%LOCALAPPDATA%` to Sesway, so profiles, the vault, keys and trusted hosts are kept. Close the old version and back up those folders first.
 
 ## Code signing policy

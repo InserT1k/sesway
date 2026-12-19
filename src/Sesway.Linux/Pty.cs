@@ -29,11 +29,17 @@ internal sealed class Pty : ITerminal
     {
         profile.Validate();
         var options = profile.PowerShell ?? throw new NotSupportedException();
-        var shell = Find(options.Shell == "powershell" ? ["powershell","pwsh"] : ["pwsh","powershell"])
-            ?? throw new FileNotFoundException(null,"pwsh.exe");
         var home = System.Environment.GetFolderPath(System.Environment.SpecialFolder.UserProfile);
         var folder = options.Folder.Length == 0 ? home : options.Folder;
         if (!Path.IsPathFullyQualified(folder) || !Directory.Exists(folder)) throw new InvalidDataException();
+        if (options.Shell == "system" && !options.Remote)
+        {
+            // The user's login shell, as a terminal emulator would start it.
+            var own = UserShell();
+            return new Pty(own,[own,"-l"],folder,columns,rows);
+        }
+        var shell = Find(options.Shell == "powershell" ? ["powershell","pwsh"] : ["pwsh","powershell"])
+            ?? throw new FileNotFoundException(null,"pwsh.exe");
         return new Pty(shell,[shell, .. options.Arguments(profile)],folder,columns,rows);
     }
 
@@ -74,6 +80,16 @@ internal sealed class Pty : ITerminal
             writer.Dispose();
             throw;
         }
+    }
+
+    private static string UserShell()
+    {
+        var value = System.Environment.GetEnvironmentVariable("SHELL");
+        foreach (var candidate in new[] { value,"/bin/bash","/bin/sh" })
+            if (candidate is { Length: > 0 } && Path.IsPathFullyQualified(candidate) && File.Exists(candidate)
+                && (!File.Exists("/etc/shells") || File.ReadLines("/etc/shells").Any(line => line.Trim() == candidate)))
+                return candidate;
+        return "/bin/sh";
     }
 
     public static string? Find(string[] names)

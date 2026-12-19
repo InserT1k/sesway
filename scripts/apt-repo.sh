@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+# Builds the signed apt repository served at https://sesway.com/apt from .deb files.
+#   apt-repo.sh DEB_DIR OUTPUT_DIR
+# The signing key comes from APT_SIGNING_KEY (an armored private key). The public half is
+# packaging/linux/sesway-archive-keyring.asc; the script refuses a key that does not match it.
+set -euo pipefail
+debs=$(realpath "$1") output=$(realpath -m "$2")
+root=$(cd "$(dirname "$0")/.." && pwd)
+: "${APT_SIGNING_KEY:?APT_SIGNING_KEY is not set}"
+export GNUPGHOME=$(mktemp -d)
+trap 'rm -rf "$GNUPGHOME"' EXIT
+gpg --batch --quiet --import <<<"$APT_SIGNING_KEY"
+expected=$(gpg --batch --with-colons --show-keys "$root/packaging/linux/sesway-archive-keyring.asc" | awk -F: '/^fpr/{print $10; exit}')
+gpg --batch --with-colons --list-secret-keys "$expected" >/dev/null || { echo "APT_SIGNING_KEY does not match the published key" >&2; exit 1; }
+
+rm -rf "$output"
+pool=$output/pool/main/s/sesway dist=$output/dists/stable
+install -d "$pool" "$dist/main/binary-amd64"
+shopt -s nullglob
+for file in "$debs"/sesway_*_amd64.deb; do install -m 644 "$file" "$pool/"; done
+(cd "$output" && dpkg-scanpackages --multiversion pool > "dists/stable/main/binary-amd64/Packages")
+gzip -9nk "$dist/main/binary-amd64/Packages"
+
+{
+  echo "Origin: Sesway"
+  echo "Label: Sesway"
+  echo "Suite: stable"
+  echo "Codename: stable"
+  echo "Architectures: amd64"
+  echo "Components: main"
+  echo "Description: Sesway packages"
+  echo "Date: $(LC_ALL=C date -Ru)"
+  for sum in MD5Sum:md5sum SHA256:sha256sum; do
+    echo "${sum%%:*}:"
+    (cd "$dist" && for file in main/binary-amd64/Packages main/binary-amd64/Packages.gz; do
+      printf ' %s %16d %s\n' "$(${sum#*:} "$file" | cut -d' ' -f1)" "$(stat -c%s "$file")" "$file"
+    done)
+  done
+} > "$dist/Release"
+gpg --batch --yes --local-user "$expected" --clearsign -o "$dist/InRelease" "$dist/Release"
+gpg --batch --yes --local-user "$expected" -abs -o "$dist/Release.gpg" "$dist/Release"
+gpg --dearmor < "$root/packaging/linux/sesway-archive-keyring.asc" > "$output/sesway-archive-keyring.gpg"
+install -m 644 "$root/packaging/linux/sesway-archive-keyring.asc" "$output/sesway-archive-keyring.asc"
+install -m 644 "$root/packaging/linux/sesway.sources" "$output/sesway.sources"
+echo "apt repository: $(ls "$pool" | wc -l) package(s) in $output"

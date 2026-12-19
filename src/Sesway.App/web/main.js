@@ -19,6 +19,8 @@ import { detach,workspaces,gridView,sessions,home, active, openTab, restoreLayou
 import { toggleFiles, showFiles } from './files.js';
 
 const policy = await call('policy');
+// On Linux and macOS the local profile opens the user's own shell; PowerShell is one option of it.
+const localLabel = () => system.os === 'windows' ? 'localPS' : 'localShell';
 setSessionPolicy(policy);
 const build = await fetch('build.json').then(response => response.json());
 const side = $('#side');
@@ -157,14 +159,16 @@ async function edit(profile = {},preset = '') {
   const ps = profile.powerShell;
   const linux = wslFields(profile.wsl);
   const protocol = preset || (profile.wsl ? 'wsl' : profile.rdp ? 'rdp' : ps ? (ps.remote ? 'remotePS' : 'localPS') : 'ssh');
-  const kind = select({ ssh:'SSH', rdp:'RDP', localPS:t('localPS'), wsl:'WSL', remotePS:t('remotePS') },protocol);
+  const kind = select({ ssh:'SSH', rdp:'RDP', localPS:t(localLabel()), wsl:'WSL', remotePS:t('remotePS') },protocol);
   if (!system.wsl && protocol !== 'wsl') kind.querySelector('option[value="wsl"]')?.remove();
+  // WinRM remoting needs WSMan, which PowerShell on Linux and macOS lacks.
+  if (system.os !== 'windows' && protocol !== 'remotePS') kind.querySelector('option[value="remotePS"]')?.remove();
   for (const option of kind.options) {
     option.disabled = option.value === 'wsl' ? policy.disableWsl : option.value === 'rdp' ? policy.disableRdp : option.value.endsWith('PS') && policy.disablePowerShell;
     if (option.disabled) option.text += ' · ' + t('managedPolicy');
   }
   const shell = select(system.os === 'windows' ? { auto:t('auto'),pwsh:'pwsh.exe',powershell:'powershell.exe' }
-    : { auto:t('auto'),pwsh:'pwsh' },ps?.shell || 'auto');
+    : { system:t('userShell'),pwsh:'pwsh' },ps?.shell || (system.os === 'windows' ? 'auto' : 'system'));
   const folder = input('folder',ps?.folder);
   const ssl = input('ssl','','checkbox');
   ssl.checked = ps?.ssl ?? true;
@@ -526,8 +530,9 @@ function renderHome() {
   const types = [['ssh','Terminal'],['rdp','Monitor'],['localPS','SquareTerminal'],['wsl','PanelTopDashed']]
     .filter(([type]) => type !== 'wsl' || system.wsl);
   for (const [type,glyph] of types) {
+    const label = type === 'localPS' ? localLabel() : type;
     const action = el('button','launcher',el('span','glyph',icon(glyph)),
-      el('div','grow',el('strong','',t(type)),el('small','',t(type+'Short'))),icon('ArrowUpRight'));
+      el('div','grow',el('strong','',t(label)),el('small','',t(label+'Short'))),icon('ArrowUpRight'));
     if (type === 'wsl') {
       action.disabled = policy.disableWsl;
       action.onclick = () => launchWsl(launch);
@@ -539,7 +544,8 @@ function renderHome() {
     }
     action.disabled = type === 'localPS' ? policy.disablePowerShell : policy.disableProfiles || type === 'rdp' && policy.disableRdp;
     action.onclick = () => type === 'localPS'
-      ? launch({ name:t('localPS'),host:'localhost',user:'PowerShell',powerShell:{} }) : edit({},type);
+      ? launch({ name:t(localLabel()),host:'localhost',user:system.os === 'windows' ? 'PowerShell' : 'shell',
+        powerShell:system.os === 'windows' ? {} : { shell:'system' } }) : edit({},type);
     launchers.append(action);
   }
   const recent = state.recent.map(id => state.profiles.find(p => p.id === id)).filter(Boolean);

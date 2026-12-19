@@ -5,7 +5,8 @@ public sealed record PowerShellOptions(string Shell = "auto", string Folder = ""
 {
     public void Validate()
     {
-        if (Shell is not ("auto" or "pwsh" or "powershell")
+        // "system" is the user's own shell on Linux and macOS; Windows treats it like "auto".
+        if (Shell is not ("auto" or "pwsh" or "powershell" or "system")
             || Folder is null || Folder.Length > 1024 || Folder.Any(char.IsControl)
             || Authentication is not ("Default" or "Kerberos" or "Negotiate")
             || Configuration is null || Configuration.Length > 128

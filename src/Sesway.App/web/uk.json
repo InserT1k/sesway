@@ -811,5 +811,14 @@
   "noRdpClient": "Не знайдено клієнта RDP. Установіть FreeRDP (xfreerdp3) або Remmina.",
   "rdpExternalOnly": "У цій системі RDP відкривається в системному клієнті (FreeRDP або Remmina).",
   "keyringMissing": "Системне сховище ключів, яке захищає дані Sesway, недоступне. Розблокуйте або запустіть його (GNOME Keyring чи KWallet) і відкрийте Sesway знову.",
-  "startupLinux": "Не вдалося запустити Sesway. Перевірте, що встановлено WebKitGTK 6 і GTK 4, а файли програми не пошкоджено."
+  "startupLinux": "Не вдалося запустити Sesway. Перевірте, що встановлено WebKitGTK 6 і GTK 4, а файли програми не пошкоджено.",
+  "localShell": "Термінал",
+  "localShellShort": "Оболонка на цьому комп’ютері",
+  "userShell": "Оболонка користувача (bash, zsh…)",
+  "noShell.linux": "Оболонку не знайдено. Перевірте вибір оболонки в профілі.",
+  "external.linux": "Відкрити в окремому клієнті RDP (FreeRDP або Remmina)",
+  "rdpExternal.linux": "Відкрити в клієнті RDP",
+  "localMetrics.linux": "Ресурси цього комп’ютера.",
+  "podPortHint.linux": "TCP-порт пода. Локальний порт буде вибрано автоматично. Закрити можна в SSH-тунелях.",
+  "manual.linux": "Лише вручну та разом із блокуванням системи"
 }

@@ -9,7 +9,8 @@ export let state;
 export let system = { os:'windows', wsl:true, hello:true, capturePrivacy:true, elevate:true, offlineUpdate:true, embeddedRdp:true, fileDrop:true };
 export let colors;
 export const $ = selector => document.querySelector(selector);
-export const t = key => translations[language][key] ?? key;
+// A key may have a variant for one system, e.g. "external.linux", used there instead of the Windows text.
+export const t = key => translations[language][key + '.' + system.os] ?? translations[language][key] ?? key;
 export const date = value => new Date(value).toLocaleString(language);
 export const post = data => bridge.postMessage(data);
 

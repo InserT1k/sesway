@@ -811,5 +811,14 @@
   "noRdpClient": "No RDP client found. Install FreeRDP (xfreerdp3) or Remmina.",
   "rdpExternalOnly": "On this system RDP opens in the system RDP client (FreeRDP or Remmina).",
   "keyringMissing": "The system keyring that protects Sesway data is unavailable. Unlock or start your keyring (GNOME Keyring or KWallet) and open Sesway again.",
-  "startupLinux": "Cannot start Sesway. Check that WebKitGTK 6 and GTK 4 are installed and the files of the app are intact."
+  "startupLinux": "Cannot start Sesway. Check that WebKitGTK 6 and GTK 4 are installed and the files of the app are intact.",
+  "localShell": "Terminal",
+  "localShellShort": "Shell on this computer",
+  "userShell": "User shell (bash, zsh…)",
+  "noShell.linux": "Shell not found. Check the shell selected in the profile.",
+  "external.linux": "Open in a separate RDP client (FreeRDP or Remmina)",
+  "rdpExternal.linux": "Open in RDP client",
+  "localMetrics.linux": "Resources of this computer.",
+  "podPortHint.linux": "Pod TCP port. An available local port will be assigned. Stop in SSH tunnels.",
+  "manual.linux": "Manually and with the system lock only"
 }
