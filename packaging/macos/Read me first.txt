@@ -8,8 +8,7 @@ Sesway for macOS (preview)
    next to the message about Sesway. Confirm with your password or Touch ID.
    This is needed only once.
 
-Sesway keeps its data key in your login Keychain. After an update macOS may ask
-once whether Sesway may use it again: choose "Always Allow".
+Sesway keeps its data key in your login Keychain (item "Sesway local data key").
 
 RDP connections open in Microsoft's free Windows App (App Store) or in FreeRDP.
 Source code, checksums and the code signing policy: https://github.com/InserT1k/sesway
@@ -26,8 +25,7 @@ Sesway для macOS (попередня версія)
    натисніть «Усе одно відкрити» біля повідомлення про Sesway. Підтвердьте
    паролем або Touch ID. Це потрібно лише один раз.
 
-Sesway зберігає ключ даних у вашому Keychain. Після оновлення macOS може один раз
-запитати, чи можна Sesway користуватися ним далі: виберіть «Дозволяти завжди».
+Sesway зберігає ключ даних у вашому Keychain (запис «Sesway local data key»).
 
 Підключення RDP відкриваються у безплатній програмі Windows App від Microsoft
 (App Store) або у FreeRDP.

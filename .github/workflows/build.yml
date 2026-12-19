@@ -328,13 +328,7 @@ jobs:
           # First start creates the data key in the Keychain.
           start artifacts/macos-start.log
           security find-generic-password -s com.sesway.Sesway -a data-protection > /dev/null
-          # A person answers "Always Allow" when this build first reads the key; CI has no one to
-          # click, so it grants the same access to this build's signature directly.
-          hash=$(codesign -dvvv --arch "$(uname -m)" "$RUNNER_TEMP/Sesway.app" 2>&1 | sed -n 's/^CDHash=//p')
-          security set-generic-password-partition-list -S "cdhash:$hash,unsigned:,teamid:,apple-tool:,apple:" -k sesway-ci -s com.sesway.Sesway -a data-protection "$RUNNER_TEMP/sesway.keychain-db" > /dev/null
           # Second start reads the same key back and opens the encrypted workspace.
-          echo "partition cdhash:$hash"
-          security dump-keychain -a "$RUNNER_TEMP/sesway.keychain-db" | grep -A3 -i 'partition\|cdhash' || true
           start artifacts/macos-restart.log
           security delete-generic-password -s com.sesway.Sesway -a data-protection > /dev/null
       - name: Smoke test AppKit window, WKWebView bridge, Keychain and terminal
