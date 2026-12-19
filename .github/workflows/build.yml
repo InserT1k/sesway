@@ -334,8 +334,9 @@ jobs:
       - name: Smoke test AppKit window, WKWebView bridge, Keychain and terminal
         run: |
           # Only for this runner's processor; the universal app above is already packaged.
-          dotnet build src/Sesway.Mac -c Release --no-restore -p:MacSmoke=true -p:RuntimeIdentifiers=osx-arm64 -r osx-arm64
-          app=src/Sesway.Mac/bin/Release/net10.0-macos26.0/osx-arm64/Sesway.app
+          dotnet build src/Sesway.Mac -c Release --no-restore -p:MacSmoke=true -p:RuntimeIdentifiers=osx-arm64
+          app=$(find src/Sesway.Mac/bin/Release -maxdepth 3 -name Sesway.app -type d -newer scripts/package-macos.sh -exec test -f {}/Contents/MacOS/Sesway \; -print | xargs -I{} stat -f '%m %N' {} | sort -n | tail -1 | cut -d' ' -f2-)
+          echo "$app"
           test -x "$app/Contents/MacOS/Sesway"
           scripts/sign-macos.sh "$app"
           SESWAY_SMOKE_SCREENSHOT=$PWD/artifacts/macos-window.png timeout 180 "$app/Contents/MacOS/Sesway" | tee artifacts/macos-smoke.log
