@@ -269,6 +269,22 @@ internal sealed class EmbeddedRdp(Grid root)
         [PreserveSig] int PutAllowPromptingForCredentials(short value); [PreserveSig] int GetAllowPromptingForCredentials(out short value);
     }
 
+    // IMsRdpPreferredRedirectionInfo: put at slot 3, get at slot 4 (checked in the type library of mstscax.dll).
+    [ComImport, Guid("FDD029F9-9574-4DEF-8529-64B521CCCAA4"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IPreferredRedirection
+    {
+        [PreserveSig] int PutUseRedirectionServerName(short value);
+        [PreserveSig] int GetUseRedirectionServerName(out short value);
+    }
+
+    // "use redirection server name:i:1". GNOME Remote Desktop's remote login hands the session over
+    // with a server redirection; without this the Windows client does not offer RDSTLS for it, and
+    // the server shows "Continue With Insecure Connection?" on the remote screen.
+    private static void PreferRedirectionServerName(object instance)
+    {
+        if (instance is IPreferredRedirection redirection) redirection.PutUseRedirectionServerName(-1);
+    }
+
     // A rejected password must come back to Sesway as a disconnect (2055), not open the Windows
     // "Your credentials did not work" window outside Sesway, which offers to remember it.
     private static void NoCredentialPrompts(object instance)
@@ -393,6 +409,7 @@ internal sealed class EmbeddedRdp(Grid root)
             ComEventsHelper.Combine(instance,Events,18,onWarning);
             ComEventsHelper.Combine(instance,Events,19,onWarningGone);
             NoCredentialPrompts(instance);
+            PreferRedirectionServerName(instance);
             if (credential.Password.Length != 0) advanced.ClearTextPassword = credential.Password;
             ComEventsHelper.Combine(instance,Events,2,onConnected);
             ComEventsHelper.Combine(instance,Events,10,fatal);
