@@ -523,6 +523,26 @@ try {
   await page.getByPlaceholder('Команда або профіль').fill('Сітка до 4');
   await page.keyboard.press('Enter');
   await page.locator('#panes.quad .pane:visible').nth(1).waitFor();
+  // Typing into several sessions: production tabs join only after their host is typed, keys typed in one
+  // marked terminal reach the others, terminal replies do not, and Stop ends it.
+  await page.keyboard.press('Control+Shift+A');
+  for (let i = 0; i < 4; i++) {
+    const confirm = page.locator('dialog[open]').filter({ hasText:'127.0.0.1' });
+    if (!await confirm.waitFor({ timeout:1500 }).then(() => true,() => false)) break;
+    await confirm.locator('input').fill('127.0.0.1');
+    await confirm.locator('button.primary').click();
+    await confirm.waitFor({ state:'detached' });
+  }
+  await page.locator('#broadcast:visible').waitFor();
+  assert.ok(Number(await page.locator('#broadcast .broadcastCount').innerText()) >= 2);
+  await page.locator('.pane.current.broadcasting .xterm').click();
+  await page.keyboard.type('shared-typing');
+  await page.waitForFunction(() => document.querySelector('.pane.broadcasting:not(.current) .xterm-rows')?.textContent.includes('shared-typing'));
+  await page.locator('.tab .broadcastMark').first().waitFor();
+  await capture('broadcast');
+  await page.locator('#broadcast .broadcastStop').click();
+  await page.locator('#broadcast').waitFor({ state:'hidden' });
+  assert.equal(await page.locator('.pane.broadcasting').count(),0);
   await page.keyboard.press('Control+Shift+D');
   await page.locator('.vertical .pane:visible').nth(1).waitFor();
   await page.keyboard.press('Control+Shift+E');
@@ -705,7 +725,7 @@ try {
   await page.locator('#tree').getByText('web-01').dblclick();
   await page.locator('.tab.active').getByText('Connected').waitFor();
   assert.equal(await page.locator('input[type=password]').count(),0);
-  await page.locator('#tabs > button').click();
+  await page.locator('#tabs > button').first().click();
   await page.locator('.launchers button').nth(1).click();
   await page.getByRole('textbox',{name:'Name',exact:true}).fill('desktop-lab');
   await page.getByRole('textbox',{name:'Host',exact:true}).fill('localhost');
@@ -749,7 +769,7 @@ try {
 
   // Start with an authenticated server and saved password. Move the fixture to a
   // private CA, confirm one-time use, remember the certificate, then rotate it.
-  await page.locator('#tabs > button').click();
+  await page.locator('#tabs > button').first().click();
   await page.locator('.launchers button').nth(1).click();
   await page.getByRole('textbox',{name:'Name',exact:true}).fill('private-lab');
   await page.getByRole('textbox',{name:'Host',exact:true}).fill('localhost');
@@ -802,7 +822,7 @@ try {
   assert.deepEqual(pins(),{});
   assert.ok(vault().equals(trustedVault));
   await page.keyboard.press('Escape');
-  await page.locator('#tabs > button').click();
+  await page.locator('#tabs > button').first().click();
   await page.locator('#empty .primary').click();
   await page.locator('.protocols').getByText('WSL').click();
   await page.getByRole('textbox',{name:'Name',exact:true}).fill('Debian work');

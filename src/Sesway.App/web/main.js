@@ -15,7 +15,7 @@ import { exchange } from './exchange.js';
 import { releaseNotice, updateToggle } from './release.js';
 import { $, el, t, call, icon, logo, button, input, modal, confirmAction, notify, state, settings, update, post, init, date, system } from './ui.js';
 import { platform,environmentBadge,compactMode } from './appearance.js';
-import { detach,workspaces,gridView,sessions,home, active, openTab, restoreLayout, setSessionPolicy, renderTabs, split, switchPane, rename, saveBuffer, recordSession, closeTab, cycle, shortcut } from './sessions.js';
+import { broadcast,detach,workspaces,gridView,sessions,home, active, openTab, restoreLayout, setSessionPolicy, renderTabs, split, switchPane, rename, saveBuffer, recordSession, closeTab, cycle, shortcut } from './sessions.js';
 import { toggleFiles, showFiles } from './files.js';
 import { vncTools } from './vnc.js';
 
@@ -835,7 +835,7 @@ const defaults = {
   commands:'Ctrl+Shift+P',quick:'Ctrl+K',new:'Ctrl+T',closeTab:'Ctrl+W',
   nextTab:'Ctrl+Tab',previousTab:'Ctrl+Shift+Tab',profiles:'Ctrl+B',settings:'Ctrl+,',
   vertical:'Ctrl+Shift+D',horizontal:'Ctrl+Shift+E',copyText:'Ctrl+Shift+C',
-  insert:'Ctrl+Shift+V',search:'Ctrl+Shift+F',files:'Ctrl+Shift+S',theme:'Ctrl+Shift+L'
+  insert:'Ctrl+Shift+V',search:'Ctrl+Shift+F',files:'Ctrl+Shift+S',theme:'Ctrl+Shift+L',broadcast:'Ctrl+Shift+A'
 };
 
 function commands() {
@@ -852,7 +852,7 @@ function commands() {
     copy:() => launch(active.profile)
   });
   if (active?.term) Object.assign(actions,{
-    gridView,focusMode,detach,
+    gridView,focusMode,detach,broadcast,
     vertical:() => split('vertical'),horizontal:() => split('horizontal'),single:() => split(''),
     copyText:() => shortcut('KeyC'),insert:() => shortcut('KeyV'),search:() => shortcut('KeyF'),
     saveBuffer,rename
