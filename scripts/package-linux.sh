@@ -41,13 +41,18 @@ gpg --dearmor < "$root/packaging/linux/sesway-archive-keyring.asc" > "$deb/usr/s
 chmod 644 "$deb/usr/share/keyrings/sesway-archive-keyring.gpg"
 find "$deb/opt/sesway" -type d -exec chmod 755 {} + ; find "$deb/opt/sesway" -type f -exec chmod 644 {} + ; chmod 755 "$deb/opt/sesway/sesway"
 size=$(du -sk "$deb" | cut -f1)
+# .NET loads whichever ICU the system has (it probes libicuuc.so.50 to .255), but Debian and Ubuntu
+# name the package after the ICU major version (libicu74 in Ubuntu 24.04, libicu76 in Debian 13,
+# libicu78 in Ubuntu 26.04), with no common virtual package. So list a range ahead of today's
+# releases: apt ignores names it does not know, and the next distribution keeps installing.
+icu=$(seq 99 -1 70 | sed 's/^/libicu/' | paste -sd'|' | sed 's/|/ | /g')
 cat > "$deb/DEBIAN/control" <<CONTROL
 Package: sesway
 Version: $version
 Architecture: $arch
 Maintainer: Dmytro Kulish <64252942+InserT1k@users.noreply.github.com>
 Installed-Size: $size
-Depends: libc6 (>= 2.35), libgtk-4-1 (>= 4.10), libwebkitgtk-6.0-4, libsecret-1-0, libssl3 | libssl3t64, libicu74 | libicu76 | libicu72, libasound2t64 | libasound2
+Depends: libc6 (>= 2.35), libgtk-4-1 (>= 4.10), libwebkitgtk-6.0-4, libsecret-1-0, libssl3 | libssl3t64, $icu, libasound2t64 | libasound2
 Recommends: openssh-client, gnome-keyring | kwalletmanager, freerdp3-x11 | remmina
 Section: net
 Priority: optional

@@ -247,6 +247,15 @@ jobs:
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           docker run --rm --privileged -v "$PWD:/work:ro" -w /work fedora:latest tests/linux/fedora-install.sh ${{ steps.package.outputs.rpm }}
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=1
+      - name: Install the Debian package on the newest Ubuntu and Debian testing and start it
+        run: |
+          # Library package names carry versions (libicu78 on Ubuntu 26.04), so a .deb that installs
+          # on the runner's Ubuntu 24.04 can still fail on a newer release.
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          for image in ubuntu:rolling ubuntu:devel debian:testing; do
+            docker run --rm --privileged -v "$PWD:/work:ro" -w /work "$image" tests/linux/deb-install.sh ${{ steps.package.outputs.deb }}
+          done
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=1
       - name: Smoke test GTK window, WebKitGTK bridge, keyring, terminal and SSH
         run: |
           # The test build runs from the workspace, outside the AppArmor profile of the package.
