@@ -12,7 +12,7 @@ body:
     attributes:
       label: Sesway version / Версія Sesway
       description: Shown in About. / Видно у вікні «Про програму».
-      placeholder: 0.13.0
+      placeholder: 0.13.1
     validations:
       required: true
   - type: input
