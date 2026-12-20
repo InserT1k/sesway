@@ -794,7 +794,7 @@ function render() {
   }
   // A desktop that closed leaves full screen, or nothing would show how to get out of it.
   if (document.body.classList.contains('focusMode') && !active?.term && !remoteDesktop) focusMode();
-  const remoteFull = remoteDesktop && document.body.classList.contains('focusMode');
+  const remoteFull = !!remoteDesktop && document.body.classList.contains('focusMode');
   document.body.classList.toggle('remoteFull',remoteFull);
   screenExit().hidden = !remoteFull;
   if (screenTools.length) strip.append(...screenTools);
@@ -1005,7 +1005,7 @@ function screenExit() {
 const remoteScreen = () => active?.profile.rdp && !active.term && active.status === 'connected';
 function focusMode() {
   const enabled = document.body.classList.toggle('focusMode');
-  const remote = enabled && remoteScreen();
+  const remote = enabled && !!remoteScreen();
   document.body.classList.toggle('remoteFull',remote);
   post({op:'fullscreen',enabled});
   screenExit().hidden = !remote;
