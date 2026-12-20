@@ -872,5 +872,6 @@
   "vncFit": "Fit to tab",
   "vncActual": "Actual size",
   "event.vnc.ok": "Opened a VNC connection",
-  "event.vnc.fail": "Could not connect to VNC"
+  "event.vnc.fail": "Could not connect to VNC",
+  "full.linux": "Large window"
 }

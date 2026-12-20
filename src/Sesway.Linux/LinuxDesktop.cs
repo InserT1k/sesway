@@ -239,7 +239,26 @@ internal sealed class LinuxDesktop(Host host, Gtk.ApplicationWindow window, Pass
         // the desktop it has none, and started from a shell it asked there, in the wrong window.
         // It runs on a private pseudo-terminal instead and Sesway answers each prompt with its own
         // dialog. The password goes only to FreeRDP: never to a file, a command line or a log.
-        _ = FreeRdpSession.Start(found.Path,content,folder,new RdpPrompts(host.Text,host.Secret,host.Ask));
+        _ = FreeRdpSession.Start(found.Path,content,FreeRdpWindow(Path.GetFileName(found.Path),content),folder,
+            new RdpPrompts(host.Text,host.Secret,host.Ask));
+    }
+
+    // FreeRDP in full screen grabs the keyboard and has no title bar, so a user who has never
+    // heard of Ctrl+Alt+Enter cannot minimise it, leave it or reach the Windows taskbar.
+    // "Full screen" therefore opens a large resizable window whose remote desktop follows
+    // the window size; Ctrl+Alt+Enter still switches to full screen. The X11 client shows its
+    // bar with minimise, window and close buttons whenever it is in full screen (also "multi").
+    private static string[] FreeRdpWindow(string client, string rdp)
+    {
+        var args = new List<string>();
+        var multi = rdp.Contains("use multimon:i:1",StringComparison.Ordinal);
+        if (!multi)
+        {
+            if (rdp.Contains("screen mode id:i:2",StringComparison.Ordinal)) args.AddRange(["-f","/size:90%"]);
+            args.Add("/dynamic-resolution");
+        }
+        if (client is "xfreerdp3" or "xfreerdp") args.Add("/floatbar:sticky:off,default:visible,show:fullscreen");
+        return [.. args];
     }
 
     public void Reveal(string path)

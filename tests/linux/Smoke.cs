@@ -118,7 +118,7 @@ internal static class Smoke
             read -r trust
             stty -echo; printf 'Password:        '; read -r password; stty echo; echo
             user=$(grep -a '^username:s:' "$1" | tr -d '\r')
-            printf '%s|%s|%s' "$trust" "$password" "$user" > '{{result}}'
+            printf '%s|%s|%s|%s' "$trust" "$password" "$user" "$2" > '{{result}}'
             echo '[09:55:31:000] [1:2] [ERROR][com.freerdp.core] - [freerdp_set_last_error_ex]: ERRCONNECT_LOGON_FAILURE [0x00020014]'
             exit 1
             """.Replace("\r\n","\n"));
@@ -130,9 +130,9 @@ internal static class Smoke
             (heading,body,_,_) => { asked.Add(heading + "\n" + body); return Task.FromResult(true); });
         var profile = new Profile("rdp","rdp.test",@"LAB\tester",3389,Rdp: new Rdp());
         var rdp = profile.Rdp!.Render(profile);
-        await FreeRdpSession.Start(client,rdp,folder,prompts).WaitAsync(token);
+        await FreeRdpSession.Start(client,rdp,["/dynamic-resolution"],folder,prompts).WaitAsync(token);
         var answers = File.ReadAllText(result);
-        Check(answers == @"Y|smoke-pass|username:s:LAB\tester","FreeRDP prompts answered (" + answers.Replace("smoke-pass","***") + ")");
+        Check(answers == @"Y|smoke-pass|username:s:LAB\tester|/dynamic-resolution","FreeRDP prompts answered (" + answers.Replace("smoke-pass","***") + ")");
         Check(asked.Count == 2 && asked[0].StartsWith("rdpCertificate\nrdpClientUnverified") && asked[0].Contains("rdpFingerprint: aa:bb:cc")
             && asked[1] == "rdpClientTitle\nrdpClientLogon","FreeRDP certificate and error dialogs (" + string.Join(" / ",asked).Replace('\n',' ') + ")");
         Check(secrets.SequenceEqual([@"rdpClientPassword"]),"FreeRDP password dialog");
