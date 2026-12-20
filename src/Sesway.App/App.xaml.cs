@@ -265,27 +265,52 @@ public partial class App : Application
         if (files == 0) throw new InvalidDataException();
     }
 
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+    private struct MonitorInfo { public int Size; public int L,T,R,B; public int WL,WT,WR,WB; public uint Flags; }
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern IntPtr MonitorFromWindow(IntPtr window,uint flags);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool GetMonitorInfo(IntPtr monitor,ref MonitorInfo info);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool SetWindowPos(IntPtr window,IntPtr after,int x,int y,int width,int height,uint flags);
+
     private WindowState? previousState;
+    private Rect previousBounds;
+    // Full screen covers the whole monitor, taskbar included. A maximized window keeps the taskbar
+    // above it, so the window takes the monitor's exact bounds instead, and stays above the taskbar
+    // only while it is the active window.
     private void Fullscreen(bool enabled)
     {
         if (enabled == previousState.HasValue) return;
+        var window = MainWindow;
         if (enabled)
         {
-            previousState = MainWindow.WindowState;
-            MainWindow.WindowState = WindowState.Normal;
-            MainWindow.WindowStyle = WindowStyle.None;
-            MainWindow.ResizeMode = ResizeMode.NoResize;
-            MainWindow.WindowState = WindowState.Maximized;
+            previousState = window.WindowState;
+            previousBounds = window.WindowState == WindowState.Normal ? new Rect(window.Left,window.Top,window.Width,window.Height) : window.RestoreBounds;
+            window.WindowState = WindowState.Normal;
+            window.WindowStyle = WindowStyle.None;
+            window.ResizeMode = ResizeMode.NoResize;
+            var handle = new System.Windows.Interop.WindowInteropHelper(window).Handle;
+            var info = new MonitorInfo { Size = System.Runtime.InteropServices.Marshal.SizeOf<MonitorInfo>() };
+            if (GetMonitorInfo(MonitorFromWindow(handle,2),ref info))
+                SetWindowPos(handle,IntPtr.Zero,info.L,info.T,info.R-info.L,info.B-info.T,0x0004 | 0x0020);
+            else window.WindowState = WindowState.Maximized;
+            window.Topmost = window.IsActive;
+            window.Activated += KeepAbove;
+            window.Deactivated += KeepAbove;
         }
         else
         {
-            MainWindow.WindowState = WindowState.Normal;
-            MainWindow.WindowStyle = WindowStyle.SingleBorderWindow;
-            MainWindow.ResizeMode = ResizeMode.CanResize;
-            MainWindow.WindowState = previousState!.Value;
+            window.Activated -= KeepAbove;
+            window.Deactivated -= KeepAbove;
+            window.Topmost = false;
+            window.WindowStyle = WindowStyle.SingleBorderWindow;
+            window.ResizeMode = ResizeMode.CanResize;
+            if (!previousBounds.IsEmpty)
+                (window.Left,window.Top,window.Width,window.Height) = (previousBounds.Left,previousBounds.Top,previousBounds.Width,previousBounds.Height);
+            window.WindowState = previousState!.Value;
             previousState = null;
         }
     }
+
+    private void KeepAbove(object? sender,EventArgs e) => MainWindow.Topmost = MainWindow.IsActive;
 
     private void Dispatch(string raw)
     {

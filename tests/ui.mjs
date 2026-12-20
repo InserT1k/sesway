@@ -738,6 +738,14 @@ try {
   await page.locator('dialog button.primary').click();
   await page.locator('.pane.current .connectionPanel.screenOpen').waitFor();
   await page.locator('.tab.active').getByText('Connected').waitFor();
+  // The desktop keeps the whole tab: its controls are in the status line, and full screen has its own way out.
+  assert.ok(await page.locator('#sessionTools').isHidden());
+  await page.locator('footer .footerTools').getByRole('button',{name:/^Full screen/}).click();
+  await page.locator('body.focusMode').waitFor();
+  await page.locator('.screenExit').hover();
+  await page.locator('.screenExit button').click();
+  await page.locator('body:not(.focusMode)').waitFor();
+  assert.ok(await page.locator('.screenExit').isHidden());
   await click('Passwords');
   await page.getByText('Save a password in a profile or at sign-in.').waitFor();
   assert.ok(vault().equals(beforeRdp));
