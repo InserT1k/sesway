@@ -1,5 +1,6 @@
 using System.Text;
 using Sesway.Core;
+using Sesway.App;
 
 namespace Sesway.Linux;
 
@@ -79,6 +80,11 @@ internal static class Smoke
         await Eval(view,"window.addEventListener('drop', e => window.smokeDrop = e.dataTransfer.files.length + ':' + e.dataTransfer.files[0].name, { capture: true, once: true }); window.__seswayDropAt(20, 20, ['report.txt']); 'ok'");
         Check(await Eval(view,"String(window.smokeDrop)") == "1:report.txt","file drop forwarded to the page");
 
+        // 7b. RDP in the tab (IronRDP) against FreeRDP's shadow server on this same display
+        //     (before step 8, which locks the window).
+        if (System.IO.File.Exists("/usr/bin/freerdp-shadow-cli3")) await EmbeddedRdp(host,timeout.Token);
+        else Console.WriteLine("SKIP embedded rdp (no freerdp-shadow-cli3)");
+
         // 8. The desktop locking its screen locks Sesway.
         await Task.Run(() => host.Safe.Configure("",Guid.NewGuid().ToString()));
         using (var emit = System.Diagnostics.Process.Start("gdbus",["emit","--session","--object-path","/org/freedesktop/ScreenSaver",
@@ -132,6 +138,63 @@ internal static class Smoke
             && asked[1] == "rdpClientTitle\nrdpClientLogon","FreeRDP certificate and error dialogs (" + string.Join(" / ",asked).Replace('\n',' ') + ")");
         Check(secrets.SequenceEqual([@"rdpClientPassword"]),"FreeRDP password dialog");
         Check(!Directory.EnumerateFiles(folder,"*.rdp").Any(),"FreeRDP .rdp file removed");
+    }
+
+    private static async Task EmbeddedRdp(Host host, CancellationToken token)
+    {
+        using var server = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("/usr/bin/freerdp-shadow-cli3",
+            ["/port:13389","-auth","/sec:tls"]) { RedirectStandardOutput = true, RedirectStandardError = true })!;
+        try
+        {
+            var profile = new Profile("shadow","127.0.0.1","tester",13389,Rdp: new Rdp(Width: 800,Height: 600,Clipboard: true));
+            RdpCertificate? certificate = null;
+            for (var i = 0; i < 40 && certificate == null; i++)
+            {
+                await Task.Delay(250,token);
+                try { certificate = await RdpCertificate.Inspect(profile,token); }
+                catch (Exception) { }
+            }
+            Check(certificate != null,"rdp certificate inspected");
+            var desktop = host.Desktop;
+            // A certificate nobody confirmed is refused before any credential is sent.
+            var refused = false;
+            try { await desktop.Embed("rdp-refused",profile,RdpCredential.OnServer(false,true),() => { },token,() => Task.CompletedTask,_ => { }); }
+            catch (RdpFailure failure) { refused = failure.Certificate; }
+            Check(refused,"rdp unconfirmed certificate refused");
+            desktop.TrustRdp(profile.Host,certificate!.Sha256);
+            using var stop = CancellationTokenSource.CreateLinkedTokenSource(token);
+            var online = new TaskCompletionSource();
+            var session = desktop.Embed("rdp-smoke",profile,RdpCredential.OnServer(false,true),() => online.TrySetResult(),stop.Token,
+                () => Task.CompletedTask,_ => { });
+            await online.Task.WaitAsync(TimeSpan.FromSeconds(20),token);
+            desktop.Position("rdp-smoke",40,80,640,400,[]);
+            RdpView? view = null;
+            for (var i = 0; i < 100 && (view = desktop.View("rdp-smoke")) is not { Painted: > 0, Visible: true }; i++) await Task.Delay(100,token);
+            if (session.IsCompleted)
+            {
+                // The session ended on its own: show why.
+                try { await session; Console.WriteLine("rdp session ended normally"); }
+                catch (Exception error) { Console.WriteLine("rdp session ended: " + error); }
+            }
+            await Task.Delay(1500,token);
+            if (Environment.GetEnvironmentVariable("SESWAY_SMOKE_SHOT") is { Length: > 0 } shot)
+                System.Diagnostics.Process.Start("import",["-window","root",shot])!.WaitForExit();
+            Check(view is { Painted: > 0, Visible: true },"rdp desktop drawn in the window (" + view?.Painted + " frames)");
+            Check(view!.Size == (640,400),"rdp desktop placed at the tab size (" + view.Size + ")");
+            desktop.RemoteKeys("rdp-smoke","ctrlShiftEsc");
+            desktop.Position("rdp-smoke",40,80,640,400,[(100,100,50,50)]);
+            await Task.Delay(300,token);
+            Check(!view.Visible,"rdp desktop steps aside for a menu");
+            stop.Cancel();
+            try { await session.WaitAsync(TimeSpan.FromSeconds(10),token); }
+            catch (OperationCanceledException) { }
+            Check(desktop.View("rdp-smoke") == null,"rdp view removed after the session");
+        }
+        finally
+        {
+            try { server.Kill(); }
+            catch (InvalidOperationException) { }
+        }
     }
 
     private static async Task Ssh()

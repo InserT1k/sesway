@@ -6,7 +6,7 @@ let translations;
 let shared = [];
 export let state;
 // What the host system supports (Windows, Linux, macOS). Filled before the first render.
-export let system = { os:'windows', wsl:true, hello:true, capturePrivacy:true, elevate:true, offlineUpdate:true, embeddedRdp:true, fileDrop:true };
+export let system = { os:'windows', wsl:true, hello:true, capturePrivacy:true, elevate:true, offlineUpdate:true, embeddedRdp:true, fileDrop:true, remoteKeys:false };
 export let colors;
 export const $ = selector => document.querySelector(selector);
 // A key may have a variant for one system, e.g. "external.linux", used there instead of the Windows text.

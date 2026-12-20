@@ -10,15 +10,15 @@ using UserNotifications;
 namespace Sesway.Mac;
 
 // IDesktop for macOS. Features with no macOS counterpart yet keep the interface defaults
-// (NotSupportedException or "off"): Windows Hello, capture exclusion, the embedded Windows RDP
-// client, WSL and the MSI offline update.
+// (NotSupportedException or "off"): Windows Hello, capture exclusion, WSL and the MSI offline
+// update. RDP opens in the tab through IronRDP (RemoteView).
 internal sealed class MacDesktop(Host host, PasswordSafe passwords, LockScreen lockScreen, KeyProtector keys, string local) : IDesktop
 {
     // Bundle identifier of Microsoft's Windows App (formerly Microsoft Remote Desktop).
     private const string WindowsApp = "com.microsoft.rdc.macos";
 
     public PlatformInfo Platform { get; } = new("macos",Wsl: false,Hello: false,CapturePrivacy: false,
-        Elevate: false,OfflineUpdate: false,EmbeddedRdp: false,FileDrop: false);
+        Elevate: false,OfflineUpdate: false,EmbeddedRdp: true,FileDrop: false,RemoteKeys: true);
     public byte[] ProtectSession(byte[] value) => keys.Protect(value);
     public byte[] UnprotectSession(byte[] value) => keys.Unprotect(value);
     public WslCatalog WslList() => new(false,[],"");
@@ -234,6 +234,86 @@ internal sealed class MacDesktop(Host host, PasswordSafe passwords, LockScreen l
 
     // RDP opens in Microsoft's Windows App, which reads .rdp files, or in FreeRDP from Homebrew.
     // The file holds no password: Windows App asks for it itself.
+    // Certificates the user confirmed in Sesway for a host, by SHA-256 (see Controller.CheckRdp).
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string,string> trustedRdp = new(StringComparer.OrdinalIgnoreCase);
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string,RemoteView> rdpViews = new();
+    internal RemoteView? View(string id) => rdpViews.GetValueOrDefault(id);
+
+    public void TrustRdp(string host,string sha256) => trustedRdp[host] = sha256.ToUpperInvariant();
+    public void ForgetRdp(string host,string sha256) => trustedRdp.TryRemove(KeyValuePair.Create(host,sha256.ToUpperInvariant()));
+
+    // RDP in the tab through IronRDP. The server certificate must be one the system trusts for this
+    // host name, or the exact certificate the user confirmed in Sesway (guarded credential).
+    public async Task Embed(string id, Profile profile, RdpCredential credential, Action connected, CancellationToken token,
+        Func<Task> loggedIn, Action<string> phase)
+    {
+        var rdp = profile.Rdp ?? throw new InvalidDataException();
+        var (domain,user) = rdp.Identity(profile.User);
+        Sesway.Remote.RemoteDesktop.MainThread ??= action => OnMain(action);
+        phase("rdpOpening");
+        Sesway.Remote.RemoteDesktop remote;
+        try
+        {
+            remote = await Sesway.Remote.RemoteDesktop.Connect(new(profile.Host,profile.Port,user,domain,credential.Password,
+                rdp.Width,rdp.Height,credential.CredSsp,rdp.Clipboard),(certificate,systemTrusted) =>
+            {
+                if (systemTrusted) return true;
+                return credential.Guarded && trustedRdp.TryGetValue(profile.Host,out var confirmed)
+                    && confirmed == certificate.GetCertHashString(System.Security.Cryptography.HashAlgorithmName.SHA256);
+            },token);
+        }
+        catch (Sesway.Remote.RemoteDesktopException failure) { throw Failure(failure); }
+        await using (remote)
+        {
+            var view = OnMain(() => new RemoteView(remote,rdp.Screen != "window"));
+            rdpViews[id] = view;
+            try
+            {
+                connected();
+                await loggedIn();
+                try { await remote.Run(token); }
+                catch (Sesway.Remote.RemoteDesktopException failure) { throw Failure(failure); }
+            }
+            finally
+            {
+                rdpViews.TryRemove(id,out _);
+                OnMain(view.Close);
+            }
+        }
+    }
+
+    private RdpFailure Failure(Sesway.Remote.RemoteDesktopException failure) => failure.Kind switch
+    {
+        // Codes as the Windows client reports them: 2055 bad credentials, 516 no connection.
+        Sesway.Remote.RemoteDesktopFailure.Certificate => new RdpFailure(0,0,"",certificate: true),
+        Sesway.Remote.RemoteDesktopFailure.Logon => new RdpFailure(2055,0,host.Text("rdpClientLogon")),
+        Sesway.Remote.RemoteDesktopFailure.Unreachable => new RdpFailure(516,0,host.Text("rdpClientUnreachable")),
+        _ => new RdpFailure(0,0,failure.Message)
+    };
+
+    public void RemoteKeys(string id, string keys)
+    {
+        var view = rdpViews.GetValueOrDefault(id) ?? throw new InvalidOperationException();
+        OnMain(() => view.Combination(keys));
+    }
+
+    // Menus and dialogs of the page cannot be cut out of the view, so the desktop steps aside
+    // while one lies over it.
+    public void Position(string id, int x, int y, int width, int height, IReadOnlyList<(int X,int Y,int Width,int Height)> over)
+    {
+        var covered = over.Count > 0;
+        var views = rdpViews.ToArray();
+        if (views.Length == 0) return;
+        NSApplication.SharedApplication.BeginInvokeOnMainThread(() =>
+        {
+            foreach (var (key,view) in views)
+            {
+                var mine = key == id;
+                view.Place(host.View,x,y,mine ? width : 0,mine ? height : 0,covered);
+            }
+        });
+    }
+
     public void LaunchRdp(string content)
     {
         var app = OnMain(() => NSWorkspace.SharedWorkspace.UrlForApplication(WindowsApp) != null);

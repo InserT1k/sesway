@@ -27,10 +27,12 @@ internal sealed class Host(Gtk.Application application)
     private Controller controller = null!;
     private LinuxDesktop desktop = null!;
     private LockScreen lockScreen = null!;
+    private Gtk.Overlay layer = null!;
     private FileStream? instance;
     private Dictionary<string,string> uk = [], en = [];
     private JsonElement palette;
     private bool exiting, confirmingExit, loaded;
+    internal LinuxDesktop Desktop => desktop;
     public string Text(string key) => (store?.Current.Language == "en" ? en : uk).GetValueOrDefault(key,key);
     public string Local { get; private set; } = "";
 
@@ -91,7 +93,7 @@ internal sealed class Host(Gtk.Application application)
             BuildWindow();
             Trace("window");
             var (policy,shared) = await Task.Run(() => LinuxPolicy.Load(Local));
-            desktop = new LinuxDesktop(this,window,passwords,lockScreen,keys,Local);
+            desktop = new LinuxDesktop(this,window,layer,passwords,lockScreen,keys,Local);
             controller = new Controller(store,Local,Send,desktop,policy,shared);
             lockScreen.Locking += controller.StopForwards;
             Trace("controller");
@@ -135,7 +137,10 @@ internal sealed class Host(Gtk.Application application)
         Style();
         view = CreateView(null);
         stack = Gtk.Stack.New();
-        stack.AddNamed(view,"web");
+        // RDP desktops are laid over the page (see RdpView).
+        layer = Gtk.Overlay.New();
+        layer.SetChild(view);
+        stack.AddNamed(layer,"web");
         lockScreen = new LockScreen(stack,view,passwords,store,Text,window);
         window.SetChild(stack);
         TrackPointer();

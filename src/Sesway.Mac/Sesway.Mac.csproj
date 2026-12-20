@@ -34,6 +34,7 @@
     <ProjectReference Include="../Sesway.Ssh/Sesway.Ssh.csproj" />
     <ProjectReference Include="../Sesway.Tools/Sesway.Tools.csproj" />
     <ProjectReference Include="../Sesway.Diagnostics/Sesway.Diagnostics.csproj" />
+    <ProjectReference Include="../Sesway.Remote/Sesway.Remote.csproj" />
     <!-- Shared with the Windows and Linux apps, compiled here unchanged. -->
     <Compile Include="../Sesway.App/Controller.cs" Link="Shared/Controller.cs" />
     <Compile Include="../Sesway.App/Transfers.cs" Link="Shared/Transfers.cs" />

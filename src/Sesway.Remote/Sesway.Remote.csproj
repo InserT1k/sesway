@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- RDP client for the Linux and macOS hosts, on IronRDP (MIT OR Apache-2.0) through its
+       .NET bindings. Windows keeps the Microsoft client (mstsc ActiveX). -->
+  <PropertyGroup>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Devolutions.IronRdp" Version="2026.12.10" />
+  </ItemGroup>
+</Project>

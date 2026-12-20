@@ -659,6 +659,12 @@
   "rdpForget": "Видалити довіру до сертифіката RDP?",
   "rdpForgetHint": "Sesway знову запитає про цей сертифікат. Дозвіл для вбудованого клієнта Windows на цьому сервері теж буде видалено.",
   "rdpFingerprint": "Відбиток сертифіката",
+  "remoteKeys": "Комбінації клавіш",
+  "ctrlAltDel": "Ctrl+Alt+Del",
+  "ctrlShiftEsc": "Диспетчер завдань (Ctrl+Shift+Esc)",
+  "win": "Пуск (Win)",
+  "altTab": "Перемкнути вікно (Alt+Tab)",
+  "printScreen": "Знімок екрана (PrtSc)",
   "rdpClientTitle": "Підключення RDP",
   "rdpClientPassword": "Пароль RDP для {0} на {1}",
   "rdpClientGateway": "Пароль для шлюзу RDP {0}",
@@ -846,6 +852,6 @@
   "manual.macos": "Лише вручну та разом із блокуванням системи",
   "localShellShort.macos": "Оболонка на цьому Mac",
   "thisPC.linux": "Цей комп’ютер",
-  "full.linux": "Велике вікно",
+  "full.linux": "На весь доступний простір",
   "thisPC.macos": "Цей Mac"
 }

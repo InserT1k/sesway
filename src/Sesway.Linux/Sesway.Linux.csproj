@@ -25,6 +25,7 @@
     <ProjectReference Include="../Sesway.Ssh/Sesway.Ssh.csproj" />
     <ProjectReference Include="../Sesway.Tools/Sesway.Tools.csproj" />
     <ProjectReference Include="../Sesway.Diagnostics/Sesway.Diagnostics.csproj" />
+    <ProjectReference Include="../Sesway.Remote/Sesway.Remote.csproj" />
     <PackageReference Include="GirCore.Gtk-4.0" Version="0.8.1" />
     <PackageReference Include="GirCore.WebKit-6.0" Version="0.8.1" />
     <!-- Shared with the Windows app, compiled here unchanged. -->

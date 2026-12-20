@@ -659,6 +659,12 @@
   "rdpForget": "Forget this RDP certificate?",
   "rdpForgetHint": "Sesway will ask about this certificate again. The permission given to the embedded Windows client for this server is removed too.",
   "rdpFingerprint": "Certificate fingerprint",
+  "remoteKeys": "Key combinations",
+  "ctrlAltDel": "Ctrl+Alt+Del",
+  "ctrlShiftEsc": "Task Manager (Ctrl+Shift+Esc)",
+  "win": "Start (Win)",
+  "altTab": "Switch window (Alt+Tab)",
+  "printScreen": "Screenshot (PrtSc)",
   "rdpClientTitle": "RDP connection",
   "rdpClientPassword": "RDP password for {0} on {1}",
   "rdpClientGateway": "Password for RDP gateway {0}",
@@ -846,6 +852,6 @@
   "manual.macos": "Manually and with the system lock only",
   "localShellShort.macos": "Shell on this Mac",
   "thisPC.linux": "This computer",
-  "full.linux": "Large window",
+  "full.linux": "Fill the available space",
   "thisPC.macos": "This Mac"
 }

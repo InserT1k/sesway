@@ -13,6 +13,11 @@
         "resolved": "2.7.0",
         "contentHash": "U+12df8UEWHgBi04YVf/Lgi2dy3SItlIYvHjjEVa/BngCQIzDCDRBk50DDByCfDvSbe5pRNFr3b7UrVK2kMcLw=="
       },
+      "Devolutions.IronRdp": {
+        "type": "Transitive",
+        "resolved": "2026.12.10",
+        "contentHash": "y5KuDmlhTINqDC75pm9G/fgEvXCimFgptIwwC2aW/vnr7wBz9T/NWjyUPnC0XXCFp9Ln3rMNPcMNOJAK52ZyIw=="
+      },
       "DnsClient": {
         "type": "Transitive",
         "resolved": "1.8.0",
@@ -46,6 +51,12 @@
       "sesway.diagnostics": {
         "type": "Project"
       },
+      "sesway.remote": {
+        "type": "Project",
+        "dependencies": {
+          "Devolutions.IronRdp": "[2026.12.10, )"
+        }
+      },
       "sesway.ssh": {
         "type": "Project",
         "dependencies": {
@@ -60,7 +71,19 @@
         }
       }
     },
-    "net10.0-macos26.0/osx-arm64": {},
-    "net10.0-macos26.0/osx-x64": {}
+    "net10.0-macos26.0/osx-arm64": {
+      "Devolutions.IronRdp": {
+        "type": "Transitive",
+        "resolved": "2026.12.10",
+        "contentHash": "y5KuDmlhTINqDC75pm9G/fgEvXCimFgptIwwC2aW/vnr7wBz9T/NWjyUPnC0XXCFp9Ln3rMNPcMNOJAK52ZyIw=="
+      }
+    },
+    "net10.0-macos26.0/osx-x64": {
+      "Devolutions.IronRdp": {
+        "type": "Transitive",
+        "resolved": "2026.12.10",
+        "contentHash": "y5KuDmlhTINqDC75pm9G/fgEvXCimFgptIwwC2aW/vnr7wBz9T/NWjyUPnC0XXCFp9Ln3rMNPcMNOJAK52ZyIw=="
+      }
+    }
   }
 }
