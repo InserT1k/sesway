@@ -386,6 +386,7 @@ export function renderTabs() {
     select.replaceChildren(symbol, el('span','cut',name), stateMark(tab.status));
     select.title = name + ' · ' + t(tab.status) + (tab.recording ? ' · ' + t('recording') : '');
     select.setAttribute('aria-label', select.title);
+    select.dataset.state = tab.status;
     const marker = environmentBadge(tab.profile);
     if (marker) select.append(marker);
     if (tab.recording) {
