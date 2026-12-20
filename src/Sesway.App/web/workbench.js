@@ -35,6 +35,11 @@ export async function approveProduction(tab) {
   if (result !== 'yes') throw 'cancelled';
 }
 
+// Empty list, as in the journal: a quiet icon, what the list holds and how to fill it.
+export function emptyList(glyph,title,detail = '') {
+  return el('div','logEmpty',icon(glyph),el('strong','',title),detail ? el('span','hint',detail) : '');
+}
+
 export function sheet(tab,title,glyph,subtitle = '') {
   const dialog = el('dialog','workbench');
   const toolbar = el('div','workTools');
@@ -102,7 +107,9 @@ export function task(ui) {
       }
     } catch (e) {
       if (pending !== current || ui.signal.aborted) return;
-      if (write) ui.message(t(e)+' '+t('verifyResult'));
+      // A refusal on this PC changed nothing on the server, so there is nothing to verify there.
+      if (write && !['portBusy','invalid','managedPolicy'].includes(e)) ui.message(t(e)+' '+t('verifyResult'));
+      else if (write) ui.message(t(e));
       else ui.message(t(e),e === 'cancelled' ? 'hint' : 'error',retry);
     } finally {
       if (pending === current) {

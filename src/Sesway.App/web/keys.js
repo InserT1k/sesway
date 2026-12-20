@@ -1,4 +1,5 @@
 import { active } from './sessions.js';
+import { emptyList } from './workbench.js';
 import { el, button, input, t, state, date, post, call, modal, confirmAction } from './ui.js';
 
 window.addEventListener('session', async ({ detail }) => {
@@ -60,7 +61,7 @@ export async function keyManager() {
   async function refresh() {
     const keys = await call('keys');
     list.replaceChildren();
-    if (!keys.length) list.append(el('p','hint',t('emptyKeys')));
+    if (!keys.length) list.append(emptyList('KeyRound',t('emptyKeys'),t('emptyKeysHint')));
     for (const key of keys) {
       const keyId = key.id;
       const profiles = state.profiles.filter(p => p.keyId === keyId).map(p => p.name);

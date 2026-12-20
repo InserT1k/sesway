@@ -1,6 +1,6 @@
-import { el,input,modal,button,t,state,call,preference,remember,notify,confirmAction } from './ui.js';
+import { el,input,modal,button,icon,t,state,call,preference,remember,notify,confirmAction } from './ui.js';
 import { sessions } from './sessions.js';
-import { sheet,task,target,choice,remote,approveProduction } from './workbench.js';
+import { sheet,task,target,choice,remote,approveProduction,emptyList } from './workbench.js';
 import { compose } from './editor.js';
 
 const L = (uk,en) => state.language === 'uk' ? uk : en;
@@ -18,28 +18,67 @@ export async function autoRoutes(tab) {
     catch (e) { notify(t('tunnels')+' · '+summary(item)+' · '+t(e)); }
   }
 }
+// One route form: the kind switch, then the two ends of the route in reading order
+// (where it listens → where it leads), a live preview of the route and one button.
 export function tunnels(tab) {
   const ui = sheet(tab,'tunnels','Cable');
   const perform = task(ui);
-  const kind = choice('tunnels',[['local','Local'],['remote','Remote'],['socks','SOCKS5']]);
-  const bind = input('port','15432','number');
-  const host = input('host','127.0.0.1');
-  const port = input('port','5432','number');
+  const kinds = [['local','Local'],['remote','Remote'],['socks','SOCKS5']];
+  let kind = 'local';
+  const switcher = el('div','kindSwitch');
+  switcher.setAttribute('role','group');
+  switcher.setAttribute('aria-label',t('tunnelKind'));
+  const bind = input('tunnelPort','15432','number');
+  const host = input('tunnelHost','127.0.0.1');
+  const port = input('tunnelPort','5432','number');
+  for (const field of [bind,port]) { field.min = 1; field.max = 65535; }
+  bind.min = 1024;
   const auto = input('autoRoutes','','checkbox');
   auto.disabled = !tab.profile.id;
-  kind.onchange = () => {
-    host.disabled = kind.value !== 'local';
+  const bindLabel = el('span');
+  const targetLabel = el('span');
+  const listen = el('label','',bindLabel,bind);
+  const destination = el('label','',targetLabel,host);
+  const destinationPort = el('label','',t('tunnelPort'),port);
+  const arrow = el('span','tunnelArrow',icon('ArrowRight'));
+  const colon = el('span','tunnelColon',':');
+  const preview = el('span','tunnelPreview grow cut');
+  const open = button('startTunnel',() => start(route(),auto.checked),'Play','primary');
+  for (const [value,name] of kinds) {
+    const b = el('button','',name);
+    b.type = 'button';
+    b.dataset.kind = value;
+    b.title = t('tunnelHint.'+value);
+    b.onclick = () => { kind = value; update(); };
+    switcher.append(b);
+  }
+  const path = r => '127.0.0.1:'+r.bind+(r.kind === 'socks' ? '' : ' → '+(r.host || '…')+':'+(r.port || '…'));
+  const route = () => ({kind,bind:+bind.value,host:host.value.trim(),port:kind === 'socks' ? 1 : +port.value});
+  function update() {
+    for (const b of switcher.children) {
+      b.classList.toggle('chosen',b.dataset.kind === kind);
+      b.setAttribute('aria-pressed',b.dataset.kind === kind);
+    }
+    bindLabel.textContent = t(kind === 'remote' ? 'tunnelServerPort' : 'tunnelLocalPort');
+    targetLabel.textContent = t(kind === 'remote' ? 'tunnelLocalHost' : 'tunnelServerHost');
+    host.disabled = kind !== 'local';
     if (host.disabled) host.value = '127.0.0.1';
-    port.disabled = kind.value === 'socks';
-  };
+    arrow.hidden = colon.hidden = destination.hidden = destinationPort.hidden = kind === 'socks';
+    const r = route();
+    preview.replaceChildren(t('tunnelHint.'+kind)+':  ',el('span','mono',path(r)));
+    preview.title = preview.textContent;
+  }
+  host.oninput = bind.oninput = port.oninput = update;
+  const form = el('div','tunnelForm',listen,arrow,destination,colon,destinationPort);
+  ui.toolbar.classList.add('tunnelTools');
+  ui.toolbar.append(switcher,form,el('div','row tunnelActions',preview,el('label','row',auto,t('autoRoutes')),open));
+  update();
   const list = el('div','serviceList');
   const key = keyOf(tab.profile);
-  const warning = L('Loopback доступний іншим програмам ПК. Для Remote перевірте GatewayPorts no на сервері. Автозапуск відбувається при вході, зокрема після повторного з’єднання.',
-    'Other local programs can access loopback ports. For Remote check GatewayPorts no on the server. Auto-start runs on login and reconnect.');
-  ui.toolbar.append(kind,label('Bind',bind),label('Host',host),label('Port',port));
-  ui.content.append(el('p','auditNote warning',warning),list);
-  ui.bottom.append(row(auto,t('autoRoutes')),el('span','grow'),button('refresh',load,'RefreshCw','icon'),
-    button('startTunnel',() => start({kind:kind.value,bind:+bind.value,host:host.value.trim(),port:kind.value === 'socks' ? 1 : +port.value},auto.checked),'Play','primary'));
+  const warning = L('Loopback-порт на ПК доступний іншим програмам цього ПК. Для Remote перевірте GatewayPorts no на сервері. Автозапуск спрацьовує при кожному вході, зокрема після повторного з’єднання.',
+    'Other local programs can reach loopback ports. For Remote check GatewayPorts no on the server. Auto-start runs on every login, including reconnects.');
+  const heading = el('div','row listHeading',el('span','grow',t('tunnelList')),button('refresh',load,'RefreshCw','icon'));
+  ui.content.append(heading,list);
   async function start(route,save) {
     if (!await confirmAction('startTunnel',target(tab)+'\n'+summary(route)+'\n'+warning,'continue')) return;
     await perform(async () => {
@@ -51,26 +90,32 @@ export function tunnels(tab) {
     },true);
   }
   const loadRoutes = () => preference('tunnels').filter(r => r.key === key);
-  async function draw() {
-    const active = await change(tab,'list');
+  async function draw(active) {
+    active ??= await change(tab,'list');
     list.replaceChildren();
     const saved = loadRoutes();
     for (const r of [...active,...saved.filter(r => !active.some(a => same(a,r)))]) {
       const running = active.some(a => same(a,r));
-      const item = el('div','serviceRow',el('strong','grow '+(running ? 'accent' : 'hint'),summary(r)));
+      const remembered = saved.some(a => same(a,r));
+      const state = running ? L('Працює','Running') : L('Зупинено','Stopped');
+      const item = el('div','serviceRow',el('span','glyph',icon(running ? 'Cable' : 'Unplug')),
+        el('div','grow',el('strong','mono',path(r)),
+          el('small','',[kinds.find(k => k[0] === r.kind)?.[1],state,remembered ? t('autoRoutes') : ''].filter(Boolean).join('  ·  '))));
+      item.classList.toggle('running',running);
       item.append(running ? button('close',() => perform(async () => {
         await change(tab,'stop',r); await draw();
-      },true),'Square') : button('startTunnel',() => start(r,false),'Play'));
-      if (saved.some(a => same(a,r))) item.append(button('forgetRoute',async () => {
+      },true),'Square','icon') : button('startTunnel',() => start(r,false),'Play','icon'));
+      if (remembered) item.append(button('forgetRoute',async () => {
         if (!await confirmAction('forgetRoute',summary(r),'remove')) return;
         await remember('tunnels',preference('tunnels').filter(a => a.key !== key || !same(a,r))); load();
-      },'Trash2'));
+      },'Trash2','icon'));
       list.append(item);
     }
-    if (!list.children.length) list.append(el('p','hint',t('noResources')));
+    heading.hidden = !list.children.length;
+    if (!list.children.length) list.append(emptyList('Cable',t('tunnelEmpty'),t('tunnelEmptyHint')));
   }
-  function load() { perform(draw); }
-  window.addEventListener('session',({detail}) => { if (detail.kind === 'portsClosed') list.replaceChildren(); },{signal:ui.signal});
+  function load() { perform(() => draw()); }
+  window.addEventListener('session',({detail}) => { if (detail.kind === 'portsClosed') draw([]).catch(() => {}); },{signal:ui.signal});
   load();
 }
 
@@ -108,7 +153,10 @@ export function snippets(tab) {
     script.maxLength = 64000;
     script.value = original?.script || '';
     name.required = script.required = true;
-    await modal('snippets',[name,category,el('label','row',favorite,'★ '+t('favorite')),script,el('small','hint',t('variableHint'))],
+    script.placeholder = 'systemctl status {{service}}';
+    script.setAttribute('aria-label',L('Команда','Command'));
+    await modal(original ? 'snippets' : 'newSnippet',[el('div','settingsPair',label(t('name'),name),label(t('category'),category)),
+      el('label','',L('Команда','Command'),script),el('small','hint',t('variableHint')),el('label','row',favorite,'★ '+t('favorite'))],
       [['cancel',''],['save','yes','primary']],name,async () => {
         if (!name.value.trim() || !script.value.trim()) return false;
         const item = {id:original?.id || crypto.randomUUID(),name:name.value.trim(),category:category.value.trim(),
@@ -180,7 +228,7 @@ export function snippets(tab) {
       list.append(item);
     }
     if (!list.childElementCount) list.append(history || items.length ? el('p','hint',t('nothing')) :
-      el('div','logEmpty',el('strong','',t('noSnippets')),el('span','hint',t('noSnippetsHint'))));
+      emptyList('BookOpen',t('noSnippets'),t('noSnippetsHint')));
   }
   query.oninput = mode.onchange = draw;
   draw();

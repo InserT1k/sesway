@@ -2,14 +2,14 @@ import { describe } from './wsl.js';
 import { el, t, input, button, call, update, modal, state } from './ui.js';
 
 export async function exchange() {
-  const message = el('p','hint',t('exportHint'));
+  const message = el('p','hint');
   const controls = el('div','row');
   const report = el('div');
   const run = async (format) => {
     message.textContent = t('busy');
     message.className = 'hint';
     report.replaceChildren();
-    for (const b of controls.children) b.disabled = true;
+    for (const b of [...controls.children,exporter]) b.disabled = true;
     try {
       if (format === 'export') {
         await call('export');
@@ -24,14 +24,20 @@ export async function exchange() {
       message.className = 'error';
       message.textContent = t(error);
     } finally {
-      for (const b of controls.children) b.disabled = false;
+      for (const b of [...controls.children,exporter]) b.disabled = false;
     }
   };
-  controls.style.flexWrap = 'wrap';
-  for (const [label,format] of [['importJson','json'],['importSSH','ssh'],['importPutty','putty'],
-    ['importAnsible','ansible'],['importMremoteng','mremoteng'],['importRdcman','rdcman'],['importRdp','rdp'],['export','export']])
-    controls.append(button(label, () => run(format)));
-  await modal('exchange',[controls,message,report],[['close','']]);
+  // One tile per source with its short name; the full action stays in the tooltip and for screen readers.
+  controls.className = 'sources';
+  for (const [label,format,name] of [['importJson','json','Sesway JSON'],['importSSH','ssh','SSH config'],['importPutty','putty','PuTTY'],
+    ['importAnsible','ansible','Ansible'],['importMremoteng','mremoteng','mRemoteNG'],['importRdcman','rdcman','RDCMan (.rdg)'],['importRdp','rdp','.rdp']]) {
+    const b = button(label,() => run(format),'FileInput');
+    b.lastChild.replaceWith(name);
+    controls.append(b);
+  }
+  const exporter = button('export',() => run('export'),'FileOutput');
+  const exportRow = el('div','row exportRow',el('span','grow hint',t('exportHint')),exporter);
+  await modal('exchange',[el('h3','',t('importSection')),controls,el('h3','',t('exportSection')),exportRow,message,report],[['close','']]);
 }
 
 function previewForm({ profiles,warnings,jumps }) {

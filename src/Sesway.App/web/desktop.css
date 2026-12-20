@@ -138,7 +138,7 @@ input[type=checkbox] { width:16px; height:16px; }
 .error:empty { display:none; }
 /* Profile editor: one segmented switch for the protocol, short labels, address and port in one row. */
 .protocols { gap:2px; padding:3px; background:var(--surface-1); border:1px solid var(--line); border-radius:9px; }
-.protocols button { flex:1 1 0; gap:6px; height:30px; padding:0 6px; border:0; border-radius:6px; color:var(--text-secondary); min-width:0; }
+.protocols button { flex:1 1 auto; gap:6px; height:30px; padding:0 8px; white-space:nowrap; border:0; border-radius:6px; color:var(--text-secondary); min-width:0; }
 .protocols button svg { width:15px; height:15px; }
 .protocols button:hover:not(:disabled) { color:var(--text-primary); background:var(--surface-3); }
 .protocols button.chosen,.protocols button.chosen:hover { color:var(--accent); background:var(--selection-bg); font-weight:600; }
@@ -393,3 +393,20 @@ dialog:has(.closeCard) form { gap:16px; }
 .lookButton { width:32px; padding:0; flex:none; }
 .pickerHead .grow { display:flex; flex-direction:column; gap:2px; }
 .pickerHead small { font-size:12px; }
+/* Import and export: a tidy grid of sources, export on its own row. */
+dialog:has(.sources) h3 { font-size:12px; font-weight:600; color:var(--text-secondary); margin:4px 0 -4px; }
+.sources { display:grid; grid-template-columns:repeat(auto-fill,minmax(140px,1fr)); gap:8px; }
+.sources button { justify-content:flex-start; gap:8px; height:36px; padding:0 10px; }
+.sources button svg { color:var(--text-secondary); flex:none; }
+.exportRow { gap:12px; align-items:center; }
+.exportRow .hint { font-size:12px; }
+.exportRow button { flex:none; }
+/* Shortcuts: two compact columns so every binding fits without scrolling. */
+dialog:has(.bindingGrid) { width:min(720px,94vw); }
+.bindingGrid { display:grid; grid-template-columns:repeat(auto-fill,minmax(300px,1fr)); column-gap:24px; row-gap:6px; }
+.bindingGrid .binding { align-items:center; gap:10px; font-size:13px; color:var(--text-primary); }
+.bindingGrid .binding input { width:130px; height:30px; font-size:12px; text-align:center; }
+/* In a short window a tall dialog scrolls, but its buttons stay in view at the bottom edge. */
+dialog:not(.workbench) .buttons { position:sticky; bottom:-24px; z-index:1; margin-bottom:-24px; padding-bottom:24px; background:var(--surface-2); }
+/* Settings keep one height across tabs, so the window does not jump. */
+.settingsPanel { min-height:300px; }
