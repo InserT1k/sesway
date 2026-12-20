@@ -194,4 +194,4 @@ textarea::placeholder { color:var(--hint); }
 .broadcastMark { display:inline-flex; color:var(--warning); }
 .broadcastMark svg { width:13px; height:13px; }
 .pane.broadcasting { box-shadow:inset 0 0 0 2px color-mix(in srgb,var(--warning) 70%,transparent); }
-.tab .broadcastMark svg,.tab.active .broadcastMark svg { color:var(--warning); }
+#tabs .broadcastMark svg { color:var(--warning); }
