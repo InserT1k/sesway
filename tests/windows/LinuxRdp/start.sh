@@ -3,7 +3,7 @@
 set -x
 id tester || useradd -m -s /bin/bash tester
 echo 'tester:Test-pass1' | chpasswd
-echo xterm > /home/tester/.xsession; chown tester /home/tester/.xsession
+printf 'xinput test-xi2 --root > /tmp/xi.log 2>&1 &\nxterm\n' > /home/tester/.xsession; chown tester /home/tester/.xsession
 sed -i 's/^port=3389/port=3390/; s/^autorun=.*/autorun=Xvnc/' /etc/xrdp/xrdp.ini
 mkdir -p /run/xrdp /var/run/xrdp
 /usr/sbin/xrdp-sesman; /usr/sbin/xrdp

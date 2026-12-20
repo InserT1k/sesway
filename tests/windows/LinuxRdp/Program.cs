@@ -142,6 +142,7 @@ static class Program
     {
         string label = f[0]; int port = int.Parse(f[1]); string user = f[2], password = f[3];
         bool credSsp = f[4] == "1"; int seconds = int.Parse(f[5]); bool keys = f.Length > 6 && f[6] == "1";
+        bool xi = f.Length > 6 && f[6] == "xi"; string hashMode = f.Length > 7 ? f[7] : "right";
         var start = DateTime.UtcNow;
         string T() => $"{(DateTime.UtcNow - start).TotalSeconds,5:0.0}s";
         void L(string s) => Log($"{label} {T()} {s}");
@@ -149,7 +150,13 @@ static class Program
         var (hash, info) = await Inspect(port);
         L("probe " + info);
         using (var entry = Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Terminal Server Client\Servers\127.0.0.1"))
-            entry.SetValue("CertHash", Convert.FromHexString(hash), RegistryValueKind.Binary);
+        {
+            var bytes = Convert.FromHexString(hash);
+            if (hashMode == "wrong") bytes[0] ^= 0xff;
+            if (hashMode == "none") entry.DeleteValue("CertHash", false);
+            else entry.SetValue("CertHash", bytes, RegistryValueKind.Binary);
+        }
+        L("hash " + hashMode);
 
         var type = Type.GetTypeFromProgID("MsRdpClient10NotSafeForScripting")
             ?? Type.GetTypeFromProgID("MsRdpClient9NotSafeForScripting")
@@ -170,7 +177,13 @@ static class Program
         Action<int> c10 = r => { L($"event OnFatalError {r}"); ended.TrySetResult(-r); };
         Action<int> c11 = r => L($"event OnWarning {r}");
         Action<int, int> c12 = (w, h) => L($"event OnRemoteDesktopSizeChange {w}x{h}");
-        Action c18 = () => { L("event OnAuthenticationWarningDisplayed: " + Dialogs(false)); _ = Task.Delay(300).ContinueWith(_ => form.BeginInvoke(() => L("closed: " + Dialogs(true)))); };
+        Action c18 = () =>
+        {
+            L("event OnAuthenticationWarningDisplayed now='" + Dialogs(false) + "'");
+            foreach (var ms in new[] { 30, 150, 600 })
+                _ = Task.Delay(ms).ContinueWith(_ => form.BeginInvoke(() => L($"dialogs +{ms}ms='" + Dialogs(false) + "'")));
+            _ = Task.Delay(2500).ContinueWith(_ => form.BeginInvoke(() => L("closed: '" + Dialogs(true) + "'")));
+        };
         Action c19 = () => L("event OnAuthenticationWarningDismissed");
         Action<int> c17 = r => L($"event OnLogonError {r}");
         ComEventsHelper.Combine(instance, Events, 1, c1);
@@ -225,6 +238,19 @@ static class Program
                     L($"SendKeys ctrl-alt-del hr=0x{ns.SendKeys(cad.Length, cadUp, cad):x}");
                 }
                 catch (Exception e) { L("SendKeys " + e.GetType().Name + " " + e.Message); }
+            }
+            if (i == 6 && xi && connected)
+            {
+                client.Focus();
+                var ns = (INonScriptable)instance;
+                // Which encoding marks an extended key? Up arrow (E0 48) and left Win (E0 5B).
+                (string Name, int Code)[] variants = [("plain48", 0x48), ("e048", 0xE048), ("x148", 0x148), ("bit24-48", 0x48 | 1 << 24),
+                    ("plain5b", 0x5B), ("e05b", 0xE05B), ("x15b", 0x15B), ("bit24-5b", 0x5B | 1 << 24), ("plain53", 0x53), ("x153", 0x153)];
+                foreach (var (name, code) in variants)
+                {
+                    L($"xi send {name} hr=0x{ns.SendKeys(2, [0, -1], [code, code]):x}");
+                    await Task.Delay(700);
+                }
             }
             if (i == 14) L("screen " + Shot(client, label + "-14s"));
         }
