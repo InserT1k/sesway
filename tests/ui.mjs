@@ -159,7 +159,7 @@ try {
   assert.ok(await page.locator('.pane.current > .terminal').evaluate(el => !el.inert));
   await connectionButton('Стан підключення').click();
   await connectionButton('Підключити знову').click();
-  await page.locator('.tab.active').getByText('Активна').waitFor();
+  await page.locator('.tab.active [data-state=connected]').waitFor();
   await closeShell();
   await click('Нова папка');
   await nameField().fill('Operations');
@@ -190,7 +190,7 @@ try {
   await wait('Перевірте ключ сервера');
   assert.equal(await page.evaluate(() => document.activeElement.innerText), 'Скасувати');
   await click('Довіряти й зберегти');
-  await wait('Активна');
+  await page.locator('.tab [data-state=connected]').first().waitFor();
   await page.locator('.xterm-rows').getByText('ready',{ exact:false }).first().waitFor();
   const openTool = async label => page.locator('#sessionTools').getByRole('button',{name:label,exact:true}).click();
   const dismiss = async () => {
@@ -407,12 +407,12 @@ try {
   await page.getByPlaceholder('Команда або профіль').fill('Записати вивід сесії');
   await page.keyboard.press('Enter');
   await page.locator('dialog .primary').click();
-  await page.locator('.tab').getByText('Іде запис',{ exact:true }).waitFor();
+  await page.locator('.tab .recDot').waitFor();
   await page.locator('.xterm-helper-textarea').first().focus();
   await page.keyboard.type('capture-check');
   await page.waitForFunction(() => document.querySelector('.xterm-rows').textContent.includes('capture-check'));
   await page.locator('.tab').getByRole('button',{name:'Зупинити запис',exact:true}).click();
-  await page.locator('.tab').getByText('Іде запис',{ exact:true }).waitFor({ state:'detached' });
+  await page.locator('.tab .recDot').waitFor({ state:'detached' });
   assert.ok(readFileSync(join(work,'received.bin'),'utf8').includes('capture-check'));
   await page.locator('.xterm-helper-textarea').first().focus();
   await page.keyboard.press('Control+Shift+S');
@@ -518,7 +518,7 @@ try {
   await page.keyboard.press('Enter');
   await page.locator('input[type=password]').fill(password);
   await page.locator('dialog button.primary').click();
-  await page.locator('.tab.active').getByText('Активна').waitFor();
+  await page.locator('.tab.active [data-state=connected]').waitFor();
   await page.keyboard.press('Control+Shift+P');
   await page.getByPlaceholder('Команда або профіль').fill('Сітка до 4');
   await page.keyboard.press('Enter');
@@ -544,7 +544,7 @@ try {
   await page.keyboard.press('Control+Shift+Y');
   await page.waitForSelector('body.dark');
   await page.locator('.tab').nth(1).waitFor();
-  assert.equal(await page.locator('.tab').getByText('Готова до підключення',{ exact:true }).count(),2);
+  assert.equal(await page.locator('.tab [data-state=restored]').count(),2);
   assert.equal(await page.locator('input[type=password]').count(),0);
   assert.equal(await page.locator('#panes.horizontal .pane:visible').count(),2);
   assert.ok(!readFileSync(join(work,'workspace.json'),'utf8').includes(password));
@@ -608,7 +608,7 @@ try {
     await page.locator('dialog[open] button.primary').click();
     await page.locator('dialog[open] input[type=password]').waitFor({state:'detached'});
   }
-  await wait('Активна');
+  await page.locator('.tab [data-state=connected]').first().waitFor();
   await page.locator('.pane.current .xterm-rows').getByText('ready',{ exact:false }).first().waitFor();
   await page.locator('.tab.active button.icon').first().click();
   await page.locator('dialog .danger').click();
@@ -628,7 +628,7 @@ try {
     await page.locator('dialog[open] input[type=password]:visible').fill(vncPassword);
     await page.locator('dialog[open] button.primary').click();
     await page.waitForFunction(() => document.querySelector('.pane.current .vncScreen canvas')?.width === 1024);
-    await wait('Активна');
+    await page.locator('.tab [data-state=connected]').first().waitFor();
     await page.locator('#sessionTools').getByRole('button',{ name:'Ctrl+Alt+Del' }).waitFor();
     await capture('vnc-session');
     const stored = JSON.parse(readFileSync(join(work,'workspace.json'),'utf8')).profiles.find(p => p.name === 'Lab desktop');
@@ -683,7 +683,7 @@ try {
   await page.locator('dialog').last().locator('.primary').click();
   await page.locator('dialog').first().waitFor({state:'detached'});
   await page.locator('#tree').getByText('web-01').dblclick();
-  await page.locator('.tab.active').getByText('Connected').waitFor();
+  await page.locator('.tab.active [data-state=connected]').waitFor();
   assert.equal(await page.locator('input[type=password]').count(),0);
   for (const file of ['workspace.json','credentials.v1','events.jsonl']) {
     const bytes = readFileSync(join(work,file));
@@ -703,7 +703,7 @@ try {
   await page.locator('dialog').first().waitFor({state:'detached'});
   assert.equal(JSON.parse(readFileSync(join(work,'workspace.json'))).profiles.find(p => p.name === 'web-01').keyPath,join(work,'payload.bin'));
   await page.locator('#tree').getByText('web-01').dblclick();
-  await page.locator('.tab.active').getByText('Connected').waitFor();
+  await page.locator('.tab.active [data-state=connected]').waitFor();
   assert.equal(await page.locator('input[type=password]').count(),0);
   await page.locator('#tabs > button').click();
   await page.locator('.launchers button').nth(1).click();
@@ -717,7 +717,7 @@ try {
   await page.locator('.remoteDesktop').waitFor();
   await page.locator('dialog input[type=password]').waitFor();
   await page.locator('dialog').getByRole('button',{name:'Cancel',exact:true}).click();
-  await page.locator('.tab.active').getByText('Disconnected').waitFor();
+  await page.locator('.tab.active [data-state=disconnected]').waitFor();
   const desktopPanel = page.locator('.connectionPanel').filter({hasText:'desktop-lab'});
   await desktopPanel.getByRole('button',{name:'Reconnect'}).click();
   const vault = () => readFileSync(join(work,'credentials.v1'));
@@ -737,7 +737,7 @@ try {
   await signIn.fill(randomBytes(12).toString('hex'));
   await page.locator('dialog button.primary').click();
   await page.locator('.pane.current .connectionPanel.screenOpen').waitFor();
-  await page.locator('.tab.active').getByText('Connected').waitFor();
+  await page.locator('.tab.active [data-state=connected]').waitFor();
   // The desktop keeps the whole tab: its controls are in the status line, and full screen has its own way out.
   assert.ok(await page.locator('#sessionTools').isHidden());
   await page.locator('footer .footerTools').getByRole('button',{name:/^Full screen/}).click();
@@ -767,7 +767,7 @@ try {
   await page.getByText('Save to vault after sign-in',{exact:true}).click();
   await page.locator('dialog button.primary').click();
   async function endDesktop() {
-    await page.locator('.tab.active').getByText('Connected').waitFor();
+    await page.locator('.tab.active [data-state=connected]').waitFor();
     await page.locator('.tab.active button.icon').click();
     await page.locator('dialog .danger').click();
     await page.locator('.remoteDesktop').waitFor({state:'detached'});

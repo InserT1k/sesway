@@ -1,7 +1,7 @@
 import { credentials } from './privileges.js';
 import { autoRoutes } from './automation.js';
 import { approveProduction } from './workbench.js';
-import { platform,environmentBadge,appearance,styleFields } from './appearance.js';
+import { environmentBadge,appearance,glyph,tint,stylePicker,saveStyle } from './appearance.js';
 import { describe } from './wsl.js';
 import { footer } from './resources.js';
 import { highlight } from './highlight.js';
@@ -156,11 +156,12 @@ export async function rename() {
   const tab = active;
   const field = input('name',tab.label || tab.profile.name);
   field.maxLength = 120;
-  const style = styleFields(tab);
-  if (await modal('rename',[field,...style.fields],[['cancel',''],['save','ok','primary']],field,() => !!field.value.trim())) {
+  const picker = stylePicker(tab.profile,appearance(tab));
+  if (await modal('rename',[field,picker.node],[['cancel',''],['save','ok','primary']],field,() => !!field.value.trim())) {
     if (!tabs.has(tab.id)) return;
     tab.label = field.value.trim();
-    await style.save();
+    tab.appearance = picker.value();
+    await saveStyle(tab.profile,tab.appearance);
     renderTabs();
     persist();
   }
@@ -377,14 +378,22 @@ export function renderTabs() {
   if (tabs.size) $('#tabs').append(button('connections',home,'House','icon'));
   for (const tab of tabs.values()) {
     const current = tab === active;
-    const select = button(tab.label || tab.profile.name, () => tab.floating ? tab.floating.focus() : activate(tab), 'Terminal', '');
+    const name = tab.label || tab.profile.name;
+    const select = button(name, () => tab.floating ? tab.floating.focus() : activate(tab), null, '');
     const style = appearance(tab);
-    select.replaceChildren(icon(style.icon || platform(tab.profile) || (tab.profile.wsl ? 'PanelTopDashed' : tab.profile.rdp ? 'Monitor' : tab.profile.vnc ? 'ScreenShare' : tab.profile.powerShell ? 'SquareTerminal' : 'Terminal')), el('span','cut',tab.label || tab.profile.name),
-      el('small', '', t(tab.status)));
+    const symbol = icon(glyph(tab.profile,style));
+    symbol.style.color = tint(style);
+    select.replaceChildren(symbol, el('span','cut',name), stateMark(tab.status));
+    select.title = name + ' · ' + t(tab.status) + (tab.recording ? ' · ' + t('recording') : '');
+    select.setAttribute('aria-label', select.title);
+    select.dataset.state = tab.status;
     const marker = environmentBadge(tab.profile);
     if (marker) select.append(marker);
-    if (style.color) select.style.color = 'var(--'+style.color+')';
-    if (tab.recording) select.append(el('small','error',t('recording')));
+    if (tab.recording) {
+      const dot = el('span','recDot');
+      dot.title = t('recording');
+      select.append(dot);
+    }
     const group = el('div', current ? 'tab active' : 'tab', select,
       button('close', () => closeTab(tab), 'X', 'icon','Ctrl+W'));
     if (tab.recording) group.append(button('stopRecording', async () => {
@@ -412,6 +421,21 @@ export function renderTabs() {
   status();
 }
 
+// One small mark per state instead of a word, so tabs stay narrow. The word is in the tooltip and status line.
+const marks = { connected:'stateOn', connecting:'stateBusy', disconnected:'stateOff', restored:'stateIdle' };
+function stateMark(status) {
+  const mark = el('span','stateMark '+(marks[status] || 'stateIdle'));
+  if (status === 'connecting') mark.append(icon('LoaderCircle'));
+  else if (status === 'disconnected') mark.append(icon('Unplug'));
+  mark.setAttribute('aria-hidden','true');
+  return mark;
+}
+
+window.addEventListener('profileStyle',({ detail }) => {
+  for (const tab of tabs.values()) if (tab.profile.id === detail.id) tab.appearance = detail.style;
+  if (tabs.size) { renderTabs(); persist(); }
+});
+
 export function home() {
   companion = null;
   activate(null,false);
@@ -437,7 +461,7 @@ function activate(tab, save = true) {
 
 export async function closeTab(tab) {
   if (!tab) return;
-  if (tab.status === 'connected' && !await confirmAction('closeOne', tab.profile.name, 'close')) return;
+  if (tab.status === 'connected' && !await confirmClose(tab)) return;
   if (companion === tab || active === tab) companion = null;
   clearTimeout(tab.revealTimer);
   tabs.delete(tab.id);
@@ -452,6 +476,23 @@ export async function closeTab(tab) {
   if (active === tab) activate([...tabs.values()].at(-1));
   else { renderTabs(); persist(); }
   await call('close', { id:tab.id });
+}
+
+// Shows what is being closed: the session, where it goes, how long it ran, and any file transfers it would stop.
+async function confirmClose(tab) {
+  const style = appearance(tab);
+  const badge = el('span','closeGlyph',icon(glyph(tab.profile,style)));
+  badge.style.color = tint(style);
+  const minutes = Math.max(1,Math.round((Date.now() - tab.started) / 60000));
+  const time = minutes < 60 ? minutes + ' ' + t('minutesShort') : Math.floor(minutes/60) + ' ' + t('hoursShort') + ' ' + minutes%60 + ' ' + t('minutesShort');
+  const head = el('div','closeCard',badge,
+    el('div','grow',el('strong','cut',tab.label || tab.profile.name),
+      el('small','cut mono',describe(tab.profile,tab.distribution)),
+      el('small','closeMeta',el('span','stateMark stateOn'),t('connected')+' · '+time)));
+  const content = [head];
+  const moving = tab.queue?.active() || 0;
+  if (moving) content.push(el('p','closeWarn',icon('ArrowDownUp'),t('closeTransfers').replace('{0}',moving)));
+  return await modal('closeOne',content,[['cancel','','quiet'],['closeSession','yes','danger']]) === 'yes';
 }
 
 export function cycle(backwards) {

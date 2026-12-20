@@ -14,7 +14,7 @@ import { keyManager } from './keys.js';
 import { exchange } from './exchange.js';
 import { releaseNotice, updateToggle } from './release.js';
 import { $, el, t, call, icon, logo, button, input, modal, confirmAction, notify, state, settings, update, post, init, date, system } from './ui.js';
-import { platform,environmentBadge,compactMode } from './appearance.js';
+import { environmentBadge,compactMode,glyph,tint,profileStyle,stylePicker,saveStyle,chooseStyle } from './appearance.js';
 import { detach,workspaces,gridView,sessions,home, active, openTab, restoreLayout, setSessionPolicy, renderTabs, split, switchPane, rename, saveBuffer, recordSession, closeTab, cycle, shortcut } from './sessions.js';
 import { toggleFiles, showFiles } from './files.js';
 import { vncTools } from './vnc.js';
@@ -89,6 +89,29 @@ async function edit(profile = {},preset = '') {
     parent.append(el('label',wide ? 'wide' : '',t(key),field,errors[key]));
   }
   add(fields,'name');
+  // The profile's icon sits in front of its name; a click opens the icon grid.
+  let look = null;
+  const lookButton = el('button','lookButton');
+  const showLook = () => {
+    const style = look || profileStyle(profile);
+    const symbol = icon(glyph(profile,style));
+    symbol.style.color = tint(style);
+    lookButton.replaceChildren(symbol);
+  };
+  lookButton.type = 'button';
+  lookButton.title = t('profileIcon');
+  lookButton.setAttribute('aria-label',t('profileIcon'));
+  lookButton.onclick = async () => {
+    const picker = stylePicker(profile,look || profileStyle(profile));
+    if (await modal('profileIcon',[picker.node],[['cancel',''],['ok','ok','primary']],picker.node.querySelector('input:checked')) === 'ok') {
+      look = picker.value();
+      showLook();
+    }
+  };
+  showLook();
+  const nameRow = el('div','nameRow');
+  controls.name.replaceWith(nameRow);
+  nameRow.append(lookButton,controls.name);
   add(fields,'group');
   // Address and port share one row; the port only needs room for five digits.
   const endpoint = el('div','endpoint wide');
@@ -330,6 +353,7 @@ async function edit(profile = {},preset = '') {
         filter.value = '';
         collapsed.delete(next.group);
         await update('save',{ profile:next });
+        if (look) await saveStyle(next,look);
         selected = state.profiles.find(p => p.id === next.id);
         if (savePassword) await call('saveSecret',{ profileId:next.id,secret:password.value });
         return true;
@@ -344,7 +368,12 @@ async function edit(profile = {},preset = '') {
 }
 
 const protocol = p => p.wsl ? 'WSL' : p.rdp ? 'RDP' : p.vnc ? 'VNC' : p.powerShell ? p.powerShell.remote ? 'WinRM' : 'PS' : 'SSH';
-const symbol = p => platform(p) || (p.wsl ? 'PanelTopDashed' : p.rdp ? 'Monitor' : p.vnc ? 'ScreenShare' : p.powerShell ? 'SquareTerminal' : 'Terminal');
+function symbol(p) {
+  const style = profileStyle(p);
+  const node = icon(glyph(p,style));
+  node.style.color = tint(style);
+  return node;
+}
 const editable = p => !p.shared && !policy.disableProfiles;
 const saveProfile = profile => update('save',{ profile });
 let dragged;
@@ -434,7 +463,9 @@ function profileItems(p) {
   const items = [['connect',() => launch(p),'Play']];
   if (editable(p)) items.push(
     ['profileSettings',() => edit(p),'Settings2'],
-    ['renameFile',() => nameDialog('renameFile',p.name,name => saveProfile({ ...p,name })),'Pencil'],
+    ['renameFile',() => nameDialog('renameFile',p.name,name => saveProfile({ ...p,name })),'Pencil']);
+  if (p.id) items.push(['profileIcon',() => chooseStyle(p),'Shapes']);
+  if (editable(p)) items.push(
     ['move',async () => {
       const folder = select({},'');
       folder.add(new Option(t('ungrouped'),''));
@@ -508,7 +539,7 @@ function renderTree() {
       const start = profile.name.toLowerCase().indexOf(query);
       if (query && start >= 0) label.replaceChildren(profile.name.slice(0,start),
         el('mark','',profile.name.slice(start,start+query.length)),profile.name.slice(start+query.length));
-      const row = el('button','item',icon(symbol(profile)),label,el('small','',protocol(profile)));
+      const row = el('button','item',symbol(profile),label,el('small','',protocol(profile)));
       const marker = environmentBadge(profile);
       if (marker) row.append(marker);
       if (profile.shared) row.append(icon('LockKeyhole'));
@@ -598,7 +629,7 @@ function renderHome() {
       more.remove();
       for (const p of matches.slice(count,count+60)) {
         const info = el('div','grow',el('strong','cut',p.name),el('small','cut mono',describe(p)));
-        const row = el('div','hostRow',el('span','glyph',icon(symbol(p))),info,
+        const row = el('div','hostRow',el('span','glyph',symbol(p)),info,
           el('span','protocol',protocol(p)),el('span','cut groupName',p.group || p.environment),
           button('connect',() => launch(p),'Play','link'),button('more',e => context(e,profileItems(p)),'Ellipsis','icon'));
         info.ondblclick = () => launch(p);
@@ -763,7 +794,7 @@ function render() {
   }
   // A desktop that closed leaves full screen, or nothing would show how to get out of it.
   if (document.body.classList.contains('focusMode') && !active?.term && !remoteDesktop) focusMode();
-  const remoteFull = remoteDesktop && document.body.classList.contains('focusMode');
+  const remoteFull = !!remoteDesktop && document.body.classList.contains('focusMode');
   document.body.classList.toggle('remoteFull',remoteFull);
   screenExit().hidden = !remoteFull;
   if (screenTools.length) strip.append(...screenTools);
@@ -974,7 +1005,7 @@ function screenExit() {
 const remoteScreen = () => active?.profile.rdp && !active.term && active.status === 'connected';
 function focusMode() {
   const enabled = document.body.classList.toggle('focusMode');
-  const remote = enabled && remoteScreen();
+  const remote = enabled && !!remoteScreen();
   document.body.classList.toggle('remoteFull',remote);
   post({op:'fullscreen',enabled});
   screenExit().hidden = !remote;
@@ -1015,6 +1046,7 @@ compact.onchange();
 splitter('#left','sidebar',200,420);
 splitter('#right','files',240,800);
 window.addEventListener('workspace',render);
+window.addEventListener('profileStyle',render);
 window.addEventListener('activeTab',() => {
   if (!active?.term && !remoteScreen() && document.body.classList.contains('focusMode')) focusMode();
   selected = active?.profile;

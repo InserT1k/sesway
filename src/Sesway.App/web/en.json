@@ -3,7 +3,7 @@
   "recover": "Data is damaged. Set the file aside and restore the backup? Without a backup the workspace will be empty.",
   "runtime": "WebView2 could not start. Extract the full Sesway package again to a local folder.",
   "startup": "Cannot start Sesway. Check the app version, file permissions and WebView2.",
-  "closeOne": "Close this session and cancel transfers?",
+  "closeOne": "Close session?",
   "failed": "Operation failed. Check permissions, free space and connectivity.",
   "cancelled": "Cancelled",
   "authFailed": "Authentication failed. Check user and authentication method.",
@@ -886,5 +886,15 @@
   "vncActual": "Actual size",
   "event.vnc.ok": "Opened a VNC connection",
   "event.vnc.fail": "Could not connect to VNC",
-  "full.linux": "Fill the available space"
+  "full.linux": "Fill the available space",
+  "closeSession": "Close session",
+  "closeTransfers": "Running file transfers ({0}) will be stopped.",
+  "minutesShort": "min",
+  "hoursShort": "h",
+  "profileIcon": "Icon and color",
+  "iconHint": "Shown in the profile list and on the tab",
+  "color.accent": "Green",
+  "color.code": "Blue",
+  "color.warning": "Yellow",
+  "color.error": "Red"
 }
