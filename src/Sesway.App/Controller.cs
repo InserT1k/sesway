@@ -27,7 +27,7 @@ internal sealed class RdpFailure(int reason,int extended,string description,bool
 
 // What the host system can do. The interface hides what is missing instead of failing on use.
 internal sealed record PlatformInfo(string Os = "windows", bool Wsl = true, bool Hello = true, bool CapturePrivacy = true,
-    bool Elevate = true, bool OfflineUpdate = true, bool EmbeddedRdp = true, bool FileDrop = true);
+    bool Elevate = true, bool OfflineUpdate = true, bool EmbeddedRdp = true, bool FileDrop = true, bool RemoteKeys = false);
 
 internal interface IDesktop
 {
@@ -58,6 +58,8 @@ internal interface IDesktop
     void ForgetRdp(string host,string sha256) { }
     Task Embed(string id, Profile profile, RdpCredential credential, Action connected, CancellationToken token, Func<Task> loggedIn, Action<string> phase) => throw new NotSupportedException();
     void Position(string id, int x, int y, int width, int height, IReadOnlyList<(int X,int Y,int Width,int Height)> over) { }
+    // System key combinations for an embedded RDP tab: ctrlAltDel, win, altTab, ctrlShiftEsc, printScreen.
+    void RemoteKeys(string id, string keys) => throw new NotSupportedException();
     PasswordSafe Passwords { get; }
     bool IsLocked => Passwords.Locked;
     void Lock() => Passwords.Dispose();
@@ -74,6 +76,9 @@ internal sealed class Controller(Store store, string local, Action<object> send,
         public readonly CancellationTokenSource Lifetime = new();
         public readonly SemaphoreSlim Input = new(1);
         public ITerminal? Connection;
+        public VncLink? Screen;
+        // Set by the interface once noVNC has signed in, or with the reason it could not.
+        public volatile string? ScreenState;
         public Profile? Profile;
         public CancellationTokenSource? Transfer;
         public readonly ConcurrentDictionary<string,CancellationTokenSource> Tools = new();
@@ -129,7 +134,7 @@ internal sealed class Controller(Store store, string local, Action<object> send,
     {
         var key = Guid.NewGuid();
         var reply = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
-        requests[key] = new(kind == "output",reply);
+        requests[key] = new(kind is "output" or "vncData",reply);
         try
         {
             send(new { id, kind, key, data });
@@ -239,13 +244,13 @@ internal sealed class Controller(Store store, string local, Action<object> send,
             return sharedProfiles.GetValueOrDefault(profile.Id,profile);
         }
         bool audit = op is "sudoRevoke" or "forgetSudo" or "hello" or "backupSettings" or "restoreSettings" or "copySecret" or "relay" or "writeDocument" or "folder" or "master" or "forgetSecret" or "saveSecret" or "lock" or "offlineUpdate" or "connect" or "transfer" or "manage" or "save" or "remove" or "settings" or "import"
-            or "installKey" or "renameKey" or "addAgent" or "changePhrase" or "elevate" or "export" or "importKey" or "generateKey" or "removeKey" or "rdp" or "forget" or "forgetRdp" or "bundle";
-        string auditName = op == "connect" ? "disconnect" : op;
+            or "installKey" or "renameKey" or "addAgent" or "changePhrase" or "elevate" or "export" or "importKey" or "generateKey" or "removeKey" or "rdp" or "vnc" or "forget" or "forgetRdp" or "bundle";
+        string auditName = op is "connect" or "vnc" ? "disconnect" : op;
         try
         {
             object? data = null;
             tabs.TryGetValue(id, out var current);
-            if (updating && op is "connect" or "rdp" or "elevate" or "bundle" or "check")
+            if (updating && op is "connect" or "rdp" or "vnc" or "elevate" or "bundle" or "check")
                 throw new InvalidOperationException("updateOpenSessions");
             if ((desktop.IsLocked || desktop.Passwords.Locked) && op is not ("close" or "cancel" or "rdpBounds" or "stopOperation"))
                 throw new UnauthorizedAccessException();
@@ -665,6 +670,12 @@ internal sealed class Controller(Store store, string local, Action<object> send,
                                 over.Add((Math.Clamp(left,0,32768),Math.Clamp(top,0,32768),Math.Min(holeWidth,32768),Math.Min(holeHeight,32768)));
                     desktop.Position(id,Coord("x"),Coord("y"),Coord("width"),Coord("height"),over);
                     break;
+                case "remoteKeys":
+                    if (!tabs.TryGetValue(id,out var keyTab) || keyTab.Profile?.Rdp == null) throw new InvalidOperationException();
+                    var combination = Get("keys");
+                    if (combination is not ("ctrlAltDel" or "win" or "altTab" or "ctrlShiftEsc" or "printScreen")) throw new InvalidDataException();
+                    desktop.RemoteKeys(id,combination);
+                    break;
                 case "rdp":
                     var profile = LaunchProfile();
                     var rdp = profile.Rdp ?? throw new InvalidDataException();
@@ -891,8 +902,29 @@ internal sealed class Controller(Store store, string local, Action<object> send,
                         Sidebar = message.GetProperty("sidebar").GetInt32(), Files = message.GetProperty("files").GetInt32()
                     }));
                     break;
+                case "vnc":
+                    await OpenVnc(id,LaunchProfile(),message);
+                    break;
+                case "vncState":
+                    // The interface reports the RFB outcome; only the known codes are accepted.
+                    var screenState = Get("state");
+                    if (current?.Screen == null || current.ScreenState != null && current.ScreenState != "ready"
+                        || screenState is not ("ready" or "vncAuthFailed" or "vncProtocol")) break;
+                    current.ScreenState = screenState;
+                    if (screenState == "ready")
+                    {
+                        if (current.Profile!.Id != Guid.Empty) await Task.Run(() => store.Update(w => w.Remember(current.Profile.Id)));
+                        await Log("vnc","success",current.Profile.Id);
+                    }
+                    else current.Lifetime.Cancel();
+                    break;
+                case "vncSend":
+                    // Synchronous on purpose: messages reach the server in the order the interface sent them.
+                    if (current?.Screen is not { } screen || !screen.Send(Convert.FromBase64String(Get("data"))))
+                        throw new IOException();
+                    break;
                 case "connect":
-                    if (LaunchProfile().Rdp != null) throw new InvalidDataException();
+                    if (LaunchProfile().RemoteScreen) throw new InvalidDataException();
                     var tab = new Tab(desktop);
                     if (!tabs.TryAdd(id, tab)) throw new InvalidOperationException();
                     var launched = LaunchProfile();
@@ -954,7 +986,7 @@ internal sealed class Controller(Store store, string local, Action<object> send,
         }
         catch (Exception e)
         {
-            if (audit) await Log(op == "connect" ? op : auditName,Error(e),AuditProfile());
+            if (audit) await Log(op is "connect" or "vnc" ? op : auditName,Error(e),AuditProfile());
             send(new { seq, error = Error(e) });
         }
     }
@@ -1039,6 +1071,58 @@ internal sealed class Controller(Store store, string local, Action<object> send,
             }
             finally { tabs.TryRemove(id, out _); }
         }
+    }
+
+    // VNC: Sesway opens the TCP connection, directly or through an SSH profile, and the interface
+    // speaks RFB over it. Passwords are typed in the interface for each connection and never reach the vault.
+    private async Task OpenVnc(string id,Profile profile,JsonElement message)
+    {
+        if (profile.Vnc == null) throw new InvalidDataException();
+        profile.Validate();
+        var tab = new Tab(desktop) { Profile = profile };
+        if (!tabs.TryAdd(id,tab)) throw new InvalidOperationException();
+        var token = tab.Lifetime.Token;
+        List<IDisposable> gateways = [];
+        try
+        {
+            var (host,port) = (profile.Host,profile.Port);
+            if (profile.Via is Guid via)
+            {
+                policy.Check("tunnel");
+                var gateway = tabs.Values.Where(t => t.Profile?.Id == via && t.Profile.Legacy == false &&
+                        t.Connection is Session && !t.Lifetime.IsCancellationRequested).Select(t => (Session)t.Connection!).FirstOrDefault()
+                    ?? await OpenGateway(id,via,message,token,gateways,0);
+                var relay = gateway.Relay(host,port);
+                lock (gateways) gateways.Add(new Closing(relay.Close));
+                (host,port) = ("127.0.0.1",relay.Port);
+            }
+            tab.Screen = await VncLink.Connect(host,port,profile.Timeout,token);
+            send(new { id, kind = "connected", data = new { algorithms = profile.Via == null ? "VNC" : "VNC · SSH", files = false } });
+            try { await tab.Screen.Run(bytes => Ask(id,"vncData",bytes,token),token); }
+            catch (OperationCanceledException) when (tab.ScreenState is { } failure && failure != "ready")
+            {
+                throw new ServerError(failure);
+            }
+            if (tab.ScreenState is null) throw new ServerError("vncProtocol");
+        }
+        finally
+        {
+            tab.Lifetime.Cancel();
+            await Task.Run(() =>
+            {
+                tab.Screen?.Dispose();
+                lock (gateways)
+                    for (var i = gateways.Count - 1; i >= 0; i--) gateways[i].Dispose();
+            });
+            tabs.TryRemove(id,out _);
+            tab.Lifetime.Dispose();
+        }
+    }
+
+    private sealed class Closing(Action close) : IDisposable
+    {
+        private int done;
+        public void Dispose() { if (Interlocked.Exchange(ref done,1) == 0) close(); }
     }
 
     // Verified: the certificate chain is trusted, so Windows checks strictly as well.
@@ -1140,7 +1224,7 @@ internal sealed class Controller(Store store, string local, Action<object> send,
     {
         var hop = store.Current.Profiles.FirstOrDefault(p => p.Id == via) ?? sharedProfiles.GetValueOrDefault(via);
         if (hop == null) throw new ServerError("gatewayMissing");
-        if (depth >= 4 || hop.LocalShell || hop.Rdp != null || hop.Legacy) throw new ServerError("openGateway");
+        if (depth >= 4 || hop.LocalShell || hop.RemoteScreen || hop.Legacy) throw new ServerError("openGateway");
         policy.Check("connect",hop);
         string? key = null;
         if (hop.Auth == "key")

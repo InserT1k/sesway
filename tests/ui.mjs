@@ -15,7 +15,19 @@ mkdirSync(work);
 mkdirSync(remote);
 const sample = randomBytes(70001);
 writeFileSync(join(work,'payload.bin'), sample);
-const server = spawn('node',[resolve('tests/server.cjs')],{ cwd:remote,stdio:['pipe','pipe','inherit'] });
+// A real VNC server on loopback (TigerVNC Xvnc). CI installs it; elsewhere the VNC part is skipped.
+const vncPort = 5960 + Math.floor(Math.random()*30);
+const vncPassword = randomBytes(6).toString('hex');
+let vncServer;
+try {
+  execFileSync('sh',['-c','command -v Xvnc && command -v vncpasswd'],{ stdio:'ignore' });
+  writeFileSync(join(root,'vnc-passwd'),execFileSync('vncpasswd',['-f'],{ input:vncPassword+'\n' }),{ mode:0o600 });
+  vncServer = spawn('Xvnc',[':'+(vncPort-5900),'-rfbport',String(vncPort),'-localhost','yes','-geometry','1024x640',
+    '-SecurityTypes','VncAuth','-PasswordFile',join(root,'vnc-passwd')],{ stdio:'ignore' });
+} catch {
+  if (process.env.GITHUB_ACTIONS) throw Error('Xvnc and vncpasswd are required for the VNC test');
+}
+const server = spawn('node',[resolve('tests/server.cjs')],{ cwd:remote,stdio:['pipe','pipe','inherit'],env:{ ...process.env,SESWAY_VNC_PORT:String(vncPort) } });
 const browser = await chromium.launch({ executablePath:process.env.CHROMIUM_PATH, args:['--disable-dev-shm-usage'] });
 const errors = [];
 let host;
@@ -89,9 +101,9 @@ try {
   await centered();
   assert.ok(await connection.locator('.routeTrack i').first().evaluate(el => el.getAnimations().length > 0));
   await capture('connecting');
-  await page.getByText(/Вхід у Windows/).waitFor();
+  await page.getByText(/Вхід на сервер/).waitFor();
   await connectionButton('Показати екран RDP').click();
-  await connection.locator('.connectionStrip').getByText('Вхід у Windows…').waitFor();
+  await connection.locator('.connectionStrip').getByText('Вхід на сервер…').waitFor();
   await connectionButton('Сховати екран').click();
   await centered();
   await page.locator('.rdpDetail').filter({hasText:'516'}).waitFor();
@@ -601,6 +613,60 @@ try {
   await page.locator('.tab.active button.icon').first().click();
   await page.locator('dialog .danger').click();
   await page.waitForFunction(count => document.querySelectorAll('.tab').length === count,openTabs);
+  if (vncServer) {
+    // VNC in a tab: a profile from the form, the password typed for this connection only, a wrong
+    // password, and the same server through the SSH profile.
+    await page.locator('#tabs > button').first().click();
+    await page.locator('#empty .primary').click();
+    await page.locator('.protocols').getByText('VNC').click();
+    assert.equal(await page.getByRole('spinbutton',{ name:'Порт',exact:true }).inputValue(),'5900');
+    await nameField().fill('Lab desktop');
+    await page.getByRole('textbox',{ name:'Адреса',exact:true }).fill('127.0.0.1');
+    await page.getByRole('spinbutton',{ name:'Порт',exact:true }).fill(String(vncPort));
+    await capture('vnc-profile');
+    await click('Зберегти й підключити');
+    await page.locator('dialog[open] input[type=password]:visible').fill(vncPassword);
+    await page.locator('dialog[open] button.primary').click();
+    await page.waitForFunction(() => document.querySelector('.pane.current .vncScreen canvas')?.width === 1024);
+    await wait('Активна');
+    await page.locator('#sessionTools').getByRole('button',{ name:'Ctrl+Alt+Del' }).waitFor();
+    await capture('vnc-session');
+    const stored = JSON.parse(readFileSync(join(work,'workspace.json'),'utf8')).profiles.find(p => p.name === 'Lab desktop');
+    assert.deepEqual([stored.user,stored.port,stored.vnc.scale,stored.vnc.clipboard],['',vncPort,'fit',false]);
+    for (const file of ['workspace.json','events.jsonl']) assert.ok(!readFileSync(join(work,file),'utf8').includes(vncPassword),file);
+    await page.locator('.tab.active button.icon').first().click();
+    await page.locator('dialog .danger').click();
+    await page.waitForFunction(count => document.querySelectorAll('.tab').length === count,openTabs);
+    await page.evaluate(async ({vncPort}) => {
+      const {openTab} = await import('/sessions.js');
+      openTab({name:'VNC wrong',host:'127.0.0.1',port:vncPort,user:'',vnc:{}});
+    },{vncPort});
+    await page.locator('dialog[open] input[type=password]:visible').fill('wrong-'+vncPassword);
+    await page.locator('dialog[open] button.primary').click();
+    await page.locator('.pane.current .connectionDetail').getByText(/Сервер не прийняв пароль/).waitFor();
+    await page.locator('.tab.active button.icon').first().click();
+    await page.waitForFunction(count => document.querySelectorAll('.tab').length === count,openTabs);
+    await page.evaluate(async ({vncPort,gatewayId}) => {
+      const {openTab} = await import('/sessions.js');
+      openTab({name:'VNC via SSH',host:'127.0.0.1',port:vncPort,user:'',vnc:{},via:gatewayId});
+    },{vncPort,gatewayId});
+    await page.locator('dialog[open] input[type=password]:visible').fill(password);
+    await page.locator('dialog[open] button.primary').click();
+    await page.locator('dialog[open] h2').getByText('Вхід на VNC-сервер').waitFor();
+    await page.locator('dialog[open] input[type=password]:visible').fill(vncPassword);
+    await page.locator('dialog[open] button.primary').click();
+    await page.waitForFunction(() => document.querySelector('.pane.current .vncScreen canvas')?.width === 1024);
+    await page.locator('.pane.current .connectionPanel[hidden]').waitFor({ state:'attached' });
+    await page.locator('footer').getByText(/VNC · SSH/).waitFor();
+    await page.locator('.tab.active button.icon').first().click();
+    await page.locator('dialog .danger').click();
+    await page.waitForFunction(count => document.querySelectorAll('.tab').length === count,openTabs);
+    const events = () => readFileSync(join(work,'events.jsonl'),'utf8').split('\n').filter(Boolean).map(line => JSON.parse(line))
+      .filter(event => event.operation === 'vnc').map(event => event.status);
+    // The journal line for the closed tab is written once its connection has ended.
+    for (let i = 0; i < 50 && events().length < 5; i++) await page.waitForTimeout(100);
+    assert.deepEqual(events(),['success','cancelled','vncAuthFailed','success','cancelled']);
+  } else console.log('SKIP VNC: Xvnc not installed');
   await page.keyboard.press('Control+Comma');
   await page.getByRole('combobox',{ name:'Мова' }).selectOption('en');
   await page.locator('dialog[open]').getByText('Settings',{ exact:true }).waitFor();
@@ -751,7 +817,7 @@ try {
   const linux = JSON.parse(readFileSync(join(work,'workspace.json'))).profiles.find(p => p.name === 'Debian work');
   assert.deepEqual(linux.wsl,{ distribution:'Debian',user:'alice',directory:'/srv/work area' });
   assert.deepEqual(errors,[]);
-  console.log('PASS · RDP trust, rotation, login, vault and cancellation → WSL discovery, default, explicit and saved profiles → SSH → monitor → logs → Docker → Kubernetes → commands → SFTP queue and editor → restart, 3 widths × 2 themes, split sessions, bindings, session recording, diagnostics, exchange, foreign import, automatic bastion and languages');
+  console.log('PASS · RDP trust, rotation, login, vault and cancellation → WSL discovery, default, explicit and saved profiles → SSH → monitor → logs → Docker → Kubernetes → commands → SFTP queue and editor → restart, 3 widths × 2 themes, split sessions, bindings, session recording, diagnostics, exchange, foreign import, automatic bastion, VNC and languages');
 } catch (error) {
   if (process.env.GITHUB_ACTIONS) {
     const location = error.stack.split('\n').find(line => line.includes('/tests/ui.mjs:'));
@@ -762,6 +828,7 @@ try {
 } finally {
   host?.stdin.end();
   server.stdin.end();
+  vncServer?.kill();
   await browser.close();
   rmSync(root,{ recursive:true,force:true });
 }

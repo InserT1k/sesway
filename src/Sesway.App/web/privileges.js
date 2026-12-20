@@ -2,7 +2,7 @@ import {el,t,button,input,icon,call,modal,notify} from './ui.js';
 import {target,choice,remote,sheet,task} from './workbench.js';
 import {configure} from './security.js';
 
-export const available = p => !p.legacy && !p.wsl && !p.powerShell && !p.rdp && p.sudo !== 'off';
+export const available = p => !p.legacy && !p.wsl && !p.powerShell && !p.rdp && !p.vnc && p.sudo !== 'off';
 const granted = tab => tab.sudoUntil > Date.now();
 
 export async function credentials(tab,data) {

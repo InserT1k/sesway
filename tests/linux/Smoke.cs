@@ -1,5 +1,6 @@
 using System.Text;
 using Sesway.Core;
+using Sesway.App;
 
 namespace Sesway.Linux;
 
@@ -79,6 +80,16 @@ internal static class Smoke
         await Eval(view,"window.addEventListener('drop', e => window.smokeDrop = e.dataTransfer.files.length + ':' + e.dataTransfer.files[0].name, { capture: true, once: true }); window.__seswayDropAt(20, 20, ['report.txt']); 'ok'");
         Check(await Eval(view,"String(window.smokeDrop)") == "1:report.txt","file drop forwarded to the page");
 
+        // 7c. VNC in a tab (before the lock below): noVNC loads as a module from the app scheme,
+        //     signs in to a real Xvnc and draws its screen.
+        if (File.Exists("/usr/bin/Xvnc") && File.Exists("/usr/bin/vncpasswd")) await Vnc(view,local);
+        else Console.WriteLine("SKIP vnc (no Xvnc)");
+
+        // 7b. RDP in the tab (IronRDP) against FreeRDP's shadow server on this same display
+        //     (before step 8, which locks the window).
+        if (System.IO.File.Exists("/usr/bin/freerdp-shadow-cli3")) await EmbeddedRdp(host,timeout.Token);
+        else Console.WriteLine("SKIP embedded rdp (no freerdp-shadow-cli3)");
+
         // 8. The desktop locking its screen locks Sesway.
         await Task.Run(() => host.Safe.Configure("",Guid.NewGuid().ToString()));
         using (var emit = System.Diagnostics.Process.Start("gdbus",["emit","--session","--object-path","/org/freedesktop/ScreenSaver",
@@ -113,7 +124,7 @@ internal static class Smoke
             read -r trust
             stty -echo; printf 'Password:        '; read -r password; stty echo; echo
             user=$(grep -a '^username:s:' "$1" | tr -d '\r')
-            printf '%s|%s|%s' "$trust" "$password" "$user" > '{{result}}'
+            printf '%s|%s|%s|%s' "$trust" "$password" "$user" "$2" > '{{result}}'
             echo '[09:55:31:000] [1:2] [ERROR][com.freerdp.core] - [freerdp_set_last_error_ex]: ERRCONNECT_LOGON_FAILURE [0x00020014]'
             exit 1
             """.Replace("\r\n","\n"));
@@ -125,13 +136,109 @@ internal static class Smoke
             (heading,body,_,_) => { asked.Add(heading + "\n" + body); return Task.FromResult(true); });
         var profile = new Profile("rdp","rdp.test",@"LAB\tester",3389,Rdp: new Rdp());
         var rdp = profile.Rdp!.Render(profile);
-        await FreeRdpSession.Start(client,rdp,folder,prompts).WaitAsync(token);
+        await FreeRdpSession.Start(client,rdp,["/dynamic-resolution"],folder,prompts).WaitAsync(token);
         var answers = File.ReadAllText(result);
-        Check(answers == @"Y|smoke-pass|username:s:LAB\tester","FreeRDP prompts answered (" + answers.Replace("smoke-pass","***") + ")");
+        Check(answers == @"Y|smoke-pass|username:s:LAB\tester|/dynamic-resolution","FreeRDP prompts answered (" + answers.Replace("smoke-pass","***") + ")");
         Check(asked.Count == 2 && asked[0].StartsWith("rdpCertificate\nrdpClientUnverified") && asked[0].Contains("rdpFingerprint: aa:bb:cc")
             && asked[1] == "rdpClientTitle\nrdpClientLogon","FreeRDP certificate and error dialogs (" + string.Join(" / ",asked).Replace('\n',' ') + ")");
         Check(secrets.SequenceEqual([@"rdpClientPassword"]),"FreeRDP password dialog");
         Check(!Directory.EnumerateFiles(folder,"*.rdp").Any(),"FreeRDP .rdp file removed");
+    }
+
+    private static async Task Vnc(WebKit.WebView view, string local)
+    {
+        var folder = LinuxFolders.Private(Path.Combine(local,"vnc-smoke"));
+        var secret = Guid.NewGuid().ToString("N")[..8];
+        var passwd = Path.Combine(folder,"passwd");
+        using (var make = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("vncpasswd",["-f"])
+            { RedirectStandardInput = true, RedirectStandardOutput = true })!)
+        {
+            await make.StandardInput.WriteLineAsync(secret);
+            make.StandardInput.Close();
+            await using var file = File.Create(passwd);
+            await make.StandardOutput.BaseStream.CopyToAsync(file);
+            await make.WaitForExitAsync();
+        }
+        var port = 5960 + Random.Shared.Next(30);
+        using var server = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("/usr/bin/Xvnc",[":" + (port - 5900),
+            "-rfbport",port.ToString(),"-localhost","yes","-geometry","800x600","-SecurityTypes","VncAuth","-PasswordFile",passwd])
+            { RedirectStandardOutput = true, RedirectStandardError = true })!;
+        // Keep the server's own log out of the smoke output.
+        server.OutputDataReceived += (_,_) => { };
+        server.ErrorDataReceived += (_,_) => { };
+        server.BeginOutputReadLine();
+        server.BeginErrorReadLine();
+        try
+        {
+            await Task.Delay(1500);
+            // The tab is opened the same way the profile list opens it; the password goes through the sign-in dialog.
+            await Eval(view,"document.querySelector('dialog[open]')?.close(); import('./sessions.js').then(m => m.openTab({name:'vnc',host:'127.0.0.1',port:" + port + ",user:'',vnc:{}})); 'ok'");
+            var asked = "";
+            for (var i = 0; i < 50 && (asked = await Eval(view,"String(!!document.querySelector('dialog[open] input[type=password]'))")) != "true"; i++) await Task.Delay(100);
+            Check(asked == "true","VNC password dialog");
+            await Eval(view,"(() => { const field = document.querySelector('dialog[open] input[type=password]'); field.value = '" + secret + "'; document.querySelector('dialog[open] button.primary').click(); return 'ok'; })()");
+            var width = "";
+            for (var i = 0; i < 100 && (width = await Eval(view,"String(document.querySelector('.pane.current .vncScreen canvas')?.width ?? '')")) != "800"; i++) await Task.Delay(100);
+            Check(width == "800","VNC screen drawn (canvas width " + width + ")");
+        }
+        finally { server.Kill(); }
+    }
+
+    private static async Task EmbeddedRdp(Host host, CancellationToken token)
+    {
+        using var server = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("/usr/bin/freerdp-shadow-cli3",
+            ["/port:13389","-auth","/sec:tls"]) { RedirectStandardOutput = true, RedirectStandardError = true })!;
+        try
+        {
+            var profile = new Profile("shadow","127.0.0.1","tester",13389,Rdp: new Rdp(Width: 800,Height: 600,Clipboard: true));
+            RdpCertificate? certificate = null;
+            for (var i = 0; i < 40 && certificate == null; i++)
+            {
+                await Task.Delay(250,token);
+                try { certificate = await RdpCertificate.Inspect(profile,token); }
+                catch (Exception) { }
+            }
+            Check(certificate != null,"rdp certificate inspected");
+            var desktop = host.Desktop;
+            // A certificate nobody confirmed is refused before any credential is sent.
+            var refused = false;
+            try { await desktop.Embed("rdp-refused",profile,RdpCredential.OnServer(false,true),() => { },token,() => Task.CompletedTask,_ => { }); }
+            catch (RdpFailure failure) { refused = failure.Certificate; }
+            Check(refused,"rdp unconfirmed certificate refused");
+            desktop.TrustRdp(profile.Host,certificate!.Sha256);
+            using var stop = CancellationTokenSource.CreateLinkedTokenSource(token);
+            var online = new TaskCompletionSource();
+            var session = desktop.Embed("rdp-smoke",profile,RdpCredential.OnServer(false,true),() => online.TrySetResult(),stop.Token,
+                () => Task.CompletedTask,_ => { });
+            await online.Task.WaitAsync(TimeSpan.FromSeconds(20),token);
+            desktop.Position("rdp-smoke",40,80,640,400,[]);
+            RdpView? view = null;
+            for (var i = 0; i < 100 && (view = desktop.View("rdp-smoke")) is not { Painted: > 0, Visible: true }; i++) await Task.Delay(100,token);
+            if (session.IsCompleted)
+            {
+                // The session ended on its own: show why.
+                try { await session; Console.WriteLine("rdp session ended normally"); }
+                catch (Exception error) { Console.WriteLine("rdp session ended: " + error); }
+            }
+            await Task.Delay(1500,token);
+            if (Environment.GetEnvironmentVariable("SESWAY_SMOKE_SHOT") is { Length: > 0 } shot)
+                System.Diagnostics.Process.Start("import",["-window","root",shot])!.WaitForExit();
+            Check(view is { Painted: > 0, Visible: true },"rdp desktop drawn in the window (" + view?.Painted + " frames)");
+            Check(view!.Size == (640,400),"rdp desktop placed at the tab size (" + view.Size + ")");
+            desktop.RemoteKeys("rdp-smoke","ctrlShiftEsc");
+            desktop.Position("rdp-smoke",40,80,640,400,[(100,100,50,50)]);
+            await Task.Delay(300,token);
+            Check(!view.Visible,"rdp desktop steps aside for a menu");
+            stop.Cancel();
+            try { await session.WaitAsync(TimeSpan.FromSeconds(10),token); }
+            catch (OperationCanceledException) { }
+            Check(desktop.View("rdp-smoke") == null,"rdp view removed after the session");
+        }
+        finally
+        {
+            try { server.Kill(); }
+            catch (InvalidOperationException) { }
+        }
     }
 
     private static async Task Ssh()

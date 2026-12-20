@@ -59,6 +59,9 @@ public sealed partial class Session
         finally { item.Dispose(); }
     }
 
+    // A loopback port that reaches host:port from this server, for a remote screen opened through SSH.
+    public (int Port,Action Close) Relay(string host,int port) => OpenGateway(host,port);
+
     private (int Port,Action Close) OpenGateway(string host,int port)
     {
         lock (forwards)

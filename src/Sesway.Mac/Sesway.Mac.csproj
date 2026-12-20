@@ -15,7 +15,7 @@
     <SupportedOSPlatformVersion>13.0</SupportedOSPlatformVersion>
     <ApplicationId>com.sesway.Sesway</ApplicationId>
     <ApplicationTitle>Sesway</ApplicationTitle>
-    <Version>0.12.1</Version>
+    <Version>0.13.0</Version>
     <ApplicationDisplayVersion>$(Version)</ApplicationDisplayVersion>
     <ApplicationVersion>$(Version)</ApplicationVersion>
     <SatelliteResourceLanguages>uk;en</SatelliteResourceLanguages>
@@ -34,6 +34,7 @@
     <ProjectReference Include="../Sesway.Ssh/Sesway.Ssh.csproj" />
     <ProjectReference Include="../Sesway.Tools/Sesway.Tools.csproj" />
     <ProjectReference Include="../Sesway.Diagnostics/Sesway.Diagnostics.csproj" />
+    <ProjectReference Include="../Sesway.Remote/Sesway.Remote.csproj" />
     <!-- Shared with the Windows and Linux apps, compiled here unchanged. -->
     <Compile Include="../Sesway.App/Controller.cs" Link="Shared/Controller.cs" />
     <Compile Include="../Sesway.App/Transfers.cs" Link="Shared/Transfers.cs" />

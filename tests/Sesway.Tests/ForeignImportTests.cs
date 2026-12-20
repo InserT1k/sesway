@@ -46,11 +46,14 @@ public class ForeignImportTests
         var dc = preview.Profiles[0];
         Assert.Equal(("dc1", "ops", "Prod", "Domain controller"), (dc.Name, dc.User, dc.Group, dc.Note));
         Assert.Equal(new Rdp("CORP", "", "window", 1600, 900), dc.Rdp);
-        Assert.Equal(["web", "web (2)"], preview.Profiles.Skip(1).Select(p => p.Name));
+        Assert.Equal(["web", "web (2)", "cam"], preview.Profiles.Skip(1).Select(p => p.Name));
         Assert.All(preview.Profiles.Skip(1), p => Assert.Equal("Prod/web-1", p.Group));
         Assert.Null(preview.Profiles[1].Rdp);
         Assert.Equal(2200, preview.Profiles[1].Port);
-        Assert.Contains("cam · VNC", preview.Warnings);
+        // VNC servers usually ask only for a password: no account is made up for them.
+        var cam = preview.Profiles[3];
+        Assert.Equal(("", 5900, new Vnc()), (cam.User, cam.Port, cam.Vnc));
+        Assert.Empty(preview.Warnings);
         Assert.Throws<InvalidOperationException>(() => ForeignImport.MRemoteNg(
             """<Connections FullFileEncryption="true">AAAA</Connections>""", "local"));
         Assert.Throws<InvalidDataException>(() => ForeignImport.MRemoteNg(

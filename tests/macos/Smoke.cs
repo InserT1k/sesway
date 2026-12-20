@@ -39,6 +39,9 @@ internal static class Smoke
             await Task.Delay(250);
         }
         Check(os == "macos","interface and bridge (data-os=" + os + ")");
+        // The IronRDP library for RDP in the tab is in the bundle and loads.
+        Sesway.Remote.RemoteDesktop.CheckNative();
+        Check(true,"IronRDP native library loads");
         Check(await Eval(view,"String(!!document.querySelector('.wslLauncher'))") == "false","WSL hidden on macOS");
         Check(await Eval(view,"typeof window.chrome.webview.postMessage") == "function","WebView2 bridge shim");
         var secure = await Eval(view,"String(window.isSecureContext) + ' ' + typeof crypto.randomUUID + ' ' + typeof crypto.subtle?.digest");

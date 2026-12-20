@@ -16,6 +16,8 @@ internal sealed class Desktop(Window window, EmbeddedRdp rdp, PasswordSafe passw
     public WslCatalog WslList() => WslDiscovery.Read();
     public Task<string> Resources() => LocalResources.Read();
     public PasswordSafe Passwords => passwords;
+    // The embedded Windows client takes key combinations (EmbeddedRdp.SendKeys).
+    public PlatformInfo Platform => new(RemoteKeys: true);
     public bool IsLocked => appLock.IsLocked;
     public void Lock() => appLock.Lock();
     public void Position(string id,int x,int y,int width,int height,IReadOnlyList<(int X,int Y,int Width,int Height)> over)

@@ -28,9 +28,10 @@ public static class ForeignImport
             for (var i = 2; !names.Add(unique); i++) unique = $"{name} ({i})";
             profile = profile with
             {
-                Name = unique, User = string.IsNullOrWhiteSpace(profile.User) ? User : profile.User.Trim(),
+                Name = unique, User = string.IsNullOrWhiteSpace(profile.User) ? profile.Vnc != null ? "" : User : profile.User.Trim(),
                 Note = Clean(profile.Note), Group = Folder(profile.Group),
-                Rdp = profile.Rdp is null ? null : profile.Rdp with { Drives = false, Clipboard = false, Admin = false }
+                Rdp = profile.Rdp is null ? null : profile.Rdp with { Drives = false, Clipboard = false, Admin = false },
+                Vnc = profile.Vnc is null ? null : profile.Vnc with { Clipboard = false }
             };
             if (profile.Rdp is { } rdp)
             {
@@ -182,6 +183,10 @@ public static class ForeignImport
                         break;
                     case "SSH2":
                         batch.Add(new Profile(name, host, Value("Username"), Port(Value("Port"), 22), Group: folder, Note: note), name);
+                        break;
+                    case "VNC":
+                        batch.Add(new Profile(name, host, Value("Username"), Port(Value("Port"), 5900), Group: folder, Note: note,
+                            Vnc: new Vnc()), name);
                         break;
                     default:
                         batch.Warnings.Add(name + " · " + Value("Protocol"));

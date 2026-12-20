@@ -2,6 +2,7 @@
   "DisablePasswordSaving": false,
   "DisableProfiles": false,
   "DisableRdp": false,
+  "DisableVnc": false,
   "DisablePowerShell": false,
   "DisableWsl": false,
   "DisableTools": false,

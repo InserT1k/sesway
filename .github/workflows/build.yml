@@ -28,7 +28,7 @@ jobs:
         with:
           node-version: '24'
       - run: sudo apt-get update
-      - run: sudo apt-get install -y openssh-sftp-server
+      - run: sudo apt-get install -y openssh-sftp-server tigervnc-standalone-server tigervnc-tools
       - run: npm ci --ignore-scripts
       - run: npm audit --audit-level=high
       - run: npm run assets
@@ -203,7 +203,7 @@ jobs:
         with:
           node-version: '24'
       - run: sudo apt-get update
-      - run: sudo apt-get install -y libgtk-4-1 libwebkitgtk-6.0-4 libsecret-1-0 gnome-keyring xvfb dbus-x11 openssh-server rpm
+      - run: sudo apt-get install -y libgtk-4-1 libwebkitgtk-6.0-4 libsecret-1-0 gnome-keyring xvfb dbus-x11 openssh-server rpm freerdp3-shadow-x11 tigervnc-standalone-server tigervnc-tools
       - run: npm ci --ignore-scripts
       - run: npm run assets
       - run: dotnet restore src/Sesway.Linux --locked-mode
@@ -241,7 +241,12 @@ jobs:
           xvfb-run -a -s '-screen 0 1400x900x24' dbus-run-session -- bash artifacts/installed.sh
           sudo apt-get remove -y sesway
       - name: Install the RPM package on Fedora and start it
-        run: docker run --rm --privileged -v "$PWD:/work:ro" -w /work fedora:latest tests/linux/fedora-install.sh ${{ steps.package.outputs.rpm }}
+        run: |
+          # The runner's Ubuntu kernel limits user namespaces through AppArmor, also inside containers;
+          # Fedora has no such limit, so lift it for the WebKitGTK sandbox to start as it would there.
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          docker run --rm --privileged -v "$PWD:/work:ro" -w /work fedora:latest tests/linux/fedora-install.sh ${{ steps.package.outputs.rpm }}
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=1
       - name: Smoke test GTK window, WebKitGTK bridge, keyring, terminal and SSH
         run: |
           # The test build runs from the workspace, outside the AppArmor profile of the package.
@@ -253,6 +258,7 @@ jobs:
           eval "$(printf test | gnome-keyring-daemon --unlock --components=secrets)"
           timeout 120 artifacts/linux-smoke/sesway | tee artifacts/linux-smoke.log
           grep -q '^PASS sftp upload and read' artifacts/linux-smoke.log
+          grep -q '^PASS VNC screen drawn' artifacts/linux-smoke.log
           grep -q '^SMOKE PASS' artifacts/linux-smoke.log
           SH
           xvfb-run -a -s '-screen 0 1400x900x24' dbus-run-session -- bash artifacts/smoke.sh

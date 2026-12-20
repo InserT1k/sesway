@@ -3,6 +3,7 @@
   <Project Path="src/Sesway.Diagnostics/Sesway.Diagnostics.csproj" />
   <Project Path="src/Sesway.Tools/Sesway.Tools.csproj" />
   <Project Path="src/Sesway.Ssh/Sesway.Ssh.csproj" />
+  <Project Path="src/Sesway.Remote/Sesway.Remote.csproj" />
   <Project Path="src/Sesway.App/Sesway.App.csproj" />
   <Project Path="src/Sesway.Linux/Sesway.Linux.csproj" />
   <Project Path="tests/Sesway.Tests/Sesway.Tests.csproj" />

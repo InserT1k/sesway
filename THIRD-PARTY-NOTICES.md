@@ -13,6 +13,8 @@ GTK 4, WebKitGTK 6, GLib і libsecret (LGPL-2.1-or-later) не входять д
 Локальні ресурси у web/vendor постачаються з відповідними файлами LICENSE.
 Використано CodeMirror 6 та Lezer (MIT, перелік включених модулів і ліцензій у web/vendor/codemirror-LICENSE.txt), xterm.js 6.0.0, addon-fit 0.11.0 та addon-search 0.16.0 (MIT),
 js-yaml 4.3.3 (MIT), Lucide 1.93.0 (ISC та MIT) і Cascadia Mono 5.3.1 (OFL-1.1, пакет Fontsource).
+Клієнт VNC використовує noVNC 1.7.0 (MPL-2.0, з pako під MIT). Він постачається без змін у вигляді зібраного
+файла web/vendor/novnc.js; текст ліцензій у web/vendor/novnc-LICENSE.txt, вихідний код на https://github.com/novnc/noVNC.
 Windows-пакети містять .NET Desktop Runtime і Microsoft Edge WebView2 Fixed Version Runtime.
 Файли ліцензій і повідомлень Microsoft зберігаються в складі оригінальних компонентів.
 Умови розповсюдження WebView2 наведено в [документації Microsoft](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/distribution).
@@ -182,6 +184,36 @@ DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
 THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF
 THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+---------------------------------------------------------
+
+## IronRDP (Devolutions.IronRdp)
+
+RDP-клієнт у вкладці на Linux і macOS: бібліотека IronRDP від Devolutions та її привʼязки .NET (пакет NuGet Devolutions.IronRdp із нативною бібліотекою libDevolutionsIronRdp). Ліцензія на вибір: MIT або Apache-2.0; Sesway використовує її на умовах MIT. Частина послідовності підключення в src/Sesway.Remote/RemoteDesktop.cs адаптована з ffi/dotnet/Devolutions.IronRdp/src/Connection.cs того самого проєкту. Нативна бібліотека містить залежності Rust, перелічені в Cargo.lock репозиторію https://github.com/Devolutions/IronRDP, з ліцензіями MIT, Apache-2.0, BSD та подібними дозвільними.
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
 
 ---------------------------------------------------------
 
