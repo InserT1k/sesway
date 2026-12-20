@@ -48,7 +48,7 @@ export const en = {
       ['Bastion hosts on their own', 'A profile can go through an SSH bastion. If the bastion is not open yet, Sesway connects to it first and closes it with the tab.'],
       ['Bring your servers', 'Import from PuTTY, mRemoteNG, Remote Desktop Connection Manager, .rdp files, OpenSSH config with ProxyJump, and known_hosts. Passwords are never imported.'],
       ['Server tools', 'Resource monitor, systemd and file logs, processes, services, Nginx, Docker and Kubernetes views, database tunnels, saved commands and diagnostics across a group of servers at once.'],
-      ['For administrators', 'MSI and ADMX policy templates for Windows fleets, an apt repository for Debian and Ubuntu, and a guide for networks without internet access.'],
+      ['For administrators', 'MSI and ADMX policy templates for Windows fleets, apt and dnf repositories for Debian, Ubuntu and Fedora, and a guide for networks without internet access.'],
     ],
   },
   security: {
@@ -82,16 +82,18 @@ export const en = {
       linux: {
         label: 'Linux',
         rows: [
-          ['apt repository', 'For Debian, Ubuntu and their derivatives. Sesway then updates together with the rest of the system.'],
-          ['.deb package', 'For x86-64 and ARM64. Installing it by hand also adds the apt repository.'],
+          ['apt and dnf repositories', 'apt for Debian, Ubuntu and their derivatives, dnf for Fedora. Sesway then updates together with the rest of the system.'],
+          ['.deb and .rpm packages', 'For x86-64 and ARM64. Installing one by hand also adds the repository, so updates still come.'],
           ['Portable .tar.gz', 'Unpack and run ./sesway. On Ubuntu 24.04 it needs the AppArmor profile that the .deb installs.'],
         ],
-        code: 'sudo curl -fsSLo /usr/share/keyrings/sesway-archive-keyring.gpg https://sesway.com/apt/sesway-archive-keyring.gpg\nsudo curl -fsSLo /etc/apt/sources.list.d/sesway.sources https://sesway.com/apt/sesway.sources\nsudo apt update && sudo apt install sesway',
-        codeLabel: 'Install from the apt repository',
+        shells: [
+          ['Debian, Ubuntu: install from the apt repository', 'sudo curl -fsSLo /usr/share/keyrings/sesway-archive-keyring.gpg https://sesway.com/apt/sesway-archive-keyring.gpg\nsudo curl -fsSLo /etc/apt/sources.list.d/sesway.sources https://sesway.com/apt/sesway.sources\nsudo apt update && sudo apt install sesway'],
+          ['Fedora: install from the dnf repository', 'sudo curl -fsSLo /etc/yum.repos.d/sesway.repo https://sesway.com/rpm/sesway.repo\nsudo dnf install sesway'],
+        ],
         copy: 'Copy', copied: 'Copied',
-        fingerprint: 'Key fingerprint: 5179 C9D8 5997 F2A3 2A0E AB73 F692 E54B 1BC2 C0C5',
+        fingerprint: 'Key fingerprint for both repositories: 5179 C9D8 5997 F2A3 2A0E AB73 F692 E54B 1BC2 C0C5. dnf shows it once and asks to import the key.',
         req: 'GTK 4.10 or later and WebKitGTK 6: Ubuntu 24.04+, Debian 13+, Fedora 39+, Arch, openSUSE Tumbleweed.',
-        note: 'Linux is a preview. The .deb and .tar.gz files for x86-64 and ARM64 are on the Releases page, with SHA-256 checksums.',
+        note: 'Linux is a preview. The .deb, .rpm and .tar.gz files for x86-64 and ARM64 are on the Releases page, with SHA-256 checksums.',
         button: 'Download from Releases', href: 'latest',
       },
       macos: {
@@ -161,7 +163,7 @@ export const uk = {
       ['Bastion без зайвих кроків', 'Профіль може підключатися через SSH bastion. Якщо bastion ще не відкритий, Sesway підключиться до нього сам і закриє разом із вкладкою.'],
       ['Перенесення серверів', 'Імпорт із PuTTY, mRemoteNG, Remote Desktop Connection Manager, файлів .rdp, OpenSSH config разом із ProxyJump і known_hosts. Паролі ніколи не імпортуються.'],
       ['Інструменти сервера', 'Монітор ресурсів, логи systemd і файлів, процеси, служби, Nginx, Docker, Kubernetes, тунелі до баз даних, збережені команди й діагностика одразу для групи серверів.'],
-      ['Для адміністраторів', 'MSI і шаблони політик ADMX для парку Windows, репозиторій apt для Debian і Ubuntu та посібник для мереж без доступу до інтернету.'],
+      ['Для адміністраторів', 'MSI і шаблони політик ADMX для парку Windows, репозиторії apt і dnf для Debian, Ubuntu і Fedora та посібник для мереж без доступу до інтернету.'],
     ],
   },
   security: {
@@ -195,16 +197,18 @@ export const uk = {
       linux: {
         label: 'Linux',
         rows: [
-          ['Репозиторій apt', 'Для Debian, Ubuntu та похідних. Sesway оновлюватиметься разом з рештою системи.'],
-          ['Пакет .deb', 'Для x86-64 і ARM64. Якщо встановити його вручну, він сам додасть репозиторій apt.'],
+          ['Репозиторії apt і dnf', 'apt для Debian, Ubuntu та похідних, dnf для Fedora. Sesway оновлюватиметься разом з рештою системи.'],
+          ['Пакети .deb і .rpm', 'Для x86-64 і ARM64. Якщо встановити пакет вручну, він сам додасть репозиторій, і оновлення однаково приходитимуть.'],
           ['Переносний .tar.gz', 'Розпакуйте й запустіть ./sesway. На Ubuntu 24.04 потрібен профіль AppArmor, який ставить .deb.'],
         ],
-        code: 'sudo curl -fsSLo /usr/share/keyrings/sesway-archive-keyring.gpg https://sesway.com/apt/sesway-archive-keyring.gpg\nsudo curl -fsSLo /etc/apt/sources.list.d/sesway.sources https://sesway.com/apt/sesway.sources\nsudo apt update && sudo apt install sesway',
-        codeLabel: 'Встановлення з репозиторію apt',
+        shells: [
+          ['Debian, Ubuntu: встановлення з репозиторію apt', 'sudo curl -fsSLo /usr/share/keyrings/sesway-archive-keyring.gpg https://sesway.com/apt/sesway-archive-keyring.gpg\nsudo curl -fsSLo /etc/apt/sources.list.d/sesway.sources https://sesway.com/apt/sesway.sources\nsudo apt update && sudo apt install sesway'],
+          ['Fedora: встановлення з репозиторію dnf', 'sudo curl -fsSLo /etc/yum.repos.d/sesway.repo https://sesway.com/rpm/sesway.repo\nsudo dnf install sesway'],
+        ],
         copy: 'Копіювати', copied: 'Скопійовано',
-        fingerprint: 'Відбиток ключа: 5179 C9D8 5997 F2A3 2A0E AB73 F692 E54B 1BC2 C0C5',
+        fingerprint: 'Відбиток ключа обох репозиторіїв: 5179 C9D8 5997 F2A3 2A0E AB73 F692 E54B 1BC2 C0C5. dnf покаже його один раз і спитає, чи імпортувати ключ.',
         req: 'GTK 4.10 або новіша і WebKitGTK 6: Ubuntu 24.04+, Debian 13+, Fedora 39+, Arch, openSUSE Tumbleweed.',
-        note: 'Версія для Linux попередня. Файли .deb і .tar.gz для x86-64 і ARM64 лежать на сторінці Releases разом із контрольними сумами SHA-256.',
+        note: 'Версія для Linux попередня. Файли .deb, .rpm і .tar.gz для x86-64 і ARM64 лежать на сторінці Releases разом із контрольними сумами SHA-256.',
         button: 'Завантажити з Releases', href: 'latest',
       },
       macos: {

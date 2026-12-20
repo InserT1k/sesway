@@ -186,7 +186,7 @@ ${Object.entries(t.download.platforms).map(([id, p], i) => `<button role="tab" i
 </div>
 ${Object.entries(t.download.platforms).map(([id, p], i) => `<div class="platform" role="tabpanel" id="panel-${id}" aria-labelledby="tab-${id}"${i ? ' hidden' : ''}>
 <dl class="packages">${p.rows.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join('\n')}</dl>
-${p.code ? `<figure class="shell"><figcaption>${esc(p.codeLabel)}<button type="button" class="copy" data-copied="${esc(p.copied)}">${esc(p.copy)}</button></figcaption><pre><code>${esc(p.code)}</code></pre><p class="small">${esc(p.fingerprint)}</p></figure>` : ''}
+${(p.shells || []).map(([label, code], n, all) => `<figure class="shell"><figcaption>${esc(label)}<button type="button" class="copy" data-copied="${esc(p.copied)}">${esc(p.copy)}</button></figcaption><pre><code>${esc(code)}</code></pre>${n === all.length - 1 ? `<p class="small">${esc(p.fingerprint)}</p>` : ''}</figure>`).join('\n')}
 <p class="cta"><a class="button primary" href="${links[p.href]}">${esc(p.button)}</a></p>
 <p class="small">${esc(p.req)}</p>
 <p class="note">${esc(p.note)}</p>

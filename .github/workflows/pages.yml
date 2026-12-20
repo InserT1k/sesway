@@ -2,7 +2,7 @@ name: Publish sesway.com
 on:
   push:
     branches: [main]
-    paths: ['site/**', 'package.json', '.github/workflows/pages.yml', 'scripts/apt-repo.sh', 'packaging/linux/**']
+    paths: ['site/**', 'package.json', '.github/workflows/pages.yml', 'scripts/apt-repo.sh', 'scripts/rpm-repo.sh', 'scripts/signing-key.sh', 'packaging/linux/**']
   release:
     types: [published]
   workflow_dispatch:
@@ -34,21 +34,26 @@ jobs:
         with:
           node-version: '24'
       - run: node site/build.mjs
-      # The apt repository (sesway.com/apt): .deb files of the two newest published releases,
-      # signed with APT_SIGNING_KEY. Without the secret the site is published without it.
-      - name: Build the apt repository
+      # The apt (sesway.com/apt) and dnf (sesway.com/rpm) repositories: .deb and .rpm files of the two
+      # newest published releases, signed with APT_SIGNING_KEY. Without the secret the site is published without them.
+      - name: Build the apt and dnf repositories
         env:
           APT_SIGNING_KEY: ${{ secrets.APT_SIGNING_KEY }}
           GH_TOKEN: ${{ github.token }}
         run: |
-          if [ -z "$APT_SIGNING_KEY" ]; then echo "::notice::APT_SIGNING_KEY is not set; publishing without the apt repository"; exit 0; fi
-          mkdir -p debs
+          if [ -z "$APT_SIGNING_KEY" ]; then echo "::notice::APT_SIGNING_KEY is not set; publishing without the apt and dnf repositories"; exit 0; fi
+          sudo apt-get update -q && sudo apt-get install -y -q rpm createrepo-c || echo "::warning::rpm tools could not be installed"
+          mkdir -p debs rpms
           for tag in $(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=20" --jq '[.[] | select(.draft or .prerelease | not)][:2][].tag_name'); do
-            gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" --jq '.assets[] | select(.name | test("^sesway_[0-9]+\\.[0-9]+\\.[0-9]+_(amd64|arm64)\\.deb$")) | "\(.name) \(.url)"' |
-              while read -r name url; do curl -fsSL -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/octet-stream" -o "debs/$name" "$url"; done
+            gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" --jq '.assets[] | select(.name | test("^sesway_[0-9]+\\.[0-9]+\\.[0-9]+_(amd64|arm64)\\.deb$|^sesway-[0-9]+\\.[0-9]+\\.[0-9]+-[0-9]+\\.(x86_64|aarch64)\\.rpm$")) | "\(.name) \(.url)"' |
+              while read -r name url; do
+                case $name in *.deb) dir=debs ;; *) dir=rpms ;; esac
+                curl -fsSL -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/octet-stream" -o "$dir/$name" "$url"
+              done
           done
-          # A broken apt repository must not keep the website itself from being published.
+          # A broken package repository must not keep the website itself from being published.
           if ! scripts/apt-repo.sh debs _site/apt; then rm -rf _site/apt; echo "::error::The apt repository could not be built; the site is published without it"; fi
+          if ! scripts/rpm-repo.sh rpms _site/rpm; then rm -rf _site/rpm; echo "::error::The dnf repository could not be built; the site is published without it"; fi
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
           path: _site

@@ -212,4 +212,4 @@ SOFTWARE.
 ## Пакування
 
 Для підготовки MSI на Windows використовується зовнішня утиліта WiX Toolset 5.0.2 (MS-RL). До складу виконуваного застосунку утиліта не входить.
-Пакети для Linux (.deb і .tar.gz) збирає скрипт scripts/package-linux.sh стандартними dpkg-deb і tar.
+Пакети для Linux (.deb, .rpm і .tar.gz) збирає скрипт scripts/package-linux.sh стандартними dpkg-deb, rpmbuild і tar; репозиторій dnf — createrepo_c.

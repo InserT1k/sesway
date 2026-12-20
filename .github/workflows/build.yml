@@ -189,8 +189,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { rid: x64, arch: amd64, runner: ubuntu-24.04 }
-          - { rid: arm64, arch: arm64, runner: ubuntu-24.04-arm }
+          - { rid: x64, arch: amd64, rpmarch: x86_64, runner: ubuntu-24.04 }
+          - { rid: arm64, arch: arm64, rpmarch: aarch64, runner: ubuntu-24.04-arm }
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -203,7 +203,7 @@ jobs:
         with:
           node-version: '24'
       - run: sudo apt-get update
-      - run: sudo apt-get install -y libgtk-4-1 libwebkitgtk-6.0-4 libsecret-1-0 gnome-keyring xvfb dbus-x11 openssh-server
+      - run: sudo apt-get install -y libgtk-4-1 libwebkitgtk-6.0-4 libsecret-1-0 gnome-keyring xvfb dbus-x11 openssh-server rpm
       - run: npm ci --ignore-scripts
       - run: npm run assets
       - run: dotnet restore src/Sesway.Linux --locked-mode
@@ -222,6 +222,7 @@ jobs:
           scripts/package-linux.sh "$APP_VERSION" artifacts/linux artifacts/linux-packages ${{ matrix.rid }}
           echo "tar=artifacts/linux-packages/sesway-$APP_VERSION-linux-${{ matrix.rid }}.tar.gz" >> "$GITHUB_OUTPUT"
           echo "deb=artifacts/linux-packages/sesway_${APP_VERSION}_${{ matrix.arch }}.deb" >> "$GITHUB_OUTPUT"
+          echo "rpm=artifacts/linux-packages/sesway-$APP_VERSION-1.${{ matrix.rpmarch }}.rpm" >> "$GITHUB_OUTPUT"
       - name: Install the Debian package and start it with the userns restriction on
         run: |
           sudo apt-get install -y ./${{ steps.package.outputs.deb }}
@@ -239,6 +240,8 @@ jobs:
           SH
           xvfb-run -a -s '-screen 0 1400x900x24' dbus-run-session -- bash artifacts/installed.sh
           sudo apt-get remove -y sesway
+      - name: Install the RPM package on Fedora and start it
+        run: docker run --rm --privileged -v "$PWD:/work:ro" -w /work fedora:latest tests/linux/fedora-install.sh ${{ steps.package.outputs.rpm }}
       - name: Smoke test GTK window, WebKitGTK bridge, keyring, terminal and SSH
         run: |
           # The test build runs from the workspace, outside the AppArmor profile of the package.
@@ -260,6 +263,7 @@ jobs:
           path: |
             ${{ steps.package.outputs.tar }}
             ${{ steps.package.outputs.deb }}
+            ${{ steps.package.outputs.rpm }}
             artifacts/linux-packages/SHA256SUMS-linux-${{ matrix.rid }}.txt
           if-no-files-found: error
   macos:
@@ -390,6 +394,6 @@ jobs:
       - name: Create draft release
         run: |
           notes="**Code signing policy:** https://github.com/$GITHUB_REPOSITORY/blob/main/CODE_SIGNING.md · **Privacy policy:** https://github.com/$GITHUB_REPOSITORY/blob/main/PRIVACY.md"
-          gh release create "$GITHUB_REF_NAME" *.zip *.msi *.tar.gz *.deb *.dmg SHA256SUMS-linux-*.txt SHA256SUMS-macos.txt --repo "$GITHUB_REPOSITORY" --verify-tag --draft --notes "$notes" --generate-notes
+          gh release create "$GITHUB_REF_NAME" *.zip *.msi *.tar.gz *.deb *.rpm *.dmg SHA256SUMS-linux-*.txt SHA256SUMS-macos.txt --repo "$GITHUB_REPOSITORY" --verify-tag --draft --notes "$notes" --generate-notes
         env:
           GH_TOKEN: ${{ github.token }}
