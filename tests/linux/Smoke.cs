@@ -170,6 +170,12 @@ internal static class Smoke
             desktop.Position("rdp-smoke",40,80,640,400,[]);
             RdpView? view = null;
             for (var i = 0; i < 100 && (view = desktop.View("rdp-smoke")) is not { Painted: > 0, Visible: true }; i++) await Task.Delay(100,token);
+            if (session.IsCompleted)
+            {
+                // The session ended on its own: show why.
+                try { await session; Console.WriteLine("rdp session ended normally"); }
+                catch (Exception error) { Console.WriteLine("rdp session ended: " + error); }
+            }
             await Task.Delay(1500,token);
             if (Environment.GetEnvironmentVariable("SESWAY_SMOKE_SHOT") is { Length: > 0 } shot)
                 System.Diagnostics.Process.Start("import",["-window","root",shot])!.WaitForExit();
