@@ -16,8 +16,8 @@ export async function exchange() {
         message.textContent = t('saved');
       } else {
         const preview = await call('preview',{ format });
-        message.textContent = t('importHint')+(format === 'ssh' ? '' : ' '+t('safeImport'))+
-          (['ssh','json'].includes(format) ? '' : ' '+t('importPasswords'));
+        message.textContent = t('importHint')+(['ssh','ansible'].includes(format) ? '' : ' '+t('safeImport'))+
+          (['ssh','json','ansible'].includes(format) ? '' : ' '+t('importPasswords'));
         report.append(previewForm(preview));
       }
     } catch (error) {
@@ -29,7 +29,7 @@ export async function exchange() {
   };
   controls.style.flexWrap = 'wrap';
   for (const [label,format] of [['importJson','json'],['importSSH','ssh'],['importPutty','putty'],
-    ['importMremoteng','mremoteng'],['importRdcman','rdcman'],['importRdp','rdp'],['export','export']])
+    ['importAnsible','ansible'],['importMremoteng','mremoteng'],['importRdcman','rdcman'],['importRdp','rdp'],['export','export']])
     controls.append(button(label, () => run(format)));
   await modal('exchange',[controls,message,report],[['close','']]);
 }

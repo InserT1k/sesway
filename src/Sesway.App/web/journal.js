@@ -5,7 +5,7 @@ import { el, button, input, t, state, call, modal, icon, filterMenu } from './ui
 
 const groups = {
   sessions:['connect','disconnect','gateway','rdp','vnc','rdpCertificate','forget','forgetRdp','elevate','sudoRevoke','forgetSudo'],
-  profiles:['save','remove','folder','import','export'],
+  profiles:['save','remove','folder','import','export','ansibleExport'],
   secrets:['saveSecret','forgetSecret','copySecret','master','hello','lock','installKey','renameKey','addAgent',
     'changePhrase','importKey','generateKey','removeKey'],
   files:['transfer','relay','writeDocument','manage'],
