@@ -12,6 +12,7 @@ import { tools } from './tools.js';
 import { logViewer } from './journal.js';
 import { keyManager } from './keys.js';
 import { exchange } from './exchange.js';
+import { ansible } from './ansible.js';
 import { releaseNotice, updateToggle } from './release.js';
 import { $, el, t, call, icon, logo, button, input, modal, confirmAction, notify, state, settings, update, post, init, date, system } from './ui.js';
 import { platform,environmentBadge,compactMode } from './appearance.js';
@@ -38,7 +39,7 @@ function launch(profile) {
   if (compact.matches) side.hidden = true;
   notify();
   if (profile.rdp?.external) update('rdp',{ profile });
-  else openTab(profile);
+  else return openTab(profile);
 }
 
 function quickField() {
@@ -487,6 +488,7 @@ function renderTree() {
     };
     if (!policy.disableProfiles && !star) {
       const items = [['new',() => edit({ group:name }),'Plus'],name ? ['addFolder',() => folderDialog('',name+'/'),'FolderPlus'] : rootItems[1]];
+      if (name) items.push(['ansible',() => ansible({ folder:name,launch,policy }),'Workflow']);
       if (name && (state.folders.includes(name) || state.folders.some(f => f.startsWith(name+'/')))) items.push(
         ['renameFile',() => folderDialog(name),'Pencil'],
         ['remove',async () => {
@@ -847,6 +849,7 @@ function commands() {
   if (!policy.disableWsl && system.wsl) Object.assign(actions,{ wsl:() => launchWsl(launch),wslChoose:() => launchWsl(launch,true) });
   if (!policy.disablePowerShell && system.elevate) actions.elevate = () => call('elevate');
   if (!policy.disableProfiles) Object.assign(actions,{ new:() => edit(),exchange });
+  actions.ansible = () => ansible({ launch,policy });
   if (active) Object.assign(actions,{
     closeTab:() => closeTab(active),nextTab:() => cycle(false),previousTab:() => cycle(true),
     copy:() => launch(active.profile)

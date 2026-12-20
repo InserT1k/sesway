@@ -596,6 +596,30 @@ try {
   await page.locator('#tree').getByText('dc-01').waitFor();
   const foreign = JSON.parse(readFileSync(join(work,'workspace.json'),'utf8')).profiles.find(p => p.name === 'dc-01');
   assert.deepEqual([foreign.user,foreign.group,foreign.rdp.drives],['ops','Ops',false]);
+  // Ansible: an INI inventory becomes profiles in a folder, and that folder goes back out as YAML without secrets.
+  await click('Імпорт і експорт');
+  writeFileSync(join(work,'payload.bin'),'[lab]\nansible-gw ansible_host=gw.example.test ansible_user=ops\n'+
+    'ansible-app ansible_host=10.9.0.2 ansible_port=2202 ansible_password=secret ansible_ssh_common_args="-J ansible-gw"\n[lab:vars]\nansible_user=deploy\n');
+  await click('Імпортувати інвентар Ansible');
+  await page.getByText(/ansible-app · ansible_password/).waitFor();
+  await click('Імпортувати');
+  await page.locator('#tree').getByText('ansible-app').waitFor();
+  const lab = JSON.parse(readFileSync(join(work,'workspace.json'),'utf8')).profiles;
+  const app = lab.find(p => p.name === 'ansible-app');
+  assert.deepEqual([app.group,app.user,app.port,app.via],['lab','deploy',2202,lab.find(p => p.name === 'ansible-gw').id]);
+  assert.ok(!readFileSync(join(work,'workspace.json'),'utf8').includes('secret'));
+  await page.locator('#tree summary').filter({ hasText:'lab' }).click({ button:'right' });
+  await menu('Ansible');
+  await page.locator('dialog[open]').getByText('хостів: 2').waitFor();
+  await page.locator('dialog[open] input.mono').fill('site.yml');
+  await page.locator('dialog[open] pre').getByText('ansible-playbook -i inventory.yml site.yml -k').waitFor();
+  await capture('ansible');
+  await click('Зберегти інвентар');
+  await page.locator('dialog[open]').getByText('Збережено').waitFor();
+  const inventory = readFileSync(join(work,'received.bin'),'utf8');
+  assert.match(inventory,/ansible-app:\n      ansible_host: "10\.9\.0\.2"\n      ansible_port: 2202\n      ansible_user: "deploy"\n      ansible_ssh_common_args: "-o ProxyJump=ops@gw\.example\.test"/);
+  assert.ok(!inventory.includes('secret'));
+  await click('Скасувати');
   // The bastion is not open in a tab: Sesway connects it on its own, asks for its password and closes it with the tab.
   const openTabs = await page.locator('.tab').count();
   const gatewayId = JSON.parse(readFileSync(join(work,'workspace.json'),'utf8')).profiles.find(p => p.name === 'web-01').id;
@@ -817,7 +841,7 @@ try {
   const linux = JSON.parse(readFileSync(join(work,'workspace.json'))).profiles.find(p => p.name === 'Debian work');
   assert.deepEqual(linux.wsl,{ distribution:'Debian',user:'alice',directory:'/srv/work area' });
   assert.deepEqual(errors,[]);
-  console.log('PASS · RDP trust, rotation, login, vault and cancellation → WSL discovery, default, explicit and saved profiles → SSH → monitor → logs → Docker → Kubernetes → commands → SFTP queue and editor → restart, 3 widths × 2 themes, split sessions, bindings, session recording, diagnostics, exchange, foreign import, automatic bastion, VNC and languages');
+  console.log('PASS · RDP trust, rotation, login, vault and cancellation → WSL discovery, default, explicit and saved profiles → SSH → monitor → logs → Docker → Kubernetes → commands → SFTP queue and editor → restart, 3 widths × 2 themes, split sessions, bindings, session recording, diagnostics, exchange, foreign import, Ansible, automatic bastion, VNC and languages');
 } catch (error) {
   if (process.env.GITHUB_ACTIONS) {
     const location = error.stack.split('\n').find(line => line.includes('/tests/ui.mjs:'));
