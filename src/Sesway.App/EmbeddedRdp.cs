@@ -23,7 +23,7 @@ internal sealed class EmbeddedRdp(Grid root)
     private readonly Dictionary<string,WindowsFormsHost> hosts = [];
     private readonly Dictionary<string,object> clients = [];
     // Signed-in sessions that follow the tab size ("full" screen mode).
-    private readonly Dictionary<string,Action<int,int>> resizers = [];
+    private readonly Dictionary<string,Func<int,int,bool>> resizers = [];
     private System.Windows.Threading.DispatcherTimer? resize;
     private string visible = "";
     private Rect bounds;
@@ -41,16 +41,27 @@ internal sealed class EmbeddedRdp(Grid root)
         holes = over?.Take(8).ToArray() ?? [];
         Refresh();
         if (!resizers.ContainsKey(id) || width < 200 || height < 200) return;
-        // Ask the server for a matching desktop once the tab stops changing size.
-        resize ??= new System.Windows.Threading.DispatcherTimer(TimeSpan.FromMilliseconds(600),
+        resizeRetries = 0;
+        ScheduleResize(600);
+    }
+
+    // Ask the server for a desktop that matches the tab once it stops changing size. A server may
+    // refuse until its display channel is up (GNOME Remote Desktop opens it only after handing the
+    // session over), so a refused size is asked again a few times.
+    private int resizeRetries;
+    private void ScheduleResize(int delay)
+    {
+        resize ??= new System.Windows.Threading.DispatcherTimer(TimeSpan.FromMilliseconds(delay),
             System.Windows.Threading.DispatcherPriority.Background,(_,_) =>
             {
                 resize!.Stop();
                 if (Locked || !resizers.TryGetValue(visible,out var apply) || bounds.Width < 200 || bounds.Height < 200) return;
                 var scale = PresentationSource.FromVisual(root)?.CompositionTarget?.TransformToDevice.M11 ?? 1;
-                apply((int)Math.Round(bounds.Width*scale),(int)Math.Round(bounds.Height*scale));
+                if (apply((int)Math.Round(bounds.Width*scale),(int)Math.Round(bounds.Height*scale))) resizeRetries = 0;
+                else if (++resizeRetries <= 15) ScheduleResize(2000);
             },root.Dispatcher);
         resize.Stop();
+        resize.Interval = TimeSpan.FromMilliseconds(delay);
         resize.Start();
     }
 
@@ -441,14 +452,20 @@ internal sealed class EmbeddedRdp(Grid root)
                     {
                         width = Math.Min(width,8192) & ~1;
                         height = Math.Min(height,8192);
-                        if (width == lastWidth && height == lastHeight) return;
+                        if (width == lastWidth && height == lastHeight) return true;
                         try
                         {
                             rdp.UpdateSessionDisplaySettings((uint)width,(uint)height,(uint)width,(uint)height,0u,100u,100u);
                             (lastWidth,lastHeight) = (width,height);
+                            return true;
                         }
-                        catch (Exception) { /* Older servers keep the first size; smart sizing scales it. */ }
+                        catch (Exception)
+                        {
+                            return false; /* Older servers keep the first size; smart sizing scales it. */
+                        }
                     };
+                    // The tab may already differ from the size the session started with.
+                    if (visible == id) { resizeRetries = 0; ScheduleResize(300); }
                 }
                 Refresh();
                 // Only a reported sign-in proves the password; a session without one may be

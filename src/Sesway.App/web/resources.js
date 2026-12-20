@@ -146,6 +146,8 @@ export function toggleHighlight() {
 export const highlightOn = () => options.highlight;
 
 const summary = el('span','cut grow');
+// Controls of the active remote desktop (RDP), kept in the status line instead of a strip above it.
+export const footerTools = el('div','footerTools');
 const meters = buttonPlaceholder();
 function buttonPlaceholder() {
   const node = el('button','meters');
@@ -175,7 +177,7 @@ export function footer(tab,text,disabled) {
   const bar = document.querySelector('footer');
   const source = !tab || tab.profile.powerShell && !tab.profile.powerShell.remote ? local :
     tab.status === 'connected' && !tab.profile.powerShell && !tab.profile.rdp && !tab.profile.vnc ? tab : null;
-  if (!bar.contains(summary)) bar.replaceChildren(icon('Activity'),summary,meters);
+  if (!bar.contains(summary)) bar.replaceChildren(icon('Activity'),summary,meters,footerTools);
   summary.textContent = text;
   summary.title = text;
   if (current !== source) { current = source; if (source) paint(source); }
