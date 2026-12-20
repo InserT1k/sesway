@@ -245,7 +245,7 @@ internal sealed class Controller(Store store, string local, Action<object> send,
             return sharedProfiles.GetValueOrDefault(profile.Id,profile);
         }
         bool audit = op is "sudoRevoke" or "forgetSudo" or "hello" or "backupSettings" or "restoreSettings" or "copySecret" or "relay" or "writeDocument" or "folder" or "master" or "forgetSecret" or "saveSecret" or "lock" or "offlineUpdate" or "connect" or "transfer" or "manage" or "save" or "remove" or "settings" or "import"
-            or "installKey" or "renameKey" or "addAgent" or "changePhrase" or "elevate" or "export" or "ansibleExport" or "importKey" or "generateKey" or "removeKey" or "rdp" or "vnc" or "forget" or "forgetRdp" or "bundle";
+            or "installKey" or "renameKey" or "addAgent" or "changePhrase" or "elevate" or "export" or "ansibleExport" or "importKey" or "generateKey" or "removeKey" or "rdp" or "vnc" or "forget" or "forgetRdp" or "bundle" or "broadcast";
         string auditName = op is "connect" or "vnc" ? "disconnect" : op;
         try
         {
@@ -999,6 +999,8 @@ internal sealed class Controller(Store store, string local, Action<object> send,
                     var capturePath = desktop.SaveFile(raw ? "Sesway-session.log" : "Sesway-session.txt");
                     await Task.Run(() => current.Capture.Start(capturePath,raw,current.Lifetime.Token));
                     break;
+                // The page asks for this when a session joins typing into several sessions: only the journal entry.
+                case "broadcast": break;
                 case "recordStop":
                     if (current != null) await current.Capture.Stop();
                     break;

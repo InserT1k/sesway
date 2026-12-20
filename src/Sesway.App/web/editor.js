@@ -1,6 +1,7 @@
 import { el,button,input,t,call,confirmAction,modal } from './ui.js';
 import { sheet,choice,target,approveProduction } from './workbench.js';
 import { logs } from './liveLogs.js';
+import { mirror } from './broadcast.js';
 
 const syntax = {
   'text/plain':'Text','shell':'Shell','powershell':'PowerShell','application/json':'JSON','yaml':'YAML',
@@ -346,7 +347,10 @@ export function compose(tab,initial,onSent) {
     write:async text => {
       if (tab.status !== 'connected') throw 'disconnected';
       if (/[\x00-\x09\x0b\x0c\x0e-\x1f\x7f-\x9f]/.test(text)) throw 'invalid';
-      await call('input',{ id:tab.id,text:text.replace(/\r?\n/g,'\r').replace(/\r+$/,'')+'\r' });
+      const command = text.replace(/\r?\n/g,'\r').replace(/\r+$/,'')+'\r';
+      await call('input',{ id:tab.id,text:command });
+      // With typing into several sessions on, a composed command goes to every marked session.
+      mirror(tab,command);
       await onSent?.();
     }
   });

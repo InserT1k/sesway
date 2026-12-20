@@ -10,6 +10,7 @@ import { transfers } from './transfers.js';
 import { $, el, t, button, input, icon, call, post, modal, confirmAction, notify, state, colors, preference, remember, date, update } from './ui.js';
 import { showFiles, hideFiles, toggleFiles, refreshFiles } from './files.js';
 import { startVnc, feedVnc, stopVnc, focusVnc } from './vnc.js';
+import { bindBroadcast, toggleBroadcast, broadcasting, joined, mirror, forget, drawBar } from './broadcast.js';
 
 const tabs = new Map();
 let floating;
@@ -54,6 +55,9 @@ export async function detach() {
   },150);
 }
 export const sessions = () => [...tabs.values()];
+// Start or stop typing into several sessions, beginning with the terminals on screen.
+export const broadcast = () => toggleBroadcast(sessions().filter(s => s.term && !s.pane.hidden));
+bindBroadcast(sessions,() => renderTabs());
 let grid = false;
 export function gridView() {
   if (!active?.term || tabs.size < 2) return notify('splitHint');
@@ -376,6 +380,11 @@ export function renderTabs() {
   $('#empty').hidden = !!active;
   $('#panes').hidden = !active;
   if (tabs.size) $('#tabs').append(button('connections',home,'House','icon'));
+  if (sessions().filter(s => s.term).length > 1) {
+    const share = button('broadcast',broadcast,'RadioTower','icon broadcastToggle','Ctrl+Shift+A');
+    share.setAttribute('aria-pressed',broadcasting());
+    $('#tabs').append(share);
+  }
   for (const tab of tabs.values()) {
     const current = tab === active;
     const name = tab.label || tab.profile.name;
@@ -394,6 +403,7 @@ export function renderTabs() {
       dot.title = t('recording');
       select.append(dot);
     }
+    if (joined(tab)) select.append(el('span','broadcastMark',icon('RadioTower')));
     const group = el('div', current ? 'tab active' : 'tab', select,
       button('close', () => closeTab(tab), 'X', 'icon','Ctrl+W'));
     if (tab.recording) group.append(button('stopRecording', async () => {
@@ -414,9 +424,11 @@ export function renderTabs() {
     if (tiled) tab.pane.style.order = 0;
     tab.pane.hidden = !tab.floating && !current && !visible.includes(tab) && !(divided && tab === companion);
     tab.pane.classList.toggle('current',current);
+    tab.pane.classList.toggle('broadcasting',joined(tab));
     if (tab.term) tab.term.options.theme = theme();
     connectionPanel(tab);
   }
+  drawBar();
   placeRdp();
   status();
 }
@@ -465,6 +477,7 @@ export async function closeTab(tab) {
   if (companion === tab || active === tab) companion = null;
   clearTimeout(tab.revealTimer);
   tabs.delete(tab.id);
+  forget(tab);
   if (floating === tab) { tab.floating.close(); dock(); }
   clearTimeout(tab.retryTimer);
   tab.queue?.dispose();
@@ -756,7 +769,10 @@ export async function paste(tab, text) {
     const preview = text.replace(/[\x00-\x1f\x7f-\x9f]/g, c => '⟨' + c.charCodeAt(0).toString(16) + '⟩' + (c === '\n' ? '\n' : ''));
     if (!await confirmAction('paste',preview,'insert')) return;
   }
-  if (active === tab || floating === tab) tab.term.paste(text);
+  if (active === tab || floating === tab) {
+    tab.typed = performance.now();
+    tab.term.paste(text);
+  }
 }
 
 export async function search(tab) {
@@ -846,8 +862,14 @@ export function openTab(profile, label = "", now = true) {
     pane.classList.add('bell');
     setTimeout(() => pane.classList.remove('bell'),180);
   });
+  // Only what the person types or pastes is shared with other sessions, never the terminal's own
+  // replies (cursor position, device attributes, focus and mouse reports).
+  const typing = () => { tab.typed = performance.now(); };
+  for (const type of ['keydown','keypress','beforeinput','compositionend']) screen.addEventListener(type,typing,true);
   term.onData(text => {
-    if (tab.status === 'connected') call('input', { id, text });
+    if (tab.status !== 'connected') return;
+    call('input', { id, text });
+    if (performance.now()-(tab.typed || 0) < 250 && !/^\x1b\[(<|M|[IO]$)/.test(text)) mirror(tab,text);
   });
   screen.addEventListener('paste', event => {
     event.preventDefault();
