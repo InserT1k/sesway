@@ -247,7 +247,9 @@ public sealed class WorkspaceTests : IDisposable
         // The server closing its side ends the link.
         await run.WaitAsync(TimeSpan.FromSeconds(10));
         listener.Stop();
-        await Assert.ThrowsAsync<System.Net.Sockets.SocketException>(() => VncLink.Connect("127.0.0.1",port,2,CancellationToken.None));
+        // Linux refuses at once; Windows retries a refused loopback port until the profile timeout.
+        var refused = await Assert.ThrowsAnyAsync<Exception>(() => VncLink.Connect("127.0.0.1",port,2,CancellationToken.None));
+        Assert.True(refused is System.Net.Sockets.SocketException or TimeoutException,refused.GetType().Name);
     }
 
     public void Dispose() => root.Delete(true);
