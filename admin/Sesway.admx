@@ -25,6 +25,12 @@
       <enabledValue><decimal value="1"/></enabledValue>
       <disabledValue><decimal value="0"/></disabledValue>
     </policy>
+    <policy name="DisableVnc" class="Machine" displayName="$(string.DisableVnc)" key="Software\Policies\Sesway" valueName="DisableVnc">
+      <parentCategory ref="Sesway"/>
+      <supportedOn ref="windows:SUPPORTED_Windows_10_0"/>
+      <enabledValue><decimal value="1"/></enabledValue>
+      <disabledValue><decimal value="0"/></disabledValue>
+    </policy>
     <policy name="DisablePowerShell" class="Machine" displayName="$(string.DisablePowerShell)" key="Software\Policies\Sesway" valueName="DisablePowerShell">
       <parentCategory ref="Sesway"/>
       <supportedOn ref="windows:SUPPORTED_Windows_10_0"/>

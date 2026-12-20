@@ -51,9 +51,12 @@ web/vendor/js-yaml-LICENSE.txt
 web/vendor/js-yaml.min.js
 web/vendor/lucide-LICENSE.txt
 web/vendor/lucide.min.js
+web/vendor/novnc-LICENSE.txt
+web/vendor/novnc.js
 web/vendor/xterm-LICENSE.txt
 web/vendor/xterm.css
 web/vendor/xterm.js
+web/vnc.js
 web/workbench.js
 web/wsl.js
 wpfgfx_cor3.dll

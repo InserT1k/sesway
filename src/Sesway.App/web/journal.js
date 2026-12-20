@@ -4,7 +4,7 @@ import { el, button, input, t, state, call, modal, icon, filterMenu } from './ui
 // Everything a person reads here is built at display time from the current workspace.
 
 const groups = {
-  sessions:['connect','disconnect','gateway','rdp','rdpCertificate','forget','forgetRdp','elevate','sudoRevoke','forgetSudo'],
+  sessions:['connect','disconnect','gateway','rdp','vnc','rdpCertificate','forget','forgetRdp','elevate','sudoRevoke','forgetSudo'],
   profiles:['save','remove','folder','import','export'],
   secrets:['saveSecret','forgetSecret','copySecret','master','hello','lock','installKey','renameKey','addAgent',
     'changePhrase','importKey','generateKey','removeKey'],
@@ -20,14 +20,14 @@ function outcome({ operation,status }) {
   if (status === 'success') return 'ok';
   if (operation === 'rdpCertificate') return status === 'changed' ? 'warn' : 'ok';
   // Closing a session tab cancels its connection: that is a normal end, not a failure.
-  if (status === 'cancelled') return operation === 'connect' ? 'ok' : 'cancel';
+  if (status === 'cancelled') return operation === 'connect' || operation === 'vnc' ? 'ok' : 'cancel';
   return 'fail';
 }
 
 function title(event) {
   const { operation,status } = event;
   if (operation === 'rdpCertificate') return t('event.rdpCertificate.' + (status === 'changed' ? 'changed' : 'trusted'));
-  if (operation === 'connect' && status === 'cancelled') return t('event.connect.closed');
+  if ((operation === 'connect' || operation === 'vnc') && status === 'cancelled') return t('event.connect.closed');
   const result = outcome(event) === 'ok' ? 'ok' : 'fail';
   if (groups.checks.includes(operation)) return t('event.check.' + result).replace('{name}',t(operation));
   const key = 'event.' + operation + '.' + result;
@@ -45,7 +45,7 @@ function detail(event) {
 function address(profile) {
   if (profile.wsl) return 'WSL · ' + (profile.wsl.distribution || t('wslDefault'));
   if (profile.powerShell && !profile.powerShell.remote) return t('thisPC');
-  if (profile.rdp) return profile.host;
+  if (profile.rdp || profile.vnc) return profile.host;
   return (profile.user ? profile.user + '@' : '') + profile.host;
 }
 

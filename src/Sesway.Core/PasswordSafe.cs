@@ -179,7 +179,8 @@ public sealed class PasswordSafe(string directory, Func<byte[],byte[]> protect, 
         lock (gate)
         {
             if (key == null || envelope == null) throw new UnauthorizedAccessException();
-            if (profile.Id == Guid.Empty || secret.Length is 0 or > 1024 || profile.LocalShell ||
+            // VNC passwords are typed for each connection and never kept.
+            if (profile.Id == Guid.Empty || secret.Length is 0 or > 1024 || profile.LocalShell || profile.Vnc != null ||
                 profile.Auth is not ("password" or "key" or "managed")) throw new InvalidDataException();
             var raw = new byte[32 + Encoding.UTF8.GetByteCount(secret)];
             try
@@ -211,7 +212,7 @@ public sealed class PasswordSafe(string directory, Func<byte[],byte[]> protect, 
 
     private static byte[] SudoBinding(Profile profile,string pin)
     {
-        if (profile.Id == Guid.Empty || profile.Legacy || profile.LocalShell || profile.Rdp != null ||
+        if (profile.Id == Guid.Empty || profile.Legacy || profile.LocalShell || profile.RemoteScreen ||
             string.IsNullOrWhiteSpace(pin)) throw new InvalidDataException();
         return SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new
         {

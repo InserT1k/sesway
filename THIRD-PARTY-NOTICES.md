@@ -13,6 +13,8 @@ GTK 4, WebKitGTK 6, GLib і libsecret (LGPL-2.1-or-later) не входять д
 Локальні ресурси у web/vendor постачаються з відповідними файлами LICENSE.
 Використано CodeMirror 6 та Lezer (MIT, перелік включених модулів і ліцензій у web/vendor/codemirror-LICENSE.txt), xterm.js 6.0.0, addon-fit 0.11.0 та addon-search 0.16.0 (MIT),
 js-yaml 4.3.3 (MIT), Lucide 1.93.0 (ISC та MIT) і Cascadia Mono 5.3.1 (OFL-1.1, пакет Fontsource).
+Клієнт VNC використовує noVNC 1.7.0 (MPL-2.0, з pako під MIT). Він постачається без змін у вигляді зібраного
+файла web/vendor/novnc.js; текст ліцензій у web/vendor/novnc-LICENSE.txt, вихідний код на https://github.com/novnc/noVNC.
 Windows-пакети містять .NET Desktop Runtime і Microsoft Edge WebView2 Fixed Version Runtime.
 Файли ліцензій і повідомлень Microsoft зберігаються в складі оригінальних компонентів.
 Умови розповсюдження WebView2 наведено в [документації Microsoft](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/distribution).

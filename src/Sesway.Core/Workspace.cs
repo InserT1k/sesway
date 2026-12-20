@@ -7,10 +7,14 @@ public sealed record Profile(string Name, string Host, string User, int Port = 2
     string Auth = "password", string Group = "", string Tags = "", string Environment = "",
     string Note = "", string Directory = ".", int KeepAlive = 30, int Timeout = 20,
     int Scrollback = 10000, bool Favorite = false, Guid Id = default, Rdp? Rdp = null, PowerShellOptions? PowerShell = null, Guid? KeyId = null, string StartupCommand = "",
-    bool RetryAuto = false, bool Legacy = false, string TerminalType = "xterm-256color", string KeyPath = "", WslOptions? Wsl = null, Guid? Via = null, string Sudo = "auto")
+    bool RetryAuto = false, bool Legacy = false, string TerminalType = "xterm-256color", string KeyPath = "", WslOptions? Wsl = null, Guid? Via = null, string Sudo = "auto", Vnc? Vnc = null)
 {
     [JsonIgnore]
     public bool LocalShell => PowerShell != null || Wsl != null;
+
+    // RDP and VNC show a remote screen instead of a terminal.
+    [JsonIgnore]
+    public bool RemoteScreen => Rdp != null || Vnc != null;
 
     [JsonIgnore]
     public string Endpoint => $"{Host.ToLowerInvariant()}:{Port}";
@@ -18,17 +22,22 @@ public sealed record Profile(string Name, string Host, string User, int Port = 2
     public void Validate()
     {
         if (Sudo is not ("auto" or "password" or "ssh" or "nopass" or "off") ||
-            Sudo == "ssh" && (Auth != "password" || Legacy || LocalShell || Rdp != null))
+            Sudo == "ssh" && (Auth != "password" || Legacy || LocalShell || RemoteScreen))
             throw new InvalidDataException();
         if (Via != null && (Via == Id || Via == Guid.Empty || Legacy || Rdp != null || LocalShell)) throw new InvalidDataException();
         Rdp?.Validate();
+        Vnc?.Validate();
+        // A VNC profile may reach its server through an SSH profile, which then carries the connection.
+        if (Vnc != null && (Rdp != null || LocalShell || Legacy || Auth != "password" || KeyId != null || KeyPath != "" || StartupCommand != ""))
+            throw new InvalidDataException();
         PowerShell?.Validate();
         Wsl?.Validate();
         if (Wsl != null && (PowerShell != null || Host != "localhost" || User != "WSL" ||
             Auth != "password" || KeyId != null || KeyPath != "" || StartupCommand != "" || Legacy || RetryAuto))
             throw new InvalidDataException();
         if (Rdp != null && LocalShell) throw new InvalidDataException();
-        if (string.IsNullOrWhiteSpace(Name) || string.IsNullOrWhiteSpace(User)
+        // Most VNC servers ask only for a password, so the user name is optional there.
+        if (string.IsNullOrWhiteSpace(Name) || string.IsNullOrWhiteSpace(User) && Vnc == null
             || string.IsNullOrWhiteSpace(Host) || Uri.CheckHostName(Host) == UriHostNameType.Unknown
             || Host.Any(c => !char.IsLetterOrDigit(c) && !".:-_".Contains(c))
             || Port is < 1 or > 65535 || Timeout is < 1 or > 300 || KeepAlive is < 0 or > 3600

@@ -24,7 +24,8 @@ const server = new Server({ hostKeys: [utils.generateKeyPairSync('ed25519').priv
     }),50);
   });
   client.on('tcpip',(accept,reject,info) => {
-    if (info.destIP === '127.0.0.1' && info.destPort === server.address().port) {
+    // The SSH server itself and, for the VNC test, the loopback VNC server are reachable through it.
+    if (info.destIP === '127.0.0.1' && (info.destPort === server.address().port || info.destPort === Number(process.env.SESWAY_VNC_PORT))) {
       const stream = accept();
       const relay = require('node:net').connect(info.destPort,'127.0.0.1');
       stream.on('error',() => relay.destroy()); relay.on('error',() => stream.destroy());

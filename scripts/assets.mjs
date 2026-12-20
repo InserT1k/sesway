@@ -34,5 +34,18 @@ const licenses = [...packages].sort().map(name => {
   return name+' '+version+'\n'+readFileSync(base+'LICENSE','utf8').trim();
 });
 writeFileSync(target+'/codemirror-LICENSE.txt',licenses.join('\n\n')+'\n');
+// noVNC for the VNC tab. It uses top-level await, so it ships as an ES module.
+await build({
+  entryPoints:['scripts/vnc-lib.mjs'], outfile:target+'/novnc.js',
+  platform:'browser',format:'esm',target:'es2022',minify:true,bundle:true,legalComments:'inline'
+});
+{
+  const base = 'node_modules/@novnc/novnc/';
+  const {version} = JSON.parse(readFileSync(base+'package.json','utf8'));
+  const parts = ['@novnc/novnc '+version+' (core/, MPL-2.0; source: https://github.com/novnc/noVNC/tree/v'+version+')',
+    readFileSync(base+'LICENSE.txt','utf8').trim(), readFileSync(base+'docs/LICENSE.MPL-2.0','utf8').trim(),
+    'pako (vendor/pako, MIT)', readFileSync(base+'vendor/pako/LICENSE','utf8').trim()];
+  writeFileSync(target+'/novnc-LICENSE.txt',parts.join('\n\n')+'\n');
+}
 // Remove the obsolete v5 stylesheet on an incremental build.
 rmSync(target+'/codemirror.css',{force:true});
