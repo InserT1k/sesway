@@ -68,6 +68,24 @@ static class Program
         [PreserveSig] int PutEnableCredSspSupport(short v); [PreserveSig] int GetEnableCredSspSupport(out short v);
     }
 
+    [ComImport, Guid("4F6996D5-D7B1-412C-B0FF-063718566907"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface INonScriptable5
+    {
+        // 42 slots before AllowCredentialSaving (put = slot 43).
+        [PreserveSig] int A01(); [PreserveSig] int A02(); [PreserveSig] int A03(); [PreserveSig] int A04(); [PreserveSig] int A05(); [PreserveSig] int A06();
+        [PreserveSig] int A07(); [PreserveSig] int A08(); [PreserveSig] int A09(); [PreserveSig] int A10(); [PreserveSig] int A11(); [PreserveSig] int A12();
+        [PreserveSig] int A13(); [PreserveSig] int A14(); [PreserveSig] int A15(); [PreserveSig] int A16(); [PreserveSig] int A17(); [PreserveSig] int A18();
+        [PreserveSig] int A19(); [PreserveSig] int A20(); [PreserveSig] int A21(); [PreserveSig] int A22(); [PreserveSig] int A23(); [PreserveSig] int A24();
+        [PreserveSig] int A25(); [PreserveSig] int A26(); [PreserveSig] int A27(); [PreserveSig] int A28(); [PreserveSig] int A29(); [PreserveSig] int A30();
+        [PreserveSig] int A31(); [PreserveSig] int A32(); [PreserveSig] int A33(); [PreserveSig] int A34(); [PreserveSig] int A35(); [PreserveSig] int A36();
+        [PreserveSig] int A37(); [PreserveSig] int A38(); [PreserveSig] int A39(); [PreserveSig] int A40(); [PreserveSig] int A41(); [PreserveSig] int A42();
+        [PreserveSig] int PutAllowCredentialSaving(short v); [PreserveSig] int GetAllowCredentialSaving(out short v);
+        [PreserveSig] int B45(); [PreserveSig] int B46(); [PreserveSig] int B47(); [PreserveSig] int B48(); [PreserveSig] int B49(); [PreserveSig] int B50();
+        [PreserveSig] int B51(); [PreserveSig] int B52(); [PreserveSig] int B53(); [PreserveSig] int B54(); [PreserveSig] int B55(); [PreserveSig] int B56();
+        [PreserveSig] int B57(); [PreserveSig] int B58(); [PreserveSig] int B59(); [PreserveSig] int B60();
+        [PreserveSig] int PutAllowPromptingForCredentials(short v); [PreserveSig] int GetAllowPromptingForCredentials(out short v);
+    }
+
     static readonly Guid Events = new("336d5562-efa8-482e-8cb3-c5c0fc7a7db6");
 
     static async Task<(string Hash, string Info)> Inspect(int port)
@@ -232,11 +250,16 @@ static class Program
             n3.GetEnableCredSspSupport(out var ssp);
             n3.GetPromptForCredentials(out var prompt0);
             L($"ns3 credssp={ssp} (advanced={(bool)advanced.EnableCredSspSupport}) prompt={prompt0}");
+            var n5 = (INonScriptable5)instance;
+            n5.GetAllowCredentialSaving(out var saving0);
+            n5.GetAllowPromptingForCredentials(out var allow0);
+            L($"ns5 saving={saving0} allowPrompting={allow0}");
             if (f.Length > 6 && f[6] == "noprompt")
             {
-                L($"ns3 put prompt hr=0x{n3.PutPromptForCredentials(0):x}");
-                n3.GetPromptForCredentials(out var prompt1);
-                L($"ns3 prompt now={prompt1}");
+                L($"ns5 put hr=0x{n5.PutAllowPromptingForCredentials(0):x} 0x{n5.PutAllowCredentialSaving(0):x}");
+                n5.GetAllowCredentialSaving(out var saving1);
+                n5.GetAllowPromptingForCredentials(out var allow1);
+                L($"ns5 now saving={saving1} allowPrompting={allow1}");
             }
         }
         catch (Exception e) { L("ns3 " + e.GetType().Name + " " + e.Message); }
