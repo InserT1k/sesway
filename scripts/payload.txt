@@ -9,6 +9,7 @@ licenses/dotnet-license.txt
 licenses/dotnet-third-party-notices.txt
 licenses/windows-desktop-license.txt
 vcruntime140_cor3.dll
+web/ansible.js
 web/appearance.js
 web/automation.js
 web/build.json
