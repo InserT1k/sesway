@@ -13,13 +13,13 @@ internal sealed partial class FreeRdpSession(RdpPrompts host, Pty terminal, stri
 {
     // Writes the .rdp file (owner-only, removed within seconds) and starts the client on a
     // pseudo-terminal. The returned task ends when the client has exited and any error is shown.
-    public static Task Start(string client, string rdp, string folder, RdpPrompts prompts)
+    public static Task Start(string client, string rdp, string[] options, string folder, RdpPrompts prompts)
     {
         var file = Path.Combine(folder,Guid.NewGuid().ToString("N") + ".rdp");
         File.WriteAllText(file,rdp,new UTF8Encoding(false));
         File.SetUnixFileMode(file,UnixFileMode.UserRead | UnixFileMode.UserWrite);
         Pty terminal;
-        try { terminal = new Pty(client,[client,file],Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),200,50); }
+        try { terminal = new Pty(client,[client,file, .. options],Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),200,50); }
         catch
         {
             File.Delete(file);
