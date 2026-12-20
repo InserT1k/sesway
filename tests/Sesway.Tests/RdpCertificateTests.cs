@@ -60,6 +60,42 @@ public sealed class RdpCertificateTests
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pending);
     }
 
+    // GNOME Remote Desktop answers a TLS-only request with HYBRID_REQUIRED_BY_SERVER (5).
+    [Theory]
+    [InlineData(3,5,true)]
+    [InlineData(3,6,true)]
+    [InlineData(3,2,false)]
+    [InlineData(2,1,false)]
+    public async Task DetectsServersThatAcceptOnlyNla(byte type,byte code,bool expected)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        using var listener = new TcpListener(IPAddress.Loopback,0);
+        listener.Start();
+        var probe = RdpCertificate.RequiresNla(Profile(((IPEndPoint)listener.LocalEndpoint).Port),timeout.Token);
+        using var socket = await listener.AcceptTcpClientAsync(timeout.Token);
+        var stream = socket.GetStream();
+        var request = new byte[19];
+        await stream.ReadExactlyAsync(request,timeout.Token);
+        // TLS only: never offers CredSSP, so no credential can be asked for.
+        Assert.Equal(1,request[15]);
+        await stream.WriteAsync(new byte[]{3,0,0,19,14,0xd0,0,0,0,0,0,type,0,8,0,code,0,0,0},timeout.Token);
+        Assert.Equal(expected,await probe);
+    }
+
+    [Fact]
+    public async Task NlaProbeFailsOpenAndNeverCrossesGateway()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        using var listener = new TcpListener(IPAddress.Loopback,0);
+        listener.Start();
+        var probe = RdpCertificate.RequiresNla(Profile(((IPEndPoint)listener.LocalEndpoint).Port),timeout.Token);
+        using (var socket = await listener.AcceptTcpClientAsync(timeout.Token))
+            await socket.GetStream().WriteAsync(new byte[]{3,0,255,255},timeout.Token);
+        Assert.False(await probe);
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            RdpCertificate.RequiresNla(Profile(3389) with { Rdp = new Rdp(Gateway:"gateway.example.test") },default));
+    }
+
     [Fact]
     public void PinsPersistOutsideProfileExchangeAndAreScopedToHostAndPort()
     {

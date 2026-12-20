@@ -14,6 +14,21 @@
 #sessionTools.iconsOnly .queueBadge { font-size:10px; margin-left:2px; }
 footer { height:34px; padding:0 10px; gap:8px; }
 footer .meters { border:none; height:30px; gap:14px; padding:0 6px; flex:none; font:12px "Cascadia Mono",monospace; }
+footer .footerTools { display:flex; align-items:center; gap:2px; flex:none; }
+footer .footerTools:empty { display:none; }
+footer .footerTools button { height:26px; border:0; background:none; font-size:12px; padding:0 8px; gap:6px; color:var(--text-secondary); }
+footer .footerTools button:hover { background:var(--surface-3); color:var(--text-primary); }
+footer .footerTools button svg { color:var(--accent); }
+/* Full screen over a remote desktop: only the desktop shows. The way out is a thin handle at the
+   top edge that opens into a button under the pointer; both are cut out of the RDP window. */
+body.remoteFull :is(#tabs,#notice) { display:none; }
+.screenExit { position:fixed; top:0; left:50%; transform:translateX(-50%); z-index:50; display:flex; justify-content:center;
+  width:72px; height:6px; overflow:hidden; border-radius:0 0 6px 6px; background:color-mix(in srgb,var(--accent) 70%,transparent); }
+.screenExit button { opacity:0; height:30px; padding:0 12px; gap:6px; font-size:12px; white-space:nowrap; border:0; background:none; }
+.screenExit.open { width:auto; height:32px; background:var(--surface-2); border:1px solid var(--border-subtle); border-top:0; border-radius:0 0 10px 10px;
+  box-shadow:0 6px 18px color-mix(in srgb,var(--ink) 30%,transparent); }
+.screenExit.open button { opacity:1; }
+.screenExit[hidden] { display:none; }
 .metric { gap:5px; }
 .metricLabel { max-width:112px; text-overflow:ellipsis; overflow:hidden; }
 .meters .metric svg { color:inherit; }

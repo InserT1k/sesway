@@ -237,7 +237,7 @@ function placeRdp() {
     rect = active.screen.getBoundingClientRect();
   }
   // Menus and dialogs over the remote screen are cut out of it, so the screen stays visible around them.
-  const holes = rect ? [...document.querySelectorAll('dialog[open],.context')].map(node => node.getBoundingClientRect())
+  const holes = rect ? [...document.querySelectorAll('dialog[open],.context,.screenExit')].map(node => node.getBoundingClientRect())
     .filter(r => r.width && r.height && r.right > rect.left && r.left < rect.right && r.bottom > rect.top && r.top < rect.bottom)
     .slice(0,8).map(r => ({ x:Math.floor(r.x), y:Math.floor(r.y), width:Math.ceil(r.width)+1, height:Math.ceil(r.height)+1 })) : [];
   const area = { id:rect ? active.id : '', x:Math.round(rect?.x || 0), y:Math.round(rect?.y || 0),
@@ -529,11 +529,13 @@ async function prompt(tab, kind, data) {
   if (tab.profile.rdp) {
     if (data.pinned) body.push(el('p','accent',t('rdpVerified')));
     if (data.unavailable) body.push(el('p','warning',t('rdpUnavailable')));
+    if (data.switched) body.push(el('p','warning',t('rdpNlaSwitched')));
     body.push(el('p','hint',t(canSave ? 'rdpSaveHint' : 'rdpOnceHint')));
   }
   // RDP only: skip this dialog from now on and type the password on the server's own sign-in screen.
+  // Not offered when the server accepts only NLA: it has no sign-in screen to type it on.
   const onServer = input('rdpServerSignInAsk','','checkbox');
-  if (tab.profile.rdp && tab.profile.id && !tab.profile.shared) {
+  if (tab.profile.rdp && tab.profile.id && !tab.profile.shared && !data?.nla) {
     body.push(el('label','row',onServer,t('rdpServerSignInAsk')));
     onServer.onchange = () => {
       field.disabled = onServer.checked;

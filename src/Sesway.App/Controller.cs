@@ -53,6 +53,7 @@ internal interface IDesktop
     Task NativeAction(string action, string? file) => throw new NotSupportedException();
     void LaunchRdp(string content);
     Task<RdpCertificate?> InspectRdp(Profile profile,CancellationToken token) => RdpCertificate.Inspect(profile,token);
+    Task<bool> RdpRequiresNla(Profile profile,CancellationToken token) => RdpCertificate.RequiresNla(profile,token);
     // Let the embedded Windows client accept exactly the certificate Sesway verified.
     void TrustRdp(string host,string sha256) { }
     void ForgetRdp(string host,string sha256) { }
@@ -714,14 +715,31 @@ internal sealed class Controller(Store store, string local, Action<object> send,
                             if (desktop.IsLocked || desktop.Passwords.Locked) throw new OperationCanceledException();
                             once |= !check.AllowVault;
                             var savedRdp = once ? null : Saved(profile);
+                            // A server that accepts only NLA (GNOME Remote Desktop) never shows its own sign-in
+                            // screen, so typing the password there is not offered and a profile set to it asks here.
+                            // Never probed past a gateway.
+                            bool nla = false;
+                            if (savedRdp == null && rdp.Gateway.Length == 0)
+                            {
+                                nla = await desktop.RdpRequiresNla(profile,token);
+                                token.ThrowIfCancellationRequested();
+                            }
+                            bool switched = nla && rdp.ServerSignIn;
+                            if (switched && !sharedProfiles.ContainsKey(profile.Id) && store.Current.Profiles.Any(p => p.Id == profile.Id))
+                            {
+                                await Task.Run(() => store.Update(w => w.Profiles.FirstOrDefault(p => p.Id == profile.Id) is { Rdp: { ServerSignIn: true } own } stored
+                                    ? w.Upsert(stored with { Rdp = own with { ServerSignIn = false } }) : w));
+                                send(new {kind="profilesChanged",id});
+                            }
                             if (savedRdp != null) credential = RdpCredential.Stored(savedRdp,check.Handed);
-                            else if (rdp.ServerSignIn) credential = RdpCredential.OnServer(check.Verified,check.Handed);
+                            else if (rdp.ServerSignIn && !nla) credential = RdpCredential.OnServer(check.Verified,check.Handed);
                             else
                             {
                                 var canSave = !once && !policy.DisablePasswordSaving && !sharedProfiles.ContainsKey(profile.Id)
                                     && store.Current.Profiles.Any(p => p.Id == profile.Id);
-                                var answer = await Ask(id,"password",new { canSave,check.Pinned,check.Unavailable },token);
+                                var answer = await Ask(id,"password",new { canSave,check.Pinned,check.Unavailable,nla,switched },token);
                                 if (answer.Length == 0) throw new OperationCanceledException();
+                                if (answer == "@" && nla) throw new InvalidDataException();
                                 if (answer == "@")
                                 {
                                     // "Don't ask again": the password is typed on the server's sign-in screen from now on.
