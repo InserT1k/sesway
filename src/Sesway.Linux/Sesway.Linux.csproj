@@ -18,7 +18,7 @@
     <InvariantGlobalization>false</InvariantGlobalization>
     <SatelliteResourceLanguages>uk;en</SatelliteResourceLanguages>
     <CopyOutputSymbolsToPublishDirectory>false</CopyOutputSymbolsToPublishDirectory>
-    <Version>0.13.1</Version>
+    <Version>0.14.0</Version>
     <DefineConstants>$(DefineConstants);SESWAY_LINUX</DefineConstants>
   </PropertyGroup>
   <ItemGroup>

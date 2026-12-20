@@ -18,7 +18,7 @@
     <!-- The analyzer pulls Microsoft.NET.ILLink.Tasks into packages.lock.json at the exact runtime patch,
          which would break locked restore on every SDK update. The code passed it when this was enabled. -->
     <EnableSingleFileAnalyzer>false</EnableSingleFileAnalyzer>
-    <Version>0.13.1</Version>
+    <Version>0.14.0</Version>
   </PropertyGroup>
   <ItemGroup>
     <Using Remove="System.Windows.Forms" />
