@@ -19,7 +19,7 @@ Sesway вже поділено на дві частини:
 | Локальний термінал | ConPTY | pseudo-terminal, `posix_spawn` | pseudo-terminal + помічник для керуючого терміналу |
 | Захист даних | DPAPI | ключ у Secret Service (GNOME Keyring, KWallet) + AES-GCM | ключ у Keychain + AES-GCM |
 | Біометрія | Windows Hello | — | Touch ID (LocalAuthentication) |
-| RDP | вбудований клієнт Windows | FreeRDP або Remmina окремим вікном | Windows App (Microsoft) або FreeRDP окремим вікном |
+| RDP | вбудований клієнт Windows | у вкладці (IronRDP), на вибір FreeRDP або Remmina окремим вікном | Windows App (Microsoft) або FreeRDP окремим вікном |
 | Політики | реєстр і `%ProgramData%` | `/etc/sesway/policy.json` | профіль конфігурації (MDM) або `/Library/Application Support/Sesway` |
 | Пакет | MSI, ZIP | .deb, .rpm, .tar.gz, apt, dnf (x64 і arm64; далі Flatpak) | .dmg з .app (x64 + arm64) |
 
@@ -34,7 +34,7 @@ Sesway вже поділено на дві частини:
 - Блокування майстер-паролем (вікно GTK), простій за вводом у вікні Sesway.
 - Діалоги файлів GTK, буфер обміну (секрет стирається через 20 с, під час блокування й виходу), сповіщення, лічильники з `/proc`, імпорт сесій PuTTY з `~/.putty/sessions`.
 - `ssh-keygen` і `ssh-add` працюють у прихованому терміналі, а запити парольної фрази показуються діалогом Sesway.
-- RDP відкривається у FreeRDP (`xfreerdp3`, `sdl-freerdp3`, `xfreerdp`) або Remmina через тимчасовий файл .rdp з правами 0600. Перевірку сертифіката в Sesway (`RdpCertificate.Inspect`) виконує спільний код.
+- RDP відкривається у вкладці: `src/Sesway.Remote` (IronRDP) веде сеанс, `RdpView` показує його GTK-картинкою поверх сторінки там, де сторінка відвела місце (`rdpBounds`), і передає мишу, колесо й клавіші (коди evdev у скан-коди). Сертифікат приймається, лише якщо йому довіряє система або це саме той, що користувач підтвердив у Sesway. За бажанням профілю RDP відкривається у FreeRDP (`xfreerdp3`, `sdl-freerdp3`, `xfreerdp`) або Remmina через тимчасовий файл .rdp з правами 0600; запити FreeRDP (пароль, сертифікат) стають вікнами Sesway. Перевірку сертифіката в Sesway (`RdpCertificate.Inspect`) виконує спільний код.
 - Пакети `.deb` і `.tar.gz`, ярлик меню і значок. Пакет .deb ставить профіль AppArmor (`userns`), бо Ubuntu 24.04 інакше не дає WebKitGTK запустити пісочницю bubblewrap. CI: збірка, автотест справжнього вікна під Xvfb зі справжнім сховищем ключів, встановлення .deb.
 
 Вимоги етапу 1: x86-64, GTK 4.10+, WebKitGTK 6. Це Ubuntu 24.04+, Debian 13+, Fedora 39+, Arch, openSUSE Tumbleweed.
@@ -75,9 +75,11 @@ Gatekeeper: без облікового запису Apple Developer ($99 на �
 4. Нотаризація, якщо з'явиться обліковий запис Apple Developer.
 5. Ручна перевірка на Apple Silicon і Intel, macOS 13–26.
 
-## Етап 4. RDP усередині вкладки на Linux і macOS (окремий проєкт)
+## Етап 4. RDP усередині вкладки на Linux і macOS
 
-Вбудований клієнт є лише на Windows. Для інших систем найкращий кандидат — [IronRDP](https://github.com/Devolutions/IronRDP) від Devolutions (відкритий код, пакет `Devolutions.IronRdp` для .NET): екран малюється прямо на сторінці (canvas), тож немає проблеми з накладанням вікон, як була з сірим екраном на Windows. Обсяг: протокол, введення, буфер обміну, масштабування, NLA/CredSSP. Починати після етапів 2 і 3.
+На Linux зроблено (грудень 2026): IronRDP через пакет `Devolutions.IronRdp`, GTK-картинка поверх сторінки, а не canvas, бо так не треба гнати кадри через міст сторінки. Лишається macOS (той самий `Sesway.Remote`, NSView поверх WKWebView). Початковий план нижче.
+
+Вбудований клієнт був лише на Windows. Для інших систем найкращий кандидат — [IronRDP](https://github.com/Devolutions/IronRDP) від Devolutions (відкритий код, пакет `Devolutions.IronRdp` для .NET): екран малюється прямо на сторінці (canvas), тож немає проблеми з накладанням вікон, як була з сірим екраном на Windows. Обсяг: протокол, введення, буфер обміну, масштабування, NLA/CredSSP. Починати після етапів 2 і 3.
 
 ## Що залишається спільним і як не зламати Windows
 

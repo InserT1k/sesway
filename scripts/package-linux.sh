@@ -47,7 +47,7 @@ Version: $version
 Architecture: $arch
 Maintainer: Dmytro Kulish <64252942+InserT1k@users.noreply.github.com>
 Installed-Size: $size
-Depends: libc6 (>= 2.35), libgtk-4-1 (>= 4.10), libwebkitgtk-6.0-4, libsecret-1-0, libssl3 | libssl3t64, libicu74 | libicu76 | libicu72
+Depends: libc6 (>= 2.35), libgtk-4-1 (>= 4.10), libwebkitgtk-6.0-4, libsecret-1-0, libssl3 | libssl3t64, libicu74 | libicu76 | libicu72, libasound2t64 | libasound2
 Recommends: openssh-client, gnome-keyring | kwalletmanager, freerdp3-x11 | remmina
 Section: net
 Priority: optional
@@ -95,7 +95,7 @@ License: GPL-3.0-or-later
 URL: https://sesway.com
 BuildArch: $rpmarch
 AutoReqProv: no
-Requires: gtk4 >= 4.10, webkitgtk6.0, libsecret, openssl-libs, libicu, glibc >= 2.35
+Requires: gtk4 >= 4.10, webkitgtk6.0, libsecret, openssl-libs, libicu, glibc >= 2.35, alsa-lib
 Recommends: openssh-clients, freerdp
 Provides: sesway = $version-1
 %description

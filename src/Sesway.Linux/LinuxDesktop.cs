@@ -8,12 +8,12 @@ namespace Sesway.Linux;
 
 // IDesktop for Linux. Features with no Linux counterpart keep the interface defaults
 // (NotSupportedException or "off"): Windows Hello, capture exclusion, the embedded Windows RDP
-// client, WSL and the MSI offline update.
-internal sealed class LinuxDesktop(Host host, Gtk.ApplicationWindow window, PasswordSafe passwords, LockScreen lockScreen,
+// client (replaced by IronRDP in RdpView), WSL and the MSI offline update.
+internal sealed class LinuxDesktop(Host host, Gtk.ApplicationWindow window, Gtk.Overlay layer, PasswordSafe passwords, LockScreen lockScreen,
     KeyProtector keys, string local) : IDesktop
 {
     public PlatformInfo Platform { get; } = new("linux",Wsl: false,Hello: false,CapturePrivacy: false,
-        Elevate: false,OfflineUpdate: false,EmbeddedRdp: false,FileDrop: false);
+        Elevate: false,OfflineUpdate: false,EmbeddedRdp: true,FileDrop: false,RemoteKeys: true);
     public byte[] ProtectSession(byte[] value) => keys.Protect(value);
     public byte[] UnprotectSession(byte[] value) => keys.Unprotect(value);
     public WslCatalog WslList() => new(false,[],"");
@@ -259,6 +259,96 @@ internal sealed class LinuxDesktop(Host host, Gtk.ApplicationWindow window, Pass
         }
         if (client is "xfreerdp3" or "xfreerdp") args.Add("/floatbar:sticky:off,default:visible,show:fullscreen");
         return [.. args];
+    }
+
+    // Certificates the user confirmed in Sesway for a host, by SHA-256 (see Controller.CheckRdp).
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string,string> trustedRdp = new(StringComparer.OrdinalIgnoreCase);
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string,RdpView> rdpViews = new();
+    internal RdpView? View(string id) => rdpViews.GetValueOrDefault(id);
+
+    public void TrustRdp(string host,string sha256) => trustedRdp[host] = sha256.ToUpperInvariant();
+    public void ForgetRdp(string host,string sha256) => trustedRdp.TryRemove(KeyValuePair.Create(host,sha256.ToUpperInvariant()));
+
+    // RDP in the tab through IronRDP. The server certificate must be one the system trusts for this
+    // host name, or the exact certificate the user confirmed in Sesway (guarded credential).
+    public async Task Embed(string id, Profile profile, RdpCredential credential, Action connected, CancellationToken token,
+        Func<Task> loggedIn, Action<string> phase)
+    {
+        var rdp = profile.Rdp ?? throw new InvalidDataException();
+        var (domain,user) = rdp.Identity(profile.User);
+        phase("rdpOpening");
+        Sesway.Remote.RemoteDesktop remote;
+        try
+        {
+            remote = await Sesway.Remote.RemoteDesktop.Connect(new(profile.Host,profile.Port,user,domain,credential.Password,
+                rdp.Width,rdp.Height,credential.CredSsp,rdp.Clipboard),(certificate,systemTrusted) =>
+            {
+                if (systemTrusted) return true;
+                return credential.Guarded && trustedRdp.TryGetValue(profile.Host,out var confirmed)
+                    && confirmed == certificate.GetCertHashString(System.Security.Cryptography.HashAlgorithmName.SHA256);
+            },token);
+        }
+        catch (Sesway.Remote.RemoteDesktopException failure) { throw Failure(failure); }
+        await using (remote)
+        {
+            var view = await OnMain(() => new RdpView(layer,remote,rdp.Screen != "window"));
+            rdpViews[id] = view;
+            try
+            {
+                connected();
+                await loggedIn();
+                try { await remote.Run(token); }
+                catch (Sesway.Remote.RemoteDesktopException failure) { throw Failure(failure); }
+            }
+            finally
+            {
+                rdpViews.TryRemove(id,out _);
+                await OnMain(() => { view.Dispose(); return 0; });
+            }
+        }
+    }
+
+    private RdpFailure Failure(Sesway.Remote.RemoteDesktopException failure) => failure.Kind switch
+    {
+        // Codes as the Windows client reports them: 2055 bad credentials, 516 no connection.
+        Sesway.Remote.RemoteDesktopFailure.Certificate => new RdpFailure(0,0,"",certificate: true),
+        Sesway.Remote.RemoteDesktopFailure.Logon => new RdpFailure(2055,0,host.Text("rdpClientLogon")),
+        Sesway.Remote.RemoteDesktopFailure.Unreachable => new RdpFailure(516,0,host.Text("rdpClientUnreachable")),
+        _ => new RdpFailure(0,0,failure.Message)
+    };
+
+    private static Task<T> OnMain<T>(Func<T> action)
+    {
+        var done = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
+        GLib.Functions.IdleAdd(GLib.Constants.PRIORITY_DEFAULT,() =>
+        {
+            try { done.TrySetResult(action()); }
+            catch (Exception error) { done.TrySetException(error); }
+            return false;
+        });
+        return done.Task;
+    }
+
+    public void RemoteKeys(string id, string keys)
+    {
+        var view = rdpViews.GetValueOrDefault(id) ?? throw new InvalidOperationException();
+        view.Combination(keys);
+    }
+
+    public void Position(string id, int x, int y, int width, int height, IReadOnlyList<(int X,int Y,int Width,int Height)> over)
+    {
+        // Menus and dialogs of the page cannot be cut out of a GTK widget, so the desktop steps
+        // aside while one lies over it.
+        var covered = over.Count > 0;
+        foreach (var (key,view) in rdpViews)
+        {
+            var mine = key == id;
+            GLib.Functions.IdleAdd(GLib.Constants.PRIORITY_DEFAULT,() =>
+            {
+                view.Place(x,y,mine ? width : 0,mine ? height : 0,covered);
+                return false;
+            });
+        }
     }
 
     public void Reveal(string path)

@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "dependencies": {
+    "net10.0": {
+      "Devolutions.IronRdp": {
+        "type": "Direct",
+        "requested": "[2026.12.10, )",
+        "resolved": "2026.12.10",
+        "contentHash": "y5KuDmlhTINqDC75pm9G/fgEvXCimFgptIwwC2aW/vnr7wBz9T/NWjyUPnC0XXCFp9Ln3rMNPcMNOJAK52ZyIw=="
+      }
+    }
+  }
+}
