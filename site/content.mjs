@@ -43,8 +43,8 @@ export const en = {
   features: {
     h2: 'What it does',
     items: [
-      ['Sessions in tabs', 'SSH with an xterm-256color terminal, a local shell, PowerShell and RDP. On Windows also WSL distributions, remote PowerShell over WinRM and RDP right inside the tab. Put two tabs side by side or arrange several terminals in a grid.'],
-      ['Windows, Linux and macOS', 'The same interface and the same profiles on every system. On Linux and macOS RDP opens in FreeRDP, Remmina or Microsoft\u2019s Windows App, and the local terminal starts your own shell.'],
+      ['Sessions in tabs', 'SSH with an xterm-256color terminal, a local shell, PowerShell, and RDP and VNC right inside the tab. On Windows also WSL distributions and remote PowerShell over WinRM. Put two tabs side by side or arrange several terminals in a grid.'],
+      ['Windows, Linux and macOS', 'The same interface and the same profiles on every system. On Linux and macOS RDP opens in the tab too, as a preview, or in FreeRDP, Remmina or Microsoft\u2019s Windows App if you prefer, and the local terminal starts your own shell.'],
       ['Bastion hosts on their own', 'A profile can go through an SSH bastion. If the bastion is not open yet, Sesway connects to it first and closes it with the tab.'],
       ['Bring your servers', 'Import from PuTTY, mRemoteNG, Remote Desktop Connection Manager, .rdp files, OpenSSH config with ProxyJump, and known_hosts. Passwords are never imported.'],
       ['Server tools', 'Resource monitor, systemd and file logs, processes, services, Nginx, Docker and Kubernetes views, database tunnels, saved commands and diagnostics across a group of servers at once.'],
@@ -117,7 +117,7 @@ export const en = {
       ['Where are my passwords stored?', 'Only on your computer, if you choose to save them. They are encrypted with AES-256-GCM under your master password and protected by the system key store. You can also leave a password unsaved and type it at every sign-in.'],
       ['Does it work without internet access?', 'Yes. The editor, highlighting and icons are bundled, and Sesway needs nothing beyond the servers you connect to.'],
       ['Why do Windows and macOS warn about it?', 'Sesway is not code signed or notarised yet, so the system does not recognise the publisher. Download Sesway only from sesway.com or the GitHub Releases page.'],
-      ['Does it run on Linux and macOS?', 'Yes, as a preview: Linux on x86-64 and ARM64, macOS 13 or later on Apple Silicon and Intel. WSL, WinRM and RDP inside the tab are Windows only; elsewhere RDP opens in a separate client.'],
+      ['Does it run on Linux and macOS?', 'Yes, as a preview: Linux on x86-64 and ARM64, macOS 13 or later on Apple Silicon and Intel. WSL and WinRM are Windows only. RDP and VNC open inside the tab on every system; on Linux and macOS RDP in the tab is new and a separate client can still be chosen.'],
       ['Which languages does it speak?', 'English and Ukrainian. Sesway picks the language of the system on first start, and you can switch it in Settings.'],
     ],
   },
@@ -158,8 +158,8 @@ export const uk = {
   features: {
     h2: 'Що вміє',
     items: [
-      ['Сесії у вкладках', 'SSH із терміналом xterm-256color, локальна оболонка, PowerShell і RDP. На Windows ще дистрибутиви WSL, віддалений PowerShell через WinRM і RDP просто у вкладці. Дві вкладки можна поставити поруч або розкласти кілька терміналів сіткою.'],
-      ['Windows, Linux і macOS', 'Той самий інтерфейс і ті самі профілі на кожній системі. На Linux і macOS RDP відкривається у FreeRDP, Remmina або Windows App від Microsoft, а локальний термінал запускає вашу оболонку.'],
+      ['Сесії у вкладках', 'SSH із терміналом xterm-256color, локальна оболонка, PowerShell, а також RDP і VNC просто у вкладці. На Windows ще дистрибутиви WSL і віддалений PowerShell через WinRM. Дві вкладки можна поставити поруч або розкласти кілька терміналів сіткою.'],
+      ['Windows, Linux і macOS', 'Той самий інтерфейс і ті самі профілі на кожній системі. На Linux і macOS RDP теж відкривається у вкладці (попередня версія) або, якщо зручніше, у FreeRDP, Remmina чи Windows App від Microsoft, а локальний термінал запускає вашу оболонку.'],
       ['Bastion без зайвих кроків', 'Профіль може підключатися через SSH bastion. Якщо bastion ще не відкритий, Sesway підключиться до нього сам і закриє разом із вкладкою.'],
       ['Перенесення серверів', 'Імпорт із PuTTY, mRemoteNG, Remote Desktop Connection Manager, файлів .rdp, OpenSSH config разом із ProxyJump і known_hosts. Паролі ніколи не імпортуються.'],
       ['Інструменти сервера', 'Монітор ресурсів, логи systemd і файлів, процеси, служби, Nginx, Docker, Kubernetes, тунелі до баз даних, збережені команди й діагностика одразу для групи серверів.'],
@@ -232,7 +232,7 @@ export const uk = {
       ['Де зберігаються мої паролі?', 'Лише на вашому комп’ютері, і тільки якщо ви вирішите їх зберегти. Вони шифруються AES-256-GCM під вашим майстер-паролем і захищаються системним сховищем ключів. Пароль можна й не зберігати, а вводити під час кожного входу.'],
       ['Чи працює він без інтернету?', 'Так. Редактор, підсвітка й піктограми вбудовані, і Sesway не потребує нічого, крім серверів, до яких ви підключаєтеся.'],
       ['Чому Windows і macOS попереджають про нього?', 'Sesway ще не підписаний сертифікатом і не нотаризований, тому система не впізнає видавця. Завантажуйте Sesway лише з sesway.com або зі сторінки Releases на GitHub.'],
-      ['Чи працює він на Linux і macOS?', 'Так, як попередня версія: Linux на x86-64 і ARM64, macOS 13 і новіші на Apple Silicon та Intel. WSL, WinRM і RDP у вкладці є тільки на Windows, а на інших системах RDP відкривається в окремому клієнті.'],
+      ['Чи працює він на Linux і macOS?', 'Так, як попередня версія: Linux на x86-64 і ARM64, macOS 13 і новіші на Apple Silicon та Intel. WSL і WinRM є тільки на Windows. RDP і VNC відкриваються у вкладці на кожній системі; на Linux і macOS RDP у вкладці новий, і окремий клієнт теж можна вибрати.'],
       ['Якими мовами він розмовляє?', 'Українською та англійською. Під час першого запуску Sesway бере мову системи, а змінити її можна в налаштуваннях.'],
     ],
   },
