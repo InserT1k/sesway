@@ -44,9 +44,9 @@ jobs:
           # A throwaway local account on this runner for the Windows case.
           $password = 'Sw-' + [guid]::NewGuid().ToString('N').Substring(0,20) + '!7'
           Write-Host "::add-mask::$password"
-          net user sesway-check $password /add | Out-Null
-          net localgroup 'Remote Desktop Users' sesway-check /add | Out-Null
-          $env:SESWAY_WINDOWS_USER = "$env:COMPUTERNAME\sesway-check"
+          New-LocalUser -Name sesway-check -Password (ConvertTo-SecureString $password -AsPlainText -Force) | Out-Null
+          Add-LocalGroupMember -Group 'Remote Desktop Users' -Member sesway-check
+          $env:SESWAY_WINDOWS_USER = 'sesway-check'
           $env:SESWAY_WINDOWS_PASSWORD = $password
           $check = Start-Process artifacts/rdp-check/LinuxServers.exe -ArgumentList 'artifacts/rdp-servers' -PassThru
           if (!$check.WaitForExit(900000)) { $check.Kill(); Write-Host '::error::RDP check timed out' }
