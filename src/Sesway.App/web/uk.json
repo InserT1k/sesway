@@ -3,7 +3,7 @@
   "recover": "Дані пошкоджено. Відкласти файл і відновити резервну копію? Якщо копії немає, відкриється порожня робоча область.",
   "runtime": "Не вдалося запустити WebView2. Повторно розпакуйте повну збірку Sesway у локальну теку.",
   "startup": "Не вдалося запустити Sesway. Перевірте версію програми, доступ до файлів та WebView2.",
-  "closeOne": "Закрити сесію та скасувати передачі?",
+  "closeOne": "Закрити сесію?",
   "failed": "Операція не вдалася. Перевірте доступ, вільне місце та з’єднання.",
   "cancelled": "Скасовано",
   "authFailed": "Сервер відхилив вхід. Перевірте користувача й спосіб входу.",
@@ -910,5 +910,15 @@
   "ansibleRun": "Запустити",
   "ansibleEmpty": "Тут немає SSH-профілів.",
   "ansibleNoControl": "Ansible потребує Linux або macOS. Встановіть WSL або додайте SSH-профіль сервера з Ansible.",
-  "ansibleMissing": "Ansible тут не встановлено. Ubuntu/Debian: sudo apt install ansible · Fedora: sudo dnf install ansible · macOS: brew install ansible"
+  "ansibleMissing": "Ansible тут не встановлено. Ubuntu/Debian: sudo apt install ansible · Fedora: sudo dnf install ansible · macOS: brew install ansible",
+  "closeSession": "Закрити сесію",
+  "closeTransfers": "Передачі файлів, що тривають ({0}), буде зупинено.",
+  "minutesShort": "хв",
+  "hoursShort": "год",
+  "profileIcon": "Іконка й колір",
+  "iconHint": "Видно в списку профілів і на вкладці",
+  "color.accent": "Зелений",
+  "color.code": "Синій",
+  "color.warning": "Жовтий",
+  "color.error": "Червоний"
 }
