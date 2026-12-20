@@ -31,7 +31,7 @@ internal sealed class Host(Gtk.Application application)
     private Dictionary<string,string> uk = [], en = [];
     private JsonElement palette;
     private bool exiting, confirmingExit, loaded;
-    private string Text(string key) => (store?.Current.Language == "en" ? en : uk).GetValueOrDefault(key,key);
+    public string Text(string key) => (store?.Current.Language == "en" ? en : uk).GetValueOrDefault(key,key);
     public string Local { get; private set; } = "";
 
     public void Present() => window?.Present();
