@@ -1,5 +1,5 @@
 import { el,button,input,t,call,confirmAction,state,filterMenu } from './ui.js';
-import { sheet,choice,task,remote,target } from './workbench.js';
+import { sheet,choice,task,remote,target,emptyList } from './workbench.js';
 import { logs } from './liveLogs.js';
 import { documentEditor } from './editor.js';
 import { approveProduction } from './workbench.js';
@@ -184,7 +184,8 @@ export function guard(tab) {
     const selected = kind.value;
     host.value = status.textContent = '';
     fields.replaceChildren();
-    if (selected === 'create') fields.append(user,key);
+    if (selected === 'create') fields.append(el('label','',L('Ім’я нового користувача','New user name'),user),
+      el('label','',L('Відкритий ключ Ed25519','Ed25519 public key'),key));
     if (selected === 'ufw') fields.append(row(web,L('Дозволити TCP 80 та 443 для всіх','Allow TCP 80 and 443 from anywhere')));
     description.textContent = ({
       create:L('Новий локальний користувач без sudo і пароля. Потрібен відкритий ключ Ed25519. Права домашньої теки та .ssh 700, authorized_keys 600. Наявні записи не змінюються.','Create a local user without sudo or password. Requires an Ed25519 public key. Home and .ssh mode 700, authorized_keys 600. Existing accounts are never replaced.'),
@@ -220,7 +221,8 @@ export function guard(tab) {
   kind.onchange = change;
   change();
   ui.content.append(el('div','resourceBody',el('h3','','Debian / Ubuntu · OpenSSH'),description,fields,
-    el('p','warning',warning),preview,el('label','',tab.profile.host,host),status));
+    el('p','warning',warning),preview,
+    el('label','',el('span','',L('Для підтвердження введіть адресу сервера ','To confirm, type the server address '),el('strong','mono',tab.profile.host)),host),status));
   ui.bottom.append(el('span','grow hint',L('Зміни лише після підтвердження','Changes require confirmation')),apply);
 }
 
@@ -290,7 +292,7 @@ export function admin(tab) {
     extras.replaceChildren();
     if (action === 'linuxTimers') extras.append(button('crontab -e',() => cronEditor(tab,load),'Pencil'));
     if (action === 'linuxAccounts') {
-      const user = input('wslLogin'), group = input('group');
+      const user = input('wslLogin'), group = input(L('Група Linux','Linux group'));
       const update = async kind => {
         const name = user.value.trim(), value = group.value.trim();
         if (!await confirmAction('gpasswd · '+kind,[target(tab),name,value].join(' · '),'execute')) return;
@@ -312,7 +314,12 @@ export function admin(tab) {
     });
   }
   filter.oninput = () => { limit = 100; render(); };
-  section.onchange = () => { filter.value = ''; load(); };
+  section.onchange = () => {
+    filter.value = '';
+    filter.placeholder = section.value === 'linuxProcesses' ? L('Пошук за PID, назвою чи станом','Search by PID, name or state') : L('Пошук у списку','Search the list');
+    filter.setAttribute('aria-label',filter.placeholder);
+    load();
+  };
   load();
 }
 
@@ -326,7 +333,7 @@ export function databasePorts(tab) {
   },'Plus','primary');
   const body = el('div','serviceList');
   ui.toolbar.append(pick,open,button('refresh',() => load(),'RefreshCw'));
-  ui.content.append(el('p','auditNote warning',t('portHint')),body);
+  ui.content.append(el('p','auditNote hint',t('portHint')),body);
   window.addEventListener('session',({detail}) => {
     if (detail.kind === 'portsClosed') body.replaceChildren();
   },{signal:ui.signal});
@@ -342,7 +349,7 @@ export function databasePorts(tab) {
           button('copyText',() => call('copy',{text:address}),'Copy','icon'),
           button('close',() => load('close',item.local),'X')));
       }
-      if (!ports.length) body.append(hint(t('noResources')));
+      if (!ports.length) body.append(emptyList('Database',t('portsEmpty'),t('portsEmptyHint')));
     } catch (e) { ui.message(t(e)); }
     finally { ui.toolbar.inert = body.inert = false; }
   }
@@ -362,7 +369,7 @@ export function database(tab) {
   ui.content.append(el('div','resourceBody',hint(t('dbRights')),input,out));
   db.onchange = () => { input.value = db.value === 'redis' ? 'PING' : 'SELECT 1;'; out.textContent = ''; };
   db.onchange();
-  ui.toolbar.append(db,button('execute',async () => {
+  const execute = button('execute',async () => {
     const value = input.value.trim(),kind = db.value;
     if (!value || !await confirmAction(kind,target(tab)+'\n'+value,'execute')) return;
     await perform(async signal => {
@@ -371,7 +378,10 @@ export function database(tab) {
       const result = await remote(tab,{action:'linuxQuery',kind,value},signal);
       out.textContent = (result.truncated ? '…\n' : '')+(result.text || t('saved'));
     },true);
-  },'Play','primary'));
+  },'Play','primary');
+  execute.title += ' · Ctrl+Enter';
+  input.onkeydown = event => { if (event.ctrlKey && event.key === 'Enter') { event.preventDefault(); execute.click(); } };
+  ui.toolbar.append(db,execute);
 }
 
 function cronEditor(tab,refresh) {

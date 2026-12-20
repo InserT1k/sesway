@@ -72,13 +72,27 @@ function inventory(tab,context) {
   const perform = task(ui);
   const kind = choice('dockerInventory',[['images','Images'],['volumes','Volumes'],['networks','Networks'],['disk','Disk'],['compose','Compose']]);
   const data = collection(ui,'filterResources');
+  // Docker prints a table: an upper-case header, then columns padded with spaces. Show it as one.
+  const head = el('div','inventoryRow inventoryHead');
+  ui.content.prepend(head);
   ui.toolbar.append(kind,data.query,button('refresh',load,'RefreshCw'));
+  const cells = line => line.trim().split(/\s{2,}/);
   function load() {
     data.clear();
+    head.replaceChildren();
     perform(async signal => {
       const result = await remote(tab,{action:'dockerInventory',context,kind:kind.value},signal);
       if (signal.aborted) return;
-      data.show(lines(result.text).map(line => ({text:line,view:() => el('div','serviceRow mono',line)})));
+      const rows = lines(result.text);
+      const header = rows.length && /^[A-Z][A-Z0-9 ()/_-]*$/.test(rows[0].trim()) ? cells(rows.shift()) : [];
+      const width = Math.max(header.length,...rows.map(r => cells(r).length),1);
+      for (const node of [head,ui.content]) node.style.setProperty('--columns',width);
+      head.replaceChildren(...header.map(name => el('span','cut',name)));
+      data.show(rows.map(line => ({text:line,view:() => el('div','serviceRow inventoryRow mono',...cells(line).map(value => {
+        const cell = el('span','cut',value);
+        cell.title = value;
+        return cell;
+      }))})));
     });
   }
   kind.onchange = load;
@@ -380,7 +394,7 @@ function operationPanel(tab,title,context,fields,make) {
   const ui = sheet(tab,title,'Boxes',context);
   const perform = task(ui);
   const out = el('pre');
-  ui.content.append(el('div','resourceBody',out));
+  ui.content.append(el('div','resourceBody',el('p','hint',t('operationHint')),out));
   const run = button('execute',async () => {
     const request = make();
     const detail = [target(tab),context,request.kind,request.name,request.value].join('\n');

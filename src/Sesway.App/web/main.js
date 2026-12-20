@@ -92,10 +92,15 @@ async function edit(profile = {},preset = '') {
   add(fields,'name');
   // The profile's icon sits in front of its name; a click opens the icon grid.
   let look = null;
+  let protocolNow = null;
+  // Until an icon is picked, the button shows the default icon of the chosen protocol and name.
+  const draft = () => protocolNow ? { ...profile,name:controls.name.value,
+    rdp:protocolNow === 'rdp' ? profile.rdp || {} : null,vnc:protocolNow === 'vnc' ? profile.vnc || {} : null,
+    wsl:protocolNow === 'wsl' ? profile.wsl || {} : null,powerShell:protocolNow.endsWith('PS') ? profile.powerShell || {} : null } : profile;
   const lookButton = el('button','lookButton');
   const showLook = () => {
     const style = look || profileStyle(profile);
-    const symbol = icon(glyph(profile,style));
+    const symbol = icon(glyph(draft(),style));
     symbol.style.color = tint(style);
     lookButton.replaceChildren(symbol);
   };
@@ -103,13 +108,14 @@ async function edit(profile = {},preset = '') {
   lookButton.title = t('profileIcon');
   lookButton.setAttribute('aria-label',t('profileIcon'));
   lookButton.onclick = async () => {
-    const picker = stylePicker(profile,look || profileStyle(profile));
+    const picker = stylePicker(draft(),look || profileStyle(profile));
     if (await modal('profileIcon',[picker.node],[['cancel',''],['ok','ok','primary']],picker.node.querySelector('input:checked')) === 'ok') {
       look = picker.value();
       showLook();
     }
   };
   showLook();
+  controls.name.addEventListener('input',showLook);
   const nameRow = el('div','nameRow');
   controls.name.replaceWith(nameRow);
   nameRow.append(lookButton,controls.name);
@@ -237,6 +243,8 @@ async function edit(profile = {},preset = '') {
   const vncRoute = el('label','wide',t('vncVia'),vncVia,el('small','hint',t('vncViaHint')));
   advanced.append(vncOptions);
   function toggleProtocol() {
+    protocolNow = kind.value;
+    showLook();
     controls.auth.onchange();
     remote.hidden = options.domain.parentElement.hidden = kind.value !== 'rdp';
     options.screen.parentElement.hidden = !options.external.checked;
@@ -708,13 +716,13 @@ async function preferences(section = "general") {
     el('label','row',pasteGuard,t('pasteProtection') + (pasteGuard.disabled ? ' · ' + t('managedPolicy') : '')),
     updateToggle(policy)),
     vault:await securityPane(policy),
-    known:el('div','stack',el('h3','',t('known')),button('knownImport',async () => {
+    known:el('div','stack',el('div','row',button('knownImport',async () => {
       if (!await confirmAction('knownImport',t('importWarning'),'import')) return;
       const before = Object.keys(state.hosts).length;
       await update('knownImport');
       known();
       hosts.prepend(el('p','accent',t('imported')+' · '+(Object.keys(state.hosts).length-before)));
-    },'Import'),hosts),
+    },'Import')),hosts),
     about:el('div','stack',el('p','','Sesway ' + build.version + ' · ' + t(build.signature)),
       el('p','','Copyright © 2026 Dmytro Kulish'),el('p','hint',t('licenseNotice')),
       el('div','row',el('code','grow cut',repository),button('copyLink',() => call('copy',{ text:repository }),'Copy','icon')),
@@ -722,7 +730,7 @@ async function preferences(section = "general") {
       ...(system.offlineUpdate ? [el('h3','',t('offlineUpdate')),build.signature === 'signed' ? updateActions : el('p','hint',t('updateSigned'))] : []))
   };
   const menu = el('div','segments');
-  const panel = el('div','options');
+  const panel = el('div','options settingsPanel');
   function show(key) {
     panel.replaceChildren(pages[key]);
     for (const b of menu.children) b.classList.toggle('chosen',b.dataset.page === key);
@@ -943,7 +951,7 @@ async function editBindings() {
     };
     return el('label','row binding',t(name),field);
   });
-  await modal('bindings',[el('p','hint',t('shortcutHint')),feedback,...fields],
+  await modal('bindings',[el('p','hint',t('shortcutHint')),feedback,el('div','bindingGrid',...fields)],
     [['cancel',''],['save','save','primary']],null,async () => {
       await settings({ bindings:current });
       return true;

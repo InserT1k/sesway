@@ -1,4 +1,4 @@
-import { el,button,input,t,call,confirmAction,modal } from './ui.js';
+import { el,button,input,t,state,call,confirmAction,modal } from './ui.js';
 import { sheet,choice,target,approveProduction } from './workbench.js';
 import { logs } from './liveLogs.js';
 import { mirror } from './broadcast.js';
@@ -24,11 +24,19 @@ function detect(name,text) {
   })[lower.split('.').pop()] || (Object.hasOwn(syntax,lower.split('.').pop()) ? lower.split('.').pop() : 'text/plain');
 }
 
+// 1 рядок, 2 рядки, 5 рядків; 1 line, 2 lines.
+function lineCount(n) {
+  if (state.language !== 'uk') return n+' '+(n === 1 ? 'line' : 'lines');
+  const tens = n % 100, ones = n % 10;
+  return n+' '+(ones === 1 && tens !== 11 ? 'рядок' : ones >= 2 && ones <= 4 && (tens < 12 || tens > 14) ? 'рядки' : 'рядків');
+}
+
 const prefs = { size:14,tab:2,wrap:false,numbers:true,spaces:true,brackets:false };
 try { Object.assign(prefs,JSON.parse(localStorage.getItem('editorPrefs') || '{}')); } catch { }
 
 export async function documentEditor(tab,{ name,title,load,write,create = false,composer = false,config = false }) {
-  const ui = sheet(tab,composer ? 'compose' : config ? 'editConfig' : 'editFile','FileCode2',title);
+  // The header already names the session, so a command shows no second copy of it.
+  const ui = sheet(tab,composer ? 'compose' : config ? 'editConfig' : 'editFile','FileCode2',composer ? '' : title);
   const box = el('div','editorBox');
   const status = el('span','grow cut');
   const mode = choice('languageMode',Object.entries(syntax));
@@ -89,7 +97,7 @@ export async function documentEditor(tab,{ name,title,load,write,create = false,
     const doc = editor.state.doc;
     const line = doc.lineAt(pos);
     status.textContent = [dirty ? '● '+t('unsaved') : '',snapshot?.bom ? 'UTF-8 BOM' : 'UTF-8',
-      snapshot?.mode,line.number+':'+(pos-line.from+1),doc.lines+' '+t('lines')].filter(Boolean).join('   ·   ');
+      snapshot?.mode,line.number+':'+(pos-line.from+1),lineCount(doc.lines)].filter(Boolean).join('   ·   ');
     status.classList.toggle('warning',dirty);
     save.disabled = working || !snapshot || !(dirty || create || composer);
     local.disabled = working || !snapshot;
@@ -358,7 +366,7 @@ export function compose(tab,initial,onSent) {
 
 export function library(tab) {
   const ui = sheet(tab,'library','BookOpen');
-  const filter = input('filterResources');
+  const filter = input('searchCommands');
   filter.className = 'grow';
   const list = el('div','serviceList');
   const examples = [

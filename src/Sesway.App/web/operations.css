@@ -239,3 +239,37 @@ dialog:has(.logList) form { height:100%; gap:12px; }
 #files .fileActions > button:first-child { margin-right:6px; }
 #files td.size { text-align:right; font-variant-numeric:tabular-nums; color:var(--text-secondary); }
 .toolSeparator { width:1px; height:20px; background:var(--border-subtle); margin:0 2px; flex:none; }
+/* SSH tunnels: kind switch, the route in reading order, preview and one button. */
+.tunnelTools { display:grid; gap:10px; padding-block:12px; }
+.kindSwitch { display:flex; width:max-content; gap:2px; padding:3px; background:var(--surface-1); border:1px solid var(--line); border-radius:9px; }
+.kindSwitch button { height:28px; padding:0 14px; border:0; border-radius:6px; color:var(--text-secondary); }
+.kindSwitch button:hover { color:var(--text-primary); background:var(--surface-3); }
+.workTools .kindSwitch button.chosen,.kindSwitch button.chosen:hover { color:var(--accent); background:var(--selection-bg); font-weight:600; }
+.tunnelForm { display:grid; max-width:760px; grid-template-columns:minmax(120px,170px) auto minmax(150px,1fr) auto minmax(90px,120px); align-items:end; gap:8px; }
+.tunnelForm label { font-size:12px; gap:5px; }
+.tunnelForm input { width:100%; }
+.tunnelArrow,.tunnelColon { display:flex; align-items:center; justify-content:center; height:34px; color:var(--text-secondary); }
+.tunnelArrow svg { width:16px; height:16px; }
+.tunnelForm:has(label[hidden]) { grid-template-columns:minmax(120px,170px); }
+.tunnelActions { gap:12px; min-width:0; }
+.tunnelActions > label.row { font-size:13px; gap:7px; align-items:center; white-space:nowrap; color:var(--text-primary); }
+.tunnelPreview { font-size:12px; color:var(--text-secondary); min-width:0; }
+.listHeading { padding:10px 16px 2px; font-size:12px; font-weight:600; color:var(--text-secondary); }
+.listHeading button.icon { width:28px; height:28px; }
+.serviceRow.running .glyph { color:var(--accent); }
+.serviceRow:not(.running) .glyph { color:var(--text-secondary); background:var(--surface-3); }
+.serviceRow strong.mono { font-size:13px; }
+@media (max-width:760px) {
+  .tunnelActions { flex-wrap:wrap; }
+  .tunnelPreview { flex-basis:100%; }
+}
+@media (max-width:560px) {
+  .tunnelForm { grid-template-columns:minmax(0,1fr) auto minmax(0,1fr); }
+  .tunnelForm > label:last-child { grid-column:1/-1; }
+  .tunnelForm .tunnelColon { display:none; }
+}
+/* Docker images, volumes and the rest: real columns instead of space-padded text. */
+.inventoryRow { display:grid; grid-template-columns:repeat(var(--columns,1),minmax(0,1fr)); gap:12px; }
+.inventoryHead { position:sticky; top:0; z-index:1; padding:8px 16px; font-size:11px; font-weight:600; letter-spacing:.3px; color:var(--text-secondary); background:var(--surface-1); border-bottom:1px solid var(--border-subtle); }
+.inventoryHead:empty { display:none; }
+.serviceRow.inventoryRow { font-size:12px; }

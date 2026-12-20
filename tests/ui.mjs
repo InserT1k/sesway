@@ -284,6 +284,12 @@ try {
   await dismiss();
   await dismiss();
   await openTool('SSH-тунелі');
+  // The route reads left to right and the preview follows the fields.
+  await page.locator('dialog[open] .kindSwitch button[aria-pressed=true]').getByText('Local',{exact:true}).waitFor();
+  await page.locator('dialog[open] .tunnelPreview').getByText('127.0.0.1:15432 → 127.0.0.1:5432').waitFor();
+  await page.locator('dialog[open] .kindSwitch').getByText('SOCKS5',{exact:true}).click();
+  assert.ok(await page.locator('dialog[open] .tunnelForm label').nth(1).isHidden());
+  await page.locator('dialog[open] .logEmpty').getByText('Тунелів ще немає').waitFor();
   await dismiss();
   await openTool('Бібліотека команд');
   await page.getByText('docker system df -v').waitFor();
