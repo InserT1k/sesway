@@ -150,7 +150,7 @@ export function transfers(tab, refresh) {
     items.scrollTop = 0;
   }
 
-  return { panel,badge,progress,pick,update,async dropped(batch) {
+  return { panel,badge,progress,pick,update,active:() => [...jobs.values()].filter(job => !job.finished).length,async dropped(batch) {
     const folder = tab.path;
     if (await confirmAction('upload',target(tab)+' '+folder+'\n'+batch.map(f => f.name).join('\n'),'continue'))
       enqueue(batch,null,folder);
