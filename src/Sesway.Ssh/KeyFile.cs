@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using Renci.SshNet.Security;
 using System.Text;
 using Renci.SshNet;
 using Renci.SshNet.Common;
@@ -86,3 +87,13 @@ public static class KeyFile
 
 // The key file is fine, but SSH.NET cannot use its type (DSA, FIDO security keys and the like).
 public sealed class KeyTypeException() : IOException("keyUnsupported");
+
+// A private key as Sesway offers it to servers. RSA signs only with SHA-2 (rsa-sha2-512, then
+// rsa-sha2-256), as agent keys already do: SHA-1 "ssh-rsa" signatures are refused by system crypto
+// policies such as Fedora's, and SSH.NET used them whenever a server did not list its signature
+// algorithms, which failed before the server was even asked. Legacy profiles keep ssh-rsa.
+public sealed class OfferedKey(IPrivateKeySource key, bool legacy) : IPrivateKeySource
+{
+    public IReadOnlyCollection<HostAlgorithm> HostKeyAlgorithms { get; } =
+        legacy ? key.HostKeyAlgorithms : key.HostKeyAlgorithms.Where(a => a.Name != "ssh-rsa").ToArray();
+}

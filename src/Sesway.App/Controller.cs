@@ -157,7 +157,7 @@ internal sealed class Controller(Store store, string local, Action<object> send,
         RdpFailure { Certificate: true } => "rdpCertificateRefused",
         RdpFailure { Timeout: true } => "rdpTimeout",
         IOException { Message: "rdpFailed" } => "rdpFailed",
-        IOException { Message: "keyFailed" or "keyPassphrase" or "keyPublic" or "keyUnsupported" } => e.Message,
+        IOException { Message: "keyFailed" or "keyPassphrase" or "keyPublic" or "keyUnsupported" or "keySignature" } => e.Message,
         FileNotFoundException { FileName: "sshKey" } => "keyMissing",
         SshAuthenticationException => "authFailed",
         SshPassPhraseNullOrEmptyException => "keyFailed",
@@ -1288,7 +1288,7 @@ internal sealed class Controller(Store store, string local, Action<object> send,
         using AuthenticationMethod auth = profile.Auth switch
         {
             "agent" => new PrivateKeyAuthenticationMethod(profile.User, agent!),
-            "key" or "managed" => new PrivateKeyAuthenticationMethod(profile.User, key!),
+            "key" or "managed" => new PrivateKeyAuthenticationMethod(profile.User, new OfferedKey(key!,profile.Legacy)),
             "interactive" => new KeyboardInteractiveAuthenticationMethod(profile.User),
             _ => new PasswordAuthenticationMethod(profile.User, await Secret("password"))
         };
@@ -1334,6 +1334,8 @@ internal sealed class Controller(Store store, string local, Action<object> send,
             return session;
         }
         catch (SshAuthenticationException) { rejected[profile.Id] = 0; throw; }
+        // The key opened, but the system refused to sign with it (a crypto policy that forbids SHA-1).
+        catch (System.Security.Cryptography.CryptographicException e) when (key != null) { throw new IOException("keySignature",e); }
     }
 
     private async Task<object?> Transfer(string id, Tab tab, string op, JsonElement message)

@@ -100,4 +100,26 @@ public class KeyFileTests
         }
         finally { Directory.Delete(folder,true); }
     }
+
+    private sealed class Algorithms(params string[] names) : IPrivateKeySource
+    {
+        public IReadOnlyCollection<Renci.SshNet.Security.HostAlgorithm> HostKeyAlgorithms { get; } =
+            names.Select(n => (Renci.SshNet.Security.HostAlgorithm)new Named(n)).ToArray();
+    }
+
+    private sealed class Named(string name) : Renci.SshNet.Security.HostAlgorithm(name)
+    {
+        public override byte[] Data => [];
+        public override byte[] Sign(byte[] data) => throw new NotSupportedException();
+        public override bool VerifySignature(byte[] data, byte[] signature) => false;
+    }
+
+    [Fact]
+    public void RsaKeysSignOnlyWithSha2UnlessTheProfileIsLegacy()
+    {
+        var rsa = new Algorithms("rsa-sha2-512","rsa-sha2-256","ssh-rsa");
+        Assert.Equal(["rsa-sha2-512","rsa-sha2-256"],new OfferedKey(rsa,false).HostKeyAlgorithms.Select(a => a.Name));
+        Assert.Equal(3,new OfferedKey(rsa,true).HostKeyAlgorithms.Count);
+        Assert.Equal(["ssh-ed25519"],new OfferedKey(new Algorithms("ssh-ed25519"),false).HostKeyAlgorithms.Select(a => a.Name));
+    }
 }
