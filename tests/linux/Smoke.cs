@@ -186,6 +186,12 @@ internal static class Smoke
 
     private static async Task EmbeddedRdp(Host host, CancellationToken token)
     {
+        // A server may send Demand Active in the middle of a session; the client must start a new
+        // activation for it instead of ending the session.
+        static byte[] Share(ushort type) => [3,0,0,21, 2,0xF0,0x80, 0x68,0,1,3,0xEB,0x70, 8, 8,0,(byte)type,0, 0xEA,3,0,0];
+        Check(Sesway.Remote.RemoteDesktop.IsDemandActive(Share(0x11)) && !Sesway.Remote.RemoteDesktop.IsDemandActive(Share(0x16))
+            && !Sesway.Remote.RemoteDesktop.IsDemandActive(Share(0x17)) && !Sesway.Remote.RemoteDesktop.IsDemandActive([0x04,0x80,0x05]),
+            "rdp mid-session Demand Active recognised");
         using var server = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("/usr/bin/freerdp-shadow-cli3",
             ["/port:13389","-auth","/sec:tls"]) { RedirectStandardOutput = true, RedirectStandardError = true })!;
         try

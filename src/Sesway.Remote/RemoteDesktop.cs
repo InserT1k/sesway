@@ -303,6 +303,13 @@ public sealed class RemoteDesktop : IAsyncDisposable
             while (true)
             {
                 var (action,payload) = await framed.ReadPdu(stop);
+                if (IsDemandActive(payload))
+                {
+                    // Some servers (FreeRDP's shadow server among them) start a new activation without
+                    // a Deactivate All first, which the active stage refuses to decode.
+                    await Reactivate(stop,payload);
+                    continue;
+                }
                 ActiveStageOutputIterator outputs;
                 lock (stage) outputs = active.Process(image,action,payload);
                 if (!await Handle(outputs,stop)) return;
@@ -383,12 +390,23 @@ public sealed class RemoteDesktop : IAsyncDisposable
     }
 
     // The server changed the desktop (for example after a resize): run the activation again.
-    private async Task Reactivate(CancellationToken token)
+    private async Task Reactivate(CancellationToken token, byte[]? demandActive = null)
     {
         ConnectionActivationSequence sequence;
         lock (stage) sequence = active.CreateConnectionActivation();
         {
             var buffer = WriteBuf.New();
+            if (demandActive != null)
+            {
+                buffer.Clear();
+                var written = sequence.Step(demandActive,buffer);
+                if (written.Size.IsSome())
+                {
+                    var reply = new byte[(int)written.Size.Get()];
+                    buffer.ReadIntoBuf(reply);
+                    await framed.Write(reply);
+                }
+            }
             while (sequence.State.Type != ConnectionActivationStateType.Finalized)
                 await Connection.SingleSequenceStep(sequence,buffer,framed,token);
             var done = sequence.State.Finalized;
@@ -408,6 +426,21 @@ public sealed class RemoteDesktop : IAsyncDisposable
         }
         Interlocked.Increment(ref version);
         Changed?.Invoke();
+    }
+
+    // A slow-path Share Control PDU of type Demand Active: TPKT, X.224 data, MCS Send Data
+    // Indication, then the share control header (totalLength, pduType).
+    public static bool IsDemandActive(ReadOnlySpan<byte> frame)
+    {
+        if (frame.Length < 7 || frame[0] != 3 || frame[4] != 2 || frame[5] != 0xF0 || frame[6] != 0x80) return false;
+        var at = 7;
+        if (frame.Length < at + 6 || frame[at] >> 2 != 26) return false;
+        at += 6; // MCS type, initiator, channel id, priority and segmentation
+        if (frame.Length <= at) return false;
+        at += (frame[at] & 0x80) != 0 ? 2 : 1; // PER length
+        if (frame.Length < at + 4) return false;
+        var type = frame[at + 2] | frame[at + 3] << 8;
+        return (type & 0x0F) == 1;
     }
 
     // Copies the whole desktop image when it changed since the given version.
