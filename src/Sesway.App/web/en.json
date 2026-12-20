@@ -846,5 +846,6 @@
   "manual.macos": "Manually and with the system lock only",
   "localShellShort.macos": "Shell on this Mac",
   "thisPC.linux": "This computer",
+  "full.linux": "Large window",
   "thisPC.macos": "This Mac"
 }

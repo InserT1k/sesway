@@ -846,5 +846,6 @@
   "manual.macos": "Лише вручну та разом із блокуванням системи",
   "localShellShort.macos": "Оболонка на цьому Mac",
   "thisPC.linux": "Цей комп’ютер",
+  "full.linux": "Велике вікно",
   "thisPC.macos": "Цей Mac"
 }
