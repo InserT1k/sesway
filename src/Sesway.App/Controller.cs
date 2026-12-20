@@ -245,7 +245,7 @@ internal sealed class Controller(Store store, string local, Action<object> send,
             return sharedProfiles.GetValueOrDefault(profile.Id,profile);
         }
         bool audit = op is "sudoRevoke" or "forgetSudo" or "hello" or "backupSettings" or "restoreSettings" or "copySecret" or "relay" or "writeDocument" or "folder" or "master" or "forgetSecret" or "saveSecret" or "lock" or "offlineUpdate" or "connect" or "transfer" or "manage" or "save" or "remove" or "settings" or "import"
-            or "installKey" or "renameKey" or "addAgent" or "changePhrase" or "elevate" or "export" or "importKey" or "generateKey" or "removeKey" or "rdp" or "vnc" or "forget" or "forgetRdp" or "bundle" or "broadcast";
+            or "installKey" or "renameKey" or "addAgent" or "changePhrase" or "elevate" or "export" or "ansibleExport" or "importKey" or "generateKey" or "removeKey" or "rdp" or "vnc" or "forget" or "forgetRdp" or "bundle" or "broadcast";
         string auditName = op is "connect" or "vnc" ? "disconnect" : op;
         try
         {
@@ -825,6 +825,7 @@ internal sealed class Controller(Store store, string local, Action<object> send,
                         "mremoteng" => ForeignImport.MRemoteNg(ForeignImport.ReadText(file), Environment.UserName),
                         "rdcman" => ForeignImport.Rdcman(ForeignImport.ReadText(file), Environment.UserName),
                         "json" => new SshPreview(ProfileExchange.Parse(ProfileExchange.Read(file)).Profiles, []),
+                        "ansible" => Ansible.Parse(ForeignImport.ReadText(file), Environment.UserName),
                         _ => throw new InvalidDataException()
                     });
                     break;
@@ -848,6 +849,32 @@ internal sealed class Controller(Store store, string local, Action<object> send,
                         }
                         finally { File.Delete(temp); }
                     });
+                    break;
+                case "ansibleInventory":
+                case "ansibleExport":
+                    // Profiles come from the store, never from the page, so the inventory matches what is saved.
+                    var chosen = message.GetProperty("profileIds").Deserialize<Guid[]>()!;
+                    var known = store.Current.Profiles.Concat(sharedProfiles.Values).ToArray();
+                    if (op == "ansibleInventory")
+                    {
+                        data = Ansible.Inventory(known, chosen, message.GetProperty("keyFiles").GetBoolean());
+                        break;
+                    }
+                    var inventoryText = Ansible.Inventory(known, chosen, true);
+                    var inventoryPath = desktop.SaveFile("inventory.yml");
+                    await Task.Run(() =>
+                    {
+                        var temp = inventoryPath + "." + Guid.NewGuid();
+                        try
+                        {
+                            File.WriteAllText(temp, inventoryText, new System.Text.UTF8Encoding(false));
+                            File.Move(temp, inventoryPath, true);
+                        }
+                        finally { File.Delete(temp); }
+                    });
+                    break;
+                case "ansiblePlaybook":
+                    data = desktop.OpenFile();
                     break;
                 case "save":
                     var edited = ProfileValue();
@@ -899,7 +926,7 @@ internal sealed class Controller(Store store, string local, Action<object> send,
                     break;
                 case "preference":
                     var preference = Get("name");
-                    if (preference is not ("commands" or "history" or "tunnels" or "sets" or "display" or "endpoints" or "updates"))
+                    if (preference is not ("commands" or "history" or "tunnels" or "sets" or "display" or "endpoints" or "updates" or "ansible"))
                         throw new InvalidDataException();
                     var content = Get("value");
                     await Task.Run(() => store.Update(w => w with { Preferences = new(w.Preferences){[preference]=content} }));

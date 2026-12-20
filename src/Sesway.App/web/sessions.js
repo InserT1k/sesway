@@ -648,6 +648,8 @@ window.addEventListener('session', event => {
       renderTabs();
       if (tab.term) resize(tab);
       if (active === tab) tab.term?.focus();
+      // A command prepared for this tab (Ansible) is typed once, when the shell is ready.
+      if (tab.startup) { call('input',{ id,text:tab.startup }); delete tab.startup; }
       update('load');
       break;
     case 'vncData':
