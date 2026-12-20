@@ -217,19 +217,29 @@ internal sealed class LinuxDesktop(Host host, Gtk.ApplicationWindow window, Pass
         var found = clients.Select(c => (Path: Pty.Find([c[0]]),Args: c[1..])).FirstOrDefault(c => c.Path != null);
         if (found.Path == null) throw new FileNotFoundException(null,"freerdp");
         var folder = LinuxFolders.Private(Path.Combine(local,"rdp"));
-        var temporary = Path.Combine(folder,Guid.NewGuid().ToString("N") + ".rdp");
-        File.WriteAllText(temporary,content,new UTF8Encoding(false));
-        File.SetUnixFileMode(temporary,UnixFileMode.UserRead | UnixFileMode.UserWrite);
-        var start = new ProcessStartInfo(found.Path) { UseShellExecute = false };
-        foreach (var arg in found.Args) start.ArgumentList.Add(arg);
-        start.ArgumentList.Add(temporary);
-        try
+        if (Path.GetFileName(found.Path) == "remmina")
         {
-            using var process = Process.Start(start) ?? throw new IOException();
-            // Give the client time to read the file before it is removed.
-            process.WaitForExit(3000);
+            // Remmina asks for the password and the certificate in its own windows.
+            var temporary = Path.Combine(folder,Guid.NewGuid().ToString("N") + ".rdp");
+            File.WriteAllText(temporary,content,new UTF8Encoding(false));
+            File.SetUnixFileMode(temporary,UnixFileMode.UserRead | UnixFileMode.UserWrite);
+            var start = new ProcessStartInfo(found.Path) { UseShellExecute = false };
+            foreach (var arg in found.Args) start.ArgumentList.Add(arg);
+            start.ArgumentList.Add(temporary);
+            try
+            {
+                using var process = Process.Start(start) ?? throw new IOException();
+                // Give the client time to read the file before it is removed.
+                process.WaitForExit(3000);
+            }
+            finally { File.Delete(temporary); }
+            return;
         }
-        finally { File.Delete(temporary); }
+        // FreeRDP asks for the password and the certificate decision on its terminal. Started from
+        // the desktop it has none, and started from a shell it asked there, in the wrong window.
+        // It runs on a private pseudo-terminal instead and Sesway answers each prompt with its own
+        // dialog. The password goes only to FreeRDP: never to a file, a command line or a log.
+        _ = FreeRdpSession.Start(found.Path,content,folder,new RdpPrompts(host.Text,host.Secret,host.Ask));
     }
 
     public void Reveal(string path)

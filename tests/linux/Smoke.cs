@@ -92,8 +92,46 @@ internal static class Smoke
         if (File.Exists("/usr/sbin/sshd")) await Ssh();
         else Console.WriteLine("SKIP ssh (no /usr/sbin/sshd)");
 
+        // 10. FreeRDP prompts become Sesway dialogs: a stand-in client asks the certificate question
+        //     and the password on its terminal, then fails the sign-in like a real server would.
+        await FreeRdp(local,timeout.Token);
+
         Console.WriteLine("SMOKE PASS");
         Environment.Exit(0);
+    }
+
+    private static async Task FreeRdp(string local, CancellationToken token)
+    {
+        var folder = LinuxFolders.Private(Path.Combine(local,"rdp-smoke"));
+        var client = Path.Combine(folder,"fake-freerdp");
+        var result = Path.Combine(folder,"answers");
+        File.WriteAllText(client,$$"""
+            #!/bin/bash
+            echo '[09:55:30:674] [1:2] [WARN][com.freerdp.client.x11] - [load_map_from_xkbfile]: keycode: 0x08 -> no RDP scancode found'
+            printf 'Certificate details for rdp.test:3389 (RDP-Server):\n\tCommon Name: rdp.test\n\tSubject:     CN = rdp.test\n\tIssuer:      CN = rdp.test\n\tThumbprint:  aa:bb:cc\n'
+            printf 'The above X.509 certificate could not be verified.\nDo you trust the above certificate? (Y/T/N) '
+            read -r trust
+            stty -echo; printf 'Password:        '; read -r password; stty echo; echo
+            user=$(grep -a '^username:s:' "$1" | tr -d '\r')
+            printf '%s|%s|%s' "$trust" "$password" "$user" > '{{result}}'
+            echo '[09:55:31:000] [1:2] [ERROR][com.freerdp.core] - [freerdp_set_last_error_ex]: ERRCONNECT_LOGON_FAILURE [0x00020014]'
+            exit 1
+            """.Replace("\r\n","\n"));
+        File.SetUnixFileMode(client,UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        var asked = new List<string>();
+        var secrets = new List<string>();
+        var prompts = new RdpPrompts(key => key,
+            prompt => { secrets.Add(prompt); return Task.FromResult<string?>("smoke-pass"); },
+            (heading,body,_,_) => { asked.Add(heading + "\n" + body); return Task.FromResult(true); });
+        var profile = new Profile("rdp","rdp.test",@"LAB\tester",3389,Rdp: new Rdp());
+        var rdp = profile.Rdp!.Render(profile);
+        await FreeRdpSession.Start(client,rdp,folder,prompts).WaitAsync(token);
+        var answers = File.ReadAllText(result);
+        Check(answers == @"Y|smoke-pass|username:s:LAB\tester","FreeRDP prompts answered (" + answers.Replace("smoke-pass","***") + ")");
+        Check(asked.Count == 2 && asked[0].StartsWith("rdpCertificate\nrdpClientUnverified") && asked[0].Contains("rdpFingerprint: aa:bb:cc")
+            && asked[1] == "rdpClientTitle\nrdpClientLogon","FreeRDP certificate and error dialogs (" + string.Join(" / ",asked).Replace('\n',' ') + ")");
+        Check(secrets.SequenceEqual([@"rdpClientPassword"]),"FreeRDP password dialog");
+        Check(!Directory.EnumerateFiles(folder,"*.rdp").Any(),"FreeRDP .rdp file removed");
     }
 
     private static async Task Ssh()
