@@ -516,11 +516,13 @@ async function prompt(tab, kind, data) {
   if (tab.profile.rdp) {
     if (data.pinned) body.push(el('p','accent',t('rdpVerified')));
     if (data.unavailable) body.push(el('p','warning',t('rdpUnavailable')));
+    if (data.switched) body.push(el('p','warning',t('rdpNlaSwitched')));
     body.push(el('p','hint',t(canSave ? 'rdpSaveHint' : 'rdpOnceHint')));
   }
   // RDP only: skip this dialog from now on and type the password on the server's own sign-in screen.
+  // Not offered when the server accepts only NLA: it has no sign-in screen to type it on.
   const onServer = input('rdpServerSignInAsk','','checkbox');
-  if (tab.profile.rdp && tab.profile.id && !tab.profile.shared) {
+  if (tab.profile.rdp && tab.profile.id && !tab.profile.shared && !data?.nla) {
     body.push(el('label','row',onServer,t('rdpServerSignInAsk')));
     onServer.onchange = () => {
       field.disabled = onServer.checked;
