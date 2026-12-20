@@ -36,7 +36,7 @@ Everything is on the [Releases](https://github.com/InserT1k/sesway/releases) pag
 | System | Package | Requirements |
 | --- | --- | --- |
 | Windows | MSI, portable ZIP | Windows 10 or 11 x64, build 19041 or later |
-| Linux | apt repository, `.deb`, portable `.tar.gz` (x86-64 and ARM64) | GTK 4.10+ and WebKitGTK 6: Ubuntu 24.04+, Debian 13+, Fedora 39+ |
+| Linux | apt and dnf repositories, `.deb`, `.rpm`, portable `.tar.gz` (x86-64 and ARM64) | GTK 4.10+ and WebKitGTK 6: Ubuntu 24.04+, Debian 13+, Fedora 39+ |
 | macOS | `.dmg`, one app for Apple Silicon and Intel | macOS 13 or later |
 
 ### Windows
@@ -59,7 +59,14 @@ sudo curl -fsSLo /etc/apt/sources.list.d/sesway.sources https://sesway.com/apt/s
 sudo apt update && sudo apt install sesway
 ```
 
-Key fingerprint: `5179 C9D8 5997 F2A3 2A0E  AB73 F692 E54B 1BC2 C0C5`. A `.deb` installed by hand (`sudo apt install ./sesway_VERSION_amd64.deb`) adds the same repository. On other distributions unpack the `.tar.gz` and run `./sesway`.
+On Fedora, install from the dnf repository; `sudo dnf upgrade` then updates Sesway too:
+
+```sh
+sudo curl -fsSLo /etc/yum.repos.d/sesway.repo https://sesway.com/rpm/sesway.repo
+sudo dnf install sesway
+```
+
+Both repositories are signed with the same key, fingerprint `5179 C9D8 5997 F2A3 2A0E  AB73 F692 E54B 1BC2 C0C5`; dnf shows it once and asks to import it. A `.deb` or `.rpm` installed by hand (`sudo apt install ./sesway_VERSION_amd64.deb`, `sudo dnf install ./sesway-VERSION-1.x86_64.rpm`) adds the same repository. On other distributions unpack the `.tar.gz` and run `./sesway`.
 
 RDP opens in FreeRDP or Remmina. The .deb adds an AppArmor profile so the WebKitGTK sandbox works on Ubuntu 24.04; the portable archive needs the same profile there (`packaging/linux/apparmor-sesway` with your path).
 

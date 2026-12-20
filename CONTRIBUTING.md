@@ -47,7 +47,7 @@ dotnet publish src/Sesway.Linux -c Release -o artifacts/linux
 ./artifacts/linux/sesway
 ```
 
-`scripts/package-linux.sh VERSION artifacts/linux artifacts/linux-packages` makes the `.deb` and `.tar.gz`.
+`scripts/package-linux.sh VERSION artifacts/linux artifacts/linux-packages` makes the `.deb`, `.rpm` and `.tar.gz` (needs `dpkg-deb` and `rpmbuild`; on Ubuntu `sudo apt install rpm`).
 
 On macOS (Xcode 26.0 and the .NET `macos` workload; `Sesway.Mac` is not part of `Sesway.slnx`):
 

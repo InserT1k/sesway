@@ -21,7 +21,7 @@ Sesway вже поділено на дві частини:
 | Біометрія | Windows Hello | — | Touch ID (LocalAuthentication) |
 | RDP | вбудований клієнт Windows | FreeRDP або Remmina окремим вікном | Windows App (Microsoft) або FreeRDP окремим вікном |
 | Політики | реєстр і `%ProgramData%` | `/etc/sesway/policy.json` | профіль конфігурації (MDM) або `/Library/Application Support/Sesway` |
-| Пакет | MSI, ZIP | .deb, .tar.gz, apt (x64 і arm64; далі Flatpak) | .dmg з .app (x64 + arm64) |
+| Пакет | MSI, ZIP | .deb, .rpm, .tar.gz, apt, dnf (x64 і arm64; далі Flatpak) | .dmg з .app (x64 + arm64) |
 
 Інтерфейс питає оболонку, що вона вміє (`platform`), і ховає те, чого немає: WSL, Windows Hello, захист від захоплення екрана, запуск PowerShell від адміністратора, оновлення MSI, вбудований RDP.
 
@@ -48,7 +48,8 @@ Sesway вже поділено на дві частини:
 5. ✅ Менший пакет: часткове обрізання (trimming) бібліотек .NET у збірці CI (`-p:SeswayTrim=true`), 34 МБ замість 86 МБ, .deb 11 МБ замість 31 МБ. Автотест Linux запускається на обрізаній збірці і перевіряє також SSH і SFTP.
 6. ✅ Репозиторій apt на sesway.com/apt (`apt install sesway`, оновлення разом із системою): `scripts/apt-repo.sh` і `pages.yml` збирають його з .deb двох останніх опублікованих релізів, підпис ключем із секрету `APT_SIGNING_KEY`. Пакет .deb сам додає цей репозиторій.
 7. ✅ Збірка arm64 (.deb, .tar.gz, apt) на ARM-машинах GitHub Actions, з тим самим автотестом. AppImage вирішено не робити: на Ubuntu 24.04 йому заважає те саме обмеження AppArmor, що й пісочниці WebKitGTK, і потрібен libfuse2, якого там немає за замовчуванням. Для дистрибутивів без apt лишаються .tar.gz і згодом Flatpak (Flathub).
-8. Ручна перевірка на GNOME (Wayland), KDE Plasma, Xfce (X11), HiDPI.
+8. ✅ Пакет .rpm для Fedora і репозиторій dnf на sesway.com/rpm (`dnf install sesway`, оновлення разом із системою): `scripts/package-linux.sh` збирає .rpm поруч із .deb, `scripts/rpm-repo.sh` у `pages.yml` підписує пакети й `repomd.xml` тим самим ключем `APT_SIGNING_KEY`. Пакет сам додає `/etc/yum.repos.d/sesway.repo`. CI встановлює .rpm у контейнері Fedora (`tests/linux/fedora-install.sh`) і запускає вікно.
+9. Ручна перевірка на GNOME (Wayland), KDE Plasma, Xfce (X11), HiDPI.
 
 ## Етап 3. macOS (попередня версія зроблена)
 

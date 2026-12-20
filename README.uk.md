@@ -36,7 +36,7 @@ Sesway — консоль адміністратора для Windows, Linux і 
 | Система | Пакет | Вимоги |
 | --- | --- | --- |
 | Windows | MSI, переносний ZIP | Windows 10 або 11 x64, збірка 19041 або новіша |
-| Linux | репозиторій apt, `.deb`, переносний `.tar.gz` (x86-64 і ARM64) | GTK 4.10+ і WebKitGTK 6: Ubuntu 24.04+, Debian 13+, Fedora 39+ |
+| Linux | репозиторії apt і dnf, `.deb`, `.rpm`, переносний `.tar.gz` (x86-64 і ARM64) | GTK 4.10+ і WebKitGTK 6: Ubuntu 24.04+, Debian 13+, Fedora 39+ |
 | macOS | `.dmg`, одна програма для Apple Silicon та Intel | macOS 13 або новіша |
 
 ### Windows
@@ -59,7 +59,14 @@ sudo curl -fsSLo /etc/apt/sources.list.d/sesway.sources https://sesway.com/apt/s
 sudo apt update && sudo apt install sesway
 ```
 
-Відбиток ключа: `5179 C9D8 5997 F2A3 2A0E  AB73 F692 E54B 1BC2 C0C5`. Пакет `.deb`, встановлений вручну (`sudo apt install ./sesway_ВЕРСІЯ_amd64.deb`), додає той самий репозиторій. На інших дистрибутивах розпакуйте `.tar.gz` і запустіть `./sesway`.
+На Fedora встановіть Sesway з репозиторію dnf, і далі `sudo dnf upgrade` оновлює його разом з усім іншим:
+
+```sh
+sudo curl -fsSLo /etc/yum.repos.d/sesway.repo https://sesway.com/rpm/sesway.repo
+sudo dnf install sesway
+```
+
+Обидва репозиторії підписані одним ключем, відбиток `5179 C9D8 5997 F2A3 2A0E  AB73 F692 E54B 1BC2 C0C5`; dnf покаже його один раз і спитає, чи імпортувати. Пакет `.deb` або `.rpm`, встановлений вручну (`sudo apt install ./sesway_ВЕРСІЯ_amd64.deb`, `sudo dnf install ./sesway-ВЕРСІЯ-1.x86_64.rpm`), додає той самий репозиторій. На інших дистрибутивах розпакуйте `.tar.gz` і запустіть `./sesway`.
 
 RDP відкривається у FreeRDP або Remmina. Пакет .deb додає профіль AppArmor, без якого пісочниця WebKitGTK не запускається на Ubuntu 24.04; для переносного архіву там потрібен такий самий профіль (`packaging/linux/apparmor-sesway` зі своїм шляхом).
 
