@@ -3,3 +3,5 @@ xrdp-hash-wrong|3390|tester|Test-pass1|1|10|0|wrong
 xrdp-hash-none|3390|tester|Test-pass1|1|10|0|none
 nla-hash-right|3391|tester|Test-pass1|1|10|0|right
 nla-hash-wrong|3391|tester|Test-pass1|1|10|0|wrong
+nla-wrong-prompt|3391|tester|wrong-pass|1|10|0|right
+nla-wrong-noprompt|3391|tester|wrong-pass|1|14|noprompt|right

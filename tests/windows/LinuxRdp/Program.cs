@@ -54,6 +54,20 @@ static class Program
         [PreserveSig] int SendKeys(int count, [MarshalAs(UnmanagedType.LPArray)] short[] up, [MarshalAs(UnmanagedType.LPArray)] int[] data);
     }
 
+    [ComImport, Guid("B3378D90-0728-45C7-8ED7-B6159FB92219"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface INonScriptable3
+    {
+        [PreserveSig] int S1(IntPtr a); [PreserveSig] int S2(IntPtr a); [PreserveSig] int S3(IntPtr a);
+        [PreserveSig] int S4(IntPtr a); [PreserveSig] int S5(IntPtr a); [PreserveSig] int S6(IntPtr a);
+        [PreserveSig] int S7(IntPtr a); [PreserveSig] int S8(IntPtr a); [PreserveSig] int S9(IntPtr a);
+        [PreserveSig] int S10(); [PreserveSig] int S11(IntPtr w, IntPtr l); [PreserveSig] int S12(int c, IntPtr u, IntPtr d);
+        [PreserveSig] int S13(IntPtr a); [PreserveSig] int S14(IntPtr a);
+        [PreserveSig] int PutShowRedirectionWarningDialog(short v); [PreserveSig] int GetShowRedirectionWarningDialog(out short v);
+        [PreserveSig] int PutPromptForCredentials(short v); [PreserveSig] int GetPromptForCredentials(out short v);
+        [PreserveSig] int PutNegotiateSecurityLayer(short v); [PreserveSig] int GetNegotiateSecurityLayer(out short v);
+        [PreserveSig] int PutEnableCredSspSupport(short v); [PreserveSig] int GetEnableCredSspSupport(out short v);
+    }
+
     static readonly Guid Events = new("336d5562-efa8-482e-8cb3-c5c0fc7a7db6");
 
     static async Task<(string Hash, string Info)> Inspect(int port)
@@ -212,6 +226,20 @@ static class Program
         advanced.singleConnectionTimeout = 30;
         advanced.overallConnectionTimeout = 45;
         try { rdp.SecuredSettings3.KeyboardHookMode = 1; L("KeyboardHookMode=1 ok"); } catch (Exception e) { L("KeyboardHookMode " + e.GetType().Name + " " + e.Message); }
+        try
+        {
+            var n3 = (INonScriptable3)instance;
+            n3.GetEnableCredSspSupport(out var ssp);
+            n3.GetPromptForCredentials(out var prompt0);
+            L($"ns3 credssp={ssp} (advanced={(bool)advanced.EnableCredSspSupport}) prompt={prompt0}");
+            if (f.Length > 6 && f[6] == "noprompt")
+            {
+                L($"ns3 put prompt hr=0x{n3.PutPromptForCredentials(0):x}");
+                n3.GetPromptForCredentials(out var prompt1);
+                L($"ns3 prompt now={prompt1}");
+            }
+        }
+        catch (Exception e) { L("ns3 " + e.GetType().Name + " " + e.Message); }
         if (password.Length > 0) advanced.ClearTextPassword = password;
         rdp.Connect();
         for (int i = 0; i < seconds && !ended.Task.IsCompleted; i++)
