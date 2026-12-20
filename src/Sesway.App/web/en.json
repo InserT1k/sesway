@@ -11,6 +11,7 @@
   "keyPublic": "This is a public key (.pub). Choose the private key file, without .pub.",
   "keyUnsupported": "Sesway does not support this key type (for example DSA or FIDO security keys with -sk). Use ed25519, RSA or ECDSA.",
   "passphraseRetry": "The passphrase did not match. Try again.",
+  "keySignature": "The system refused to sign the login with this key: the server asks for an old SHA-1 signature, which the system forbids (Fedora does this). Use an ed25519 key or allow SHA-1: sudo update-crypto-policies --set DEFAULT:SHA1.",
   "keyFailed": "Cannot read the key file. Make sure it is an SSH private key.",
   "untrusted": "Server key not trusted. Verify the fingerprint.",
   "denied": "Permission denied. Check access rights.",
