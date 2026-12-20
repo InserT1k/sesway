@@ -61,6 +61,17 @@ nav .icon:last-child { margin-top:0; }
 .context kbd { margin-left:auto; color:var(--hint); }
 .context .error { border-top:1px solid var(--border-subtle); margin-top:4px; }
 .context .error:hover { background:color-mix(in srgb,var(--danger) 10%,transparent); }
+/* File actions: the path on top, groups split by thin rules, delete last in red. */
+.fileActions { min-width:240px; max-width:min(360px,95vw); }
+.contextTitle { padding:6px 10px 7px; font-size:11px; color:var(--text-secondary); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.contextRule { height:1px; margin:4px 6px; background:var(--border-subtle); }
+.contextTitle + .contextRule { margin-top:0; }
+.fileActions button { height:32px; gap:10px; padding:0 10px; font-size:13px; }
+.fileActions button svg { width:15px; height:15px; color:var(--text-secondary); }
+.fileActions button:hover svg,.fileActions button:focus-visible svg { color:var(--accent); }
+.fileActions button.danger { color:var(--danger); background:none; }
+.fileActions button.danger svg { color:var(--danger); }
+.fileActions button.danger:hover,.fileActions button.danger:focus-visible { background:color-mix(in srgb,var(--danger) 12%,transparent); }
 /* Connections overview */
 article { container-type:inline-size; }
 #empty { width:100%; max-width:1180px; margin:0 auto; padding:clamp(18px,4.6cqw,52px); height:100%; }

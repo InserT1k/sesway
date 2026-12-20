@@ -131,17 +131,69 @@ function relay(tab,file) {
   ui.bottom.append(go);
 }
 
-async function fileMenu(tab,file) {
+// A compact menu next to the pointer or the row's button, grouped like a file manager's:
+// open, move, change, then delete apart. Arrow keys move, Escape closes.
+function actionMenu(event,title,groups) {
+  return new Promise(resolve => {
+    document.querySelector('.context')?.remove();
+    const anchor = event?.currentTarget instanceof Element ? event.currentTarget : null;
+    const menu = el('div','context fileActions');
+    menu.setAttribute('role','menu');
+    menu.setAttribute('aria-label',title);
+    let done = false;
+    const finish = value => {
+      if (done) return;
+      done = true;
+      menu.remove();
+      anchor?.focus();
+      resolve(value);
+    };
+    const heading = el('div','contextTitle mono',title);
+    heading.title = title;
+    menu.append(heading);
+    for (const group of groups.filter(g => g.length)) {
+      menu.append(el('div','contextRule'));
+      for (const [label,value,glyph,style] of group) {
+        const item = button(label,() => finish(value),glyph,style || '');
+        item.setAttribute('role','menuitem');
+        menu.append(item);
+      }
+    }
+    document.body.append(menu);
+    const items = [...menu.querySelectorAll('button')];
+    const rect = anchor?.getBoundingClientRect();
+    const x = event?.clientX || (rect ? rect.right - menu.offsetWidth : innerWidth/2);
+    const y = event?.clientY || (rect ? rect.bottom + 4 : innerHeight/3);
+    menu.style.left = Math.max(4,Math.min(innerWidth-menu.offsetWidth-6,x))+'px';
+    menu.style.top = Math.max(4,Math.min(innerHeight-menu.offsetHeight-6,y))+'px';
+    items[0]?.focus();
+    menu.onfocusout = e => { if (!menu.contains(e.relatedTarget)) finish(''); };
+    menu.onkeydown = e => {
+      const at = items.indexOf(document.activeElement);
+      if (e.key === 'Escape' || e.key === 'Tab') { e.preventDefault(); finish(''); }
+      if (e.key === 'ArrowDown') { e.preventDefault(); items[(at+1) % items.length].focus(); }
+      if (e.key === 'ArrowUp') { e.preventDefault(); items[(at-1+items.length) % items.length].focus(); }
+    };
+  });
+}
+
+async function fileMenu(tab,file,event) {
   const path = tab.path.replace(/\/$/,'') + '/' + file.name;
-  const actions = [['close',''],['copyPath','copy']];
-  if (!file.link && (file.regular || file.directory)) {
-    if (file.regular) actions.push(['relay','relay'],['editFile','editor'],['liveLogs','tail'],['viewFile','viewFile']);
-    actions.push(['renameFile','renameFile'],['permissions','permissions'],['remove','removeFile']);
+  const plain = !file.link && (file.regular || file.directory);
+  const regular = file.regular && !file.link;
+  const open = [], move = [['copyPath','copy','Copy']], change = [], danger = [];
+  if (regular) {
+    open.push(['editFile','editor','Pencil'],['viewFile','viewFile','Eye'],['liveLogs','tail','ScrollText']);
+    if (!sessionPolicy.disableTools && available(tab.profile) && /^\/etc\/.+\.(conf|ini|cfg|properties)$/.test(path))
+      open.push(['sudoEdit','sudo','ShieldAlert']);
+    move.push(['relay','relay','Send']);
   }
-  if (!file.link && (file.directory || file.regular)) actions.push(['zip','zip']);
-  if (file.regular && !file.link && /\.zip$/i.test(file.name)) actions.push(['unzip','unzip']);
-  if (!sessionPolicy.disableTools && available(tab.profile) && file.regular && !file.link && /^\/etc\/.+\.(conf|ini|cfg|properties)$/.test(path)) actions.push(['sudoEdit','sudo']);
-  const choice = await modal('more',[el('pre','',path)],actions);
+  if (plain) {
+    change.push(['renameFile','renameFile','TextCursorInput'],['permissions','permissions','LockKeyhole'],['zip','zip','FileArchive']);
+    if (regular && /\.zip$/i.test(file.name)) change.push(['unzip','unzip','PackageOpen']);
+    danger.push(['remove','removeFile','Trash2','danger']);
+  }
+  const choice = await actionMenu(event,path,[open,move,change,danger]);
   if (choice === 'sudo') return editSystemFile(tab,path,file.name,() => refreshFiles(tab));
   if (choice === 'zip' || choice === 'unzip') {
     if (!await confirmAction(choice,target(tab)+' · '+path,'continue')) return;
@@ -284,9 +336,9 @@ function render(tab) {
       }
       const extra = el('div','row');
       if (file.regular && !file.link) extra.append(button('editFile',() => editRemote(tab,file.name,() => refreshFiles(tab)),'Pencil','icon'));
-      extra.append(button('more',() => fileMenu(tab,file),'Ellipsis','icon'));
+      extra.append(button('more',event => fileMenu(tab,file,event),'Ellipsis','icon'));
       row.append(el('td','',extra));
-      row.oncontextmenu = event => { event.preventDefault(); fileMenu(tab,file); };
+      row.oncontextmenu = event => { event.preventDefault(); fileMenu(tab,file,event); };
       table.append(row);
     }
   }

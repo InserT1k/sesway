@@ -38,6 +38,8 @@ internal sealed class TestDesktop(string folder) : IDesktop
             "desktop.example.test","Local fixture",date.AddDays(-1),date.AddDays(1),attempt > 1,attempt > 1));
     }
 
+    public Task<bool> RdpRequiresNla(Profile profile,CancellationToken token) => Task.FromResult(false);
+
     public async Task Embed(string id,Profile profile,RdpCredential credential, Action connected,CancellationToken token,
         Func<Task> loggedIn,Action<string> phase)
     {
