@@ -68,14 +68,17 @@ article { container-type:inline-size; }
 #empty > .row { margin:0 0 26px; }
 #empty .primary { height:38px; }
 .launchers { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:12px; }
+/* Windows has five session types (with WSL): one row when wide, three and two below. */
+.launchers:has(> :nth-child(5)) { grid-template-columns:repeat(5,minmax(0,1fr)); }
 .launcher { height:88px; background:var(--surface-2); border:1px solid var(--border-subtle); border-radius:11px;
   text-align:left; padding:0 16px; gap:14px; white-space:normal; }
 .launcher:hover { border-color:var(--accent); }
 .launcher > svg { align-self:flex-start; margin-top:15px; color:var(--hint); }
 .glyph { color:var(--accent); background:var(--selection-bg); width:42px; height:42px; border-radius:10px; }
 .glyph svg { width:23px; height:23px; }
-.launcher:nth-child(2) .glyph { color:var(--text-secondary); background:var(--surface-3); }
-.launcher:nth-child(3) .glyph { color:var(--error); background:color-mix(in srgb,currentColor 10%,transparent); }
+.launcher[data-kind=rdp] .glyph { color:var(--text-secondary); background:var(--surface-3); }
+.launcher[data-kind=vnc] .glyph { color:var(--warning); background:color-mix(in srgb,currentColor 10%,transparent); }
+.launcher[data-kind=localPS] .glyph { color:var(--error); background:color-mix(in srgb,currentColor 10%,transparent); }
 .launcher strong { font-size:15px; }
 .launcher small,.hostRow small { display:block; font-size:12px; font-weight:400; margin-top:4px; color:var(--text-secondary); }
 .homeTabs { gap:22px; border-bottom:1px solid var(--border-subtle); margin:34px 0 6px; overflow:auto; }
@@ -148,12 +151,13 @@ dialog:has(.protocols) label.row { font-size:13px; gap:8px; align-items:center; 
   .launcher { gap:8px; padding:0 10px; }
   .launcher > svg,.groupName { display:none; }
   .launcher .glyph { width:36px; height:36px; }
+  .launchers:has(> :nth-child(5)) { grid-template-columns:repeat(3,minmax(0,1fr)); }
 }
 @container (max-width:850px) {
-  .launchers { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .launchers,.launchers:has(> :nth-child(5)) { grid-template-columns:repeat(2,minmax(0,1fr)); }
 }
 @container (max-width:510px) {
-  .launchers { grid-template-columns:1fr; gap:7px; }
+  .launchers,.launchers:has(> :nth-child(5)) { grid-template-columns:1fr; gap:7px; }
   .launcher { height:60px; gap:14px; }
   .launcher > svg { display:block; }
   .hostRow { gap:8px; padding-inline:0; }
@@ -320,3 +324,7 @@ form[aria-busy=true] { cursor:progress; }
 .settingLine { min-height:34px; padding:4px 0; border-block:1px solid var(--border-subtle); }
 .row.wrap { flex-wrap:wrap; }
 .toolsFoot { padding-top:12px; border-top:1px solid var(--border-subtle); }
+/* VNC: noVNC draws into its own element inside the tab. */
+.vncScreen { position:relative; overflow:hidden; background:var(--surface-1); }
+.vncScreen > div { outline:none; }
+.vncNote { font-size:12px; padding:0 8px; }

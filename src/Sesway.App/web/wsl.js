@@ -6,7 +6,7 @@ export function describe(profile,distribution) {
     return (user ? user+'@' : '')+(distribution || profile.wsl.distribution || t('wslDefault'))+' · '+(directory || '~');
   }
   if (profile.powerShell && !profile.powerShell.remote) return t('thisPC');
-  return profile.user+'@'+profile.host+':'+profile.port;
+  return (profile.user || !profile.vnc ? profile.user+'@' : '')+profile.host+':'+profile.port;
 }
 
 function problem(catalog) {

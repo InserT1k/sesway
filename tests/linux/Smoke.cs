@@ -79,6 +79,11 @@ internal static class Smoke
         await Eval(view,"window.addEventListener('drop', e => window.smokeDrop = e.dataTransfer.files.length + ':' + e.dataTransfer.files[0].name, { capture: true, once: true }); window.__seswayDropAt(20, 20, ['report.txt']); 'ok'");
         Check(await Eval(view,"String(window.smokeDrop)") == "1:report.txt","file drop forwarded to the page");
 
+        // 7b. VNC in a tab (before the lock below): noVNC loads as a module from the app scheme,
+        //     signs in to a real Xvnc and draws its screen.
+        if (File.Exists("/usr/bin/Xvnc") && File.Exists("/usr/bin/vncpasswd")) await Vnc(view,local);
+        else Console.WriteLine("SKIP vnc (no Xvnc)");
+
         // 8. The desktop locking its screen locks Sesway.
         await Task.Run(() => host.Safe.Configure("",Guid.NewGuid().ToString()));
         using (var emit = System.Diagnostics.Process.Start("gdbus",["emit","--session","--object-path","/org/freedesktop/ScreenSaver",
@@ -132,6 +137,45 @@ internal static class Smoke
             && asked[1] == "rdpClientTitle\nrdpClientLogon","FreeRDP certificate and error dialogs (" + string.Join(" / ",asked).Replace('\n',' ') + ")");
         Check(secrets.SequenceEqual([@"rdpClientPassword"]),"FreeRDP password dialog");
         Check(!Directory.EnumerateFiles(folder,"*.rdp").Any(),"FreeRDP .rdp file removed");
+    }
+
+    private static async Task Vnc(WebKit.WebView view, string local)
+    {
+        var folder = LinuxFolders.Private(Path.Combine(local,"vnc-smoke"));
+        var secret = Guid.NewGuid().ToString("N")[..8];
+        var passwd = Path.Combine(folder,"passwd");
+        using (var make = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("vncpasswd",["-f"])
+            { RedirectStandardInput = true, RedirectStandardOutput = true })!)
+        {
+            await make.StandardInput.WriteLineAsync(secret);
+            make.StandardInput.Close();
+            await using var file = File.Create(passwd);
+            await make.StandardOutput.BaseStream.CopyToAsync(file);
+            await make.WaitForExitAsync();
+        }
+        var port = 5960 + Random.Shared.Next(30);
+        using var server = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("/usr/bin/Xvnc",[":" + (port - 5900),
+            "-rfbport",port.ToString(),"-localhost","yes","-geometry","800x600","-SecurityTypes","VncAuth","-PasswordFile",passwd])
+            { RedirectStandardOutput = true, RedirectStandardError = true })!;
+        // Keep the server's own log out of the smoke output.
+        server.OutputDataReceived += (_,_) => { };
+        server.ErrorDataReceived += (_,_) => { };
+        server.BeginOutputReadLine();
+        server.BeginErrorReadLine();
+        try
+        {
+            await Task.Delay(1500);
+            // The tab is opened the same way the profile list opens it; the password goes through the sign-in dialog.
+            await Eval(view,"document.querySelector('dialog[open]')?.close(); import('./sessions.js').then(m => m.openTab({name:'vnc',host:'127.0.0.1',port:" + port + ",user:'',vnc:{}})); 'ok'");
+            var asked = "";
+            for (var i = 0; i < 50 && (asked = await Eval(view,"String(!!document.querySelector('dialog[open] input[type=password]'))")) != "true"; i++) await Task.Delay(100);
+            Check(asked == "true","VNC password dialog");
+            await Eval(view,"(() => { const field = document.querySelector('dialog[open] input[type=password]'); field.value = '" + secret + "'; document.querySelector('dialog[open] button.primary').click(); return 'ok'; })()");
+            var width = "";
+            for (var i = 0; i < 100 && (width = await Eval(view,"String(document.querySelector('.pane.current .vncScreen canvas')?.width ?? '')")) != "800"; i++) await Task.Delay(100);
+            Check(width == "800","VNC screen drawn (canvas width " + width + ")");
+        }
+        finally { server.Kill(); }
     }
 
     private static async Task Ssh()

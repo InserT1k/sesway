@@ -17,6 +17,7 @@ import { $, el, t, call, icon, logo, button, input, modal, confirmAction, notify
 import { platform,environmentBadge,compactMode } from './appearance.js';
 import { detach,workspaces,gridView,sessions,home, active, openTab, restoreLayout, setSessionPolicy, renderTabs, split, switchPane, rename, saveBuffer, recordSession, closeTab, cycle, shortcut } from './sessions.js';
 import { toggleFiles, showFiles } from './files.js';
+import { vncTools } from './vnc.js';
 
 const policy = await call('policy');
 // On Linux and macOS the local profile opens the user's own shell; PowerShell is one option of it.
@@ -32,7 +33,8 @@ let quick;
 let headerValue = '';
 
 function launch(profile) {
-  if ((profile.wsl && policy.disableWsl) || (profile.rdp && policy.disableRdp) || (profile.powerShell && policy.disablePowerShell)) return notify('managedPolicy');
+  if ((profile.wsl && policy.disableWsl) || (profile.rdp && policy.disableRdp) || (profile.vnc && policy.disableVnc) ||
+    (profile.powerShell && policy.disablePowerShell)) return notify('managedPolicy');
   if (compact.matches) side.hidden = true;
   notify();
   if (profile.rdp?.external) update('rdp',{ profile });
@@ -141,7 +143,7 @@ async function edit(profile = {},preset = '') {
     el('label','row wide',retry,t('retryAuto')),el('label','row wide',legacy,t('legacy') + (legacy.disabled ? ' · ' + t('managedPolicy') : '')),
     el('p','hint wide',t('legacyWarning')));
   const via = select({'':t('direct'),...Object.fromEntries(state.profiles.filter(p => p.id !== profile.id &&
-    !p.legacy && !p.powerShell && !p.wsl && !p.rdp).map(p => [p.id,p.name]))},profile.via || '');
+    !p.legacy && !p.powerShell && !p.wsl && !p.rdp && !p.vnc).map(p => [p.id,p.name]))},profile.via || '');
   if (profile.via && !via.value) { via.add(new Option(t('gatewayMissing'),profile.via)); via.value = profile.via; }
   sshOptions.append(el('label','wide',t('bastion'),via));
   const sudo = select({auto:t('sudoAuto'),password:t('sudoSeparate'),ssh:t('sudoReuse'),nopass:t('sudoNoPassword'),off:t('sudoOff')},profile.sudo || 'auto');
@@ -158,13 +160,14 @@ async function edit(profile = {},preset = '') {
   advanced.append(sshOptions);
   const ps = profile.powerShell;
   const linux = wslFields(profile.wsl);
-  const protocol = preset || (profile.wsl ? 'wsl' : profile.rdp ? 'rdp' : ps ? (ps.remote ? 'remotePS' : 'localPS') : 'ssh');
-  const kind = select({ ssh:'SSH', rdp:'RDP', localPS:t(localLabel()), wsl:'WSL', remotePS:t('remotePS') },protocol);
+  const protocol = preset || (profile.wsl ? 'wsl' : profile.rdp ? 'rdp' : profile.vnc ? 'vnc' : ps ? (ps.remote ? 'remotePS' : 'localPS') : 'ssh');
+  const kind = select({ ssh:'SSH', rdp:'RDP', vnc:'VNC', localPS:t(localLabel()), wsl:'WSL', remotePS:t('remotePS') },protocol);
   if (!system.wsl && protocol !== 'wsl') kind.querySelector('option[value="wsl"]')?.remove();
   // WinRM remoting needs WSMan, which PowerShell on Linux and macOS lacks.
   if (system.os !== 'windows' && protocol !== 'remotePS') kind.querySelector('option[value="remotePS"]')?.remove();
   for (const option of kind.options) {
-    option.disabled = option.value === 'wsl' ? policy.disableWsl : option.value === 'rdp' ? policy.disableRdp : option.value.endsWith('PS') && policy.disablePowerShell;
+    option.disabled = option.value === 'wsl' ? policy.disableWsl : option.value === 'rdp' ? policy.disableRdp :
+      option.value === 'vnc' ? policy.disableVnc : option.value.endsWith('PS') && policy.disablePowerShell;
     if (option.disabled) option.text += ' · ' + t('managedPolicy');
   }
   const shell = select(system.os === 'windows' ? { auto:t('auto'),pwsh:'pwsh.exe',powershell:'powershell.exe' }
@@ -194,6 +197,21 @@ async function edit(profile = {},preset = '') {
     const container = name === 'domain' ? fields : remote;
     container.append(checkbox ? el('label','row wide',field,t(name)) : el('label',name === 'gateway' ? 'wide' : '',t(name),field));
   }
+  // VNC: how the screen fits the tab, picture quality, clipboard and an SSH route.
+  const screenVnc = { scale:'fit',quality:'auto',clipboard:false,viewOnly:false,...profile.vnc };
+  const vncScale = select({ fit:t('vncScaleFit'),resize:t('vncScaleResize'),none:t('vncScaleNone') },screenVnc.scale);
+  const vncQuality = select({ auto:t('auto'),high:t('vncQualityHigh'),low:t('vncQualityLow') },screenVnc.quality);
+  const vncClipboard = input('vncClipboard','','checkbox');
+  vncClipboard.checked = !!screenVnc.clipboard;
+  const vncViewOnly = input('vncViewOnly','','checkbox');
+  vncViewOnly.checked = !!screenVnc.viewOnly;
+  const vncOptions = el('div','fields wide',el('label','',t('vncScale'),vncScale),el('label','',t('vncQuality'),vncQuality),
+    el('label','row wide',vncClipboard,t('vncClipboard')),el('label','row wide',vncViewOnly,t('vncViewOnly')));
+  const vncVia = select({'':t('direct'),...Object.fromEntries(state.profiles.filter(p => p.id !== profile.id &&
+    !p.legacy && !p.powerShell && !p.wsl && !p.rdp && !p.vnc).map(p => [p.id,p.name]))},profile.vnc ? profile.via || '' : '');
+  if (profile.vnc && profile.via && !vncVia.value) { vncVia.add(new Option(t('gatewayMissing'),profile.via)); vncVia.value = profile.via; }
+  const vncRoute = el('label','wide',t('vncVia'),vncVia,el('small','hint',t('vncViaHint')));
+  advanced.append(vncOptions);
   function toggleProtocol() {
     controls.auth.onchange();
     remote.hidden = options.domain.parentElement.hidden = kind.value !== 'rdp';
@@ -210,12 +228,16 @@ async function edit(profile = {},preset = '') {
     remoting.hidden = kind.value !== 'remotePS';
     controls.user.parentElement.hidden = !shellForm.hidden || !linux.root.hidden;
     endpoint.hidden = controls.host.parentElement.hidden = controls.port.parentElement.hidden = kind.value === 'localPS' || !linux.root.hidden;
-    controls.scrollback.parentElement.hidden = !remote.hidden;
+    controls.scrollback.parentElement.hidden = !remote.hidden || kind.value === 'vnc';
     sshOptions.hidden = kind.value !== 'ssh';
+    vncOptions.hidden = vncRoute.hidden = kind.value !== 'vnc';
+    // Most VNC servers ask only for a password.
+    controls.user.required = kind.value !== 'vnc';
+    controls.user.placeholder = kind.value === 'vnc' ? t('optional') : '';
     for (const key of ['auth','directory','keepAlive','timeout','startupCommand'])
       controls[key].parentElement.hidden = kind.value !== 'ssh';
   }
-  kind.onchange = () => { password.value = ''; toggleProtocol(); controls.port.value = kind.value === 'remotePS' ? (ssl.checked ? 5986 : 5985) : remote.hidden ? 22 : 3389; };
+  kind.onchange = () => { password.value = ''; toggleProtocol(); controls.port.value = kind.value === 'remotePS' ? (ssl.checked ? 5986 : 5985) : kind.value === 'vnc' ? 5900 : remote.hidden ? 22 : 3389; };
   options.external.onchange = toggleProtocol;
   // Only Windows has the embedded client; elsewhere RDP always opens in the system's RDP app.
   if (!system.embeddedRdp) {
@@ -230,26 +252,29 @@ async function edit(profile = {},preset = '') {
   kind.hidden = true;
   for (const option of kind.options) {
     const b = button(option.value,() => { if (kind.value !== option.value) { kind.value = option.value; kind.onchange(); } },
-      option.value === 'wsl' ? 'PanelTopDashed' : option.value === 'rdp' ? 'Monitor' : option.value === 'ssh' ? 'Terminal' : 'SquareTerminal');
+      option.value === 'wsl' ? 'PanelTopDashed' : option.value === 'rdp' ? 'Monitor' : option.value === 'vnc' ? 'ScreenShare' :
+        option.value === 'ssh' ? 'Terminal' : 'SquareTerminal');
     b.dataset.kind = option.value;
     b.disabled = option.disabled;
     protocols.append(b);
   }
   fields.insertBefore(options.domain.parentElement,secretField);
+  fields.insertBefore(vncRoute,secretField);
   advanced.append(remote);
   if (preset) kind.onchange();
   else toggleProtocol();
   const generalError = el('p','error');
   const result = await modal(profile.id ? 'edit' : 'new',[kind,protocols,help,fields,shellForm,linux.root,details,generalError],
     [['cancel','','quiet'],['save','save','submit'],['saveConnect','launch','primary']],controls.name,async () => {
-      const next = { ...profile,rdp:null,powerShell:null,wsl:null,keyId:null };
+      const next = { ...profile,rdp:null,vnc:null,powerShell:null,wsl:null,keyId:null };
       next.keyPath = pathField.hidden ? '' : keyPath.value.trim();
       if (next.keyPath && !/^(?:[a-z]:[\\/]|\/(?!\/))/i.test(next.keyPath)) {
         generalError.textContent = t('keyMissing');
         keyPath.focus();
         return false;
       }
-      next.via = sshOptions.hidden ? null : via.value || null;
+      next.via = !sshOptions.hidden ? via.value || null : !vncOptions.hidden ? vncVia.value || null : null;
+      if (!vncOptions.hidden) next.vnc = { scale:vncScale.value,quality:vncQuality.value,clipboard:vncClipboard.checked,viewOnly:vncViewOnly.checked };
       next.retryAuto = !sshOptions.hidden && retry.checked;
       next.legacy = !sshOptions.hidden && legacy.checked;
       next.sudo = sshOptions.hidden ? 'auto' : next.legacy ? 'off' : sudo.value;
@@ -315,8 +340,8 @@ async function edit(profile = {},preset = '') {
   if (result) { renderTree(); if (result === 'launch') launch(selected); }
 }
 
-const protocol = p => p.wsl ? 'WSL' : p.rdp ? 'RDP' : p.powerShell ? p.powerShell.remote ? 'WinRM' : 'PS' : 'SSH';
-const symbol = p => platform(p) || (p.wsl ? 'PanelTopDashed' : p.rdp ? 'Monitor' : p.powerShell ? 'SquareTerminal' : 'Terminal');
+const protocol = p => p.wsl ? 'WSL' : p.rdp ? 'RDP' : p.vnc ? 'VNC' : p.powerShell ? p.powerShell.remote ? 'WinRM' : 'PS' : 'SSH';
+const symbol = p => platform(p) || (p.wsl ? 'PanelTopDashed' : p.rdp ? 'Monitor' : p.vnc ? 'ScreenShare' : p.powerShell ? 'SquareTerminal' : 'Terminal');
 const editable = p => !p.shared && !policy.disableProfiles;
 const saveProfile = profile => update('save',{ profile });
 let dragged;
@@ -527,12 +552,13 @@ function renderHome() {
   const empty = $('#empty');
   const title = el('div','row',el('h1','grow',t('connections')),button('new',() => edit(),'Plus','primary'));
   const launchers = el('div','launchers');
-  const types = [['ssh','Terminal'],['rdp','Monitor'],['localPS','SquareTerminal'],['wsl','PanelTopDashed']]
+  const types = [['ssh','Terminal'],['rdp','Monitor'],['vnc','ScreenShare'],['localPS','SquareTerminal'],['wsl','PanelTopDashed']]
     .filter(([type]) => type !== 'wsl' || system.wsl);
   for (const [type,glyph] of types) {
     const label = type === 'localPS' ? localLabel() : type;
     const action = el('button','launcher',el('span','glyph',icon(glyph)),
       el('div','grow',el('strong','',t(label)),el('small','',t(label+'Short'))),icon('ArrowUpRight'));
+    action.dataset.kind = type;
     if (type === 'wsl') {
       action.disabled = policy.disableWsl;
       action.onclick = () => launchWsl(launch);
@@ -542,7 +568,7 @@ function renderHome() {
       launchers.append(el('div','wslLauncher',action,choose));
       continue;
     }
-    action.disabled = type === 'localPS' ? policy.disablePowerShell : policy.disableProfiles || type === 'rdp' && policy.disableRdp;
+    action.disabled = type === 'localPS' ? policy.disablePowerShell : policy.disableProfiles || type === 'rdp' && policy.disableRdp || type === 'vnc' && policy.disableVnc;
     action.onclick = () => type === 'localPS'
       ? launch({ name:t(localLabel()),host:'localhost',user:system.os === 'windows' ? 'PowerShell' : 'shell',
         powerShell:system.os === 'windows' ? {} : { shell:'system' } }) : edit({},type);
@@ -718,9 +744,11 @@ function render() {
     address,el('div','space'),button('commands',palette,'Command','icon','Ctrl+Shift+P'),
     button('lock',lock,'LockKeyhole','icon','Ctrl+Shift+K'),button('theme',toggleTheme,state.theme === 'dark' ? 'Sun' : 'Moon','icon','Ctrl+Shift+L'));
   const strip = $('#sessionTools');
-  strip.hidden = !active?.term || active.status !== 'connected';
+  const screenTools = active?.profile.vnc && active.status === 'connected' ? vncTools(active) : [];
+  strip.hidden = !(active?.term || screenTools.length) || active.status !== 'connected';
   strip.replaceChildren();
-  if (!strip.hidden) {
+  if (!strip.hidden && active.profile.vnc) strip.append(...screenTools);
+  else if (!strip.hidden) {
     const tab = active;
     if (!policy.disableTools && canElevate(tab.profile)) strip.append(sudoButton(tab));
     if (active.files) {

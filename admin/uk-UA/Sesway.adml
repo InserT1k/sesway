@@ -8,6 +8,7 @@
       <string id="Sesway">Sesway</string>
       <string id="DisableProfiles">Заборонити зміни профілів</string>
       <string id="DisableRdp">Вимкнути RDP</string>
+      <string id="DisableVnc">Вимкнути VNC</string>
       <string id="DisablePowerShell">Вимкнути PowerShell</string>
       <string id="DisableWsl">Вимкнути WSL</string>
       <string id="DisableTools">Вимкнути утиліти</string>

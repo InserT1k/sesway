@@ -174,7 +174,7 @@ function paint(source) {
 export function footer(tab,text,disabled) {
   const bar = document.querySelector('footer');
   const source = !tab || tab.profile.powerShell && !tab.profile.powerShell.remote ? local :
-    tab.status === 'connected' && !tab.profile.powerShell && !tab.profile.rdp ? tab : null;
+    tab.status === 'connected' && !tab.profile.powerShell && !tab.profile.rdp && !tab.profile.vnc ? tab : null;
   if (!bar.contains(summary)) bar.replaceChildren(icon('Activity'),summary,meters);
   summary.textContent = text;
   summary.title = text;

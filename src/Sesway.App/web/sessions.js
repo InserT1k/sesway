@@ -9,6 +9,7 @@ import { configure } from './security.js';
 import { transfers } from './transfers.js';
 import { $, el, t, button, input, icon, call, post, modal, confirmAction, notify, state, colors, preference, remember, date, update } from './ui.js';
 import { showFiles, hideFiles, toggleFiles, refreshFiles } from './files.js';
+import { startVnc, feedVnc, stopVnc, focusVnc } from './vnc.js';
 
 const tabs = new Map();
 let floating;
@@ -309,7 +310,7 @@ function connectionPanel(tab) {
   if (tab.showScreen) {
     // A slim strip above the remote screen: what is happening, where, and the two actions.
     actions.classList.add('compact');
-    const endpoint = p.rdp ? (p.host.includes(':') ? '['+p.host+']' : p.host)+':'+p.port : describe(p,tab.distribution);
+    const endpoint = p.rdp || p.vnc ? (p.host.includes(':') ? '['+p.host+']' : p.host)+':'+p.port : describe(p,tab.distribution);
     const ended = ['disconnected','wslEnded','cancelled'].includes(tab.error);
     const note = el('span','stripText',t(connecting ? tab.rdpStage || 'connectingNow' :
       retry ? 'autoReconnect' : ended ? 'sessionClosed' : 'sessionFailed'));
@@ -318,14 +319,14 @@ function connectionPanel(tab) {
       el('bdi','mono stripEndpoint',endpoint),actions);
     banner.append(strip);
   } else {
-    const protocol = p.rdp ? 'RDP' : p.wsl ? 'WSL' : p.powerShell ? 'PowerShell' : 'SSH';
-    const endpoint = p.rdp ? (p.host.includes(':') ? '['+p.host+']' : p.host)+':'+p.port : describe(p,tab.distribution);
+    const protocol = p.rdp ? 'RDP' : p.vnc ? (p.via ? 'VNC · SSH' : 'VNC') : p.wsl ? 'WSL' : p.powerShell ? 'PowerShell' : 'SSH';
+    const endpoint = p.rdp || p.vnc ? (p.host.includes(':') ? '['+p.host+']' : p.host)+':'+p.port : describe(p,tab.distribution);
     const ended = ['disconnected','wslEnded','cancelled'].includes(tab.error);
     const failed = !connecting && !restored && !retry && !ended;
     const mode = connecting || retry ? 'linking' : restored ? 'standby' : failed ? 'failed' : 'ended';
     const route = el('div','connectionRoute',el('span','routeDevice',icon('Laptop')),
       el('span','routeTrack',el('i')),el('span','routeHub',icon(failed ? 'Unplug' : ended && !retry ? 'CircleStop' :
-        p.rdp ? 'Monitor' : p.powerShell ? 'SquareTerminal' : 'Terminal')),
+        p.rdp ? 'Monitor' : p.vnc ? 'ScreenShare' : p.powerShell ? 'SquareTerminal' : 'Terminal')),
       el('span','routeTrack',el('i')),el('span','routeDevice',icon(p.wsl || p.powerShell && !p.powerShell.remote ? 'AppWindow' : 'Server')));
     route.setAttribute('aria-hidden','true');
     const identity = el('div','connectionEndpoint',el('span','',protocol),el('bdi','mono',endpoint));
@@ -341,7 +342,7 @@ function connectionPanel(tab) {
           .filter(Boolean).join('\n');
       content.append(el('div','connectionDetail rdpDetail',reason));
     } else if (!connecting && !restored && tab.error && tab.error !== 'disconnected') {
-      content.append(el('div','connectionDetail',t(tab.error)));
+      content.append(el('div','connectionDetail',[t(tab.error),tab.vncReason].filter(Boolean).join('\n')));
     }
     content.append(actions);
     banner.append(content);
@@ -377,7 +378,7 @@ export function renderTabs() {
     const current = tab === active;
     const select = button(tab.label || tab.profile.name, () => tab.floating ? tab.floating.focus() : activate(tab), 'Terminal', '');
     const style = appearance(tab);
-    select.replaceChildren(icon(style.icon || platform(tab.profile) || (tab.profile.wsl ? 'PanelTopDashed' : tab.profile.rdp ? 'Monitor' : tab.profile.powerShell ? 'SquareTerminal' : 'Terminal')), el('span','cut',tab.label || tab.profile.name),
+    select.replaceChildren(icon(style.icon || platform(tab.profile) || (tab.profile.wsl ? 'PanelTopDashed' : tab.profile.rdp ? 'Monitor' : tab.profile.vnc ? 'ScreenShare' : tab.profile.powerShell ? 'SquareTerminal' : 'Terminal')), el('span','cut',tab.label || tab.profile.name),
       el('small', '', t(tab.status)));
     const marker = environmentBadge(tab.profile);
     if (marker) select.append(marker);
@@ -425,7 +426,7 @@ function activate(tab, save = true) {
   renderTabs();
   if (tab) {
     tab.fit?.fit();
-    if (tab.banner.hidden) tab.term?.focus();
+    if (tab.banner.hidden) { tab.term?.focus(); focusVnc(tab); }
     else tab.banner.querySelector('button')?.focus({preventScroll:true});
     if (tab.filesOpen) showFiles(tab);
   }
@@ -443,6 +444,7 @@ export async function closeTab(tab) {
   clearTimeout(tab.retryTimer);
   tab.queue?.dispose();
   tab.observer.disconnect();
+  if (tab.profile.vnc) stopVnc(tab);
   tab.cleanHighlight?.();
   tab.term?.dispose();
   tab.pane.remove();
@@ -584,11 +586,16 @@ window.addEventListener('session', event => {
       tab.status = kind;
       tab.files = data.files;
       if (!sessionPolicy.disableTools) autoRoutes(tab);
+      if (tab.profile.vnc) startVnc(tab);
       if (tab.files) tab.queue ??= transfers(tab,() => refreshFiles(tab));
       renderTabs();
       if (tab.term) resize(tab);
       if (active === tab) tab.term?.focus();
       update('load');
+      break;
+    case 'vncData':
+      feedVnc(tab,data);
+      reply();
       break;
     case 'output':
       tab.term.write(Uint8Array.from(atob(data), c => c.charCodeAt(0)), reply);
@@ -616,7 +623,7 @@ async function connect(tab, auto = false, once = false) {
   if (!auto) tab.retries = 0;
   if (['restored','disconnected'].includes(tab.status) && tab.profile.id) {
     const updated = state.profiles.find(p => p.id === tab.profile.id);
-    if (updated && !!updated.rdp === !!tab.profile.rdp && !updated.rdp?.external) tab.profile = updated;
+    if (updated && !!updated.rdp === !!tab.profile.rdp && !!updated.vnc === !!tab.profile.vnc && !updated.rdp?.external) tab.profile = updated;
   }
   if (tab.pendingConnect || ['connecting','connected'].includes(tab.status)) return;
   tab.pendingConnect = true;
@@ -634,6 +641,7 @@ async function start(tab,auto,once) {
   tab.showScreen = false;
   tab.rdpStage = '';
   tab.rdpFailure = null;
+  tab.vncError = tab.vncReason = '';
   tab.isRoot = false;
   tab.sudoUntil = 0;
   delete tab.audit;
@@ -660,9 +668,15 @@ async function start(tab,auto,once) {
   const area = tab.profile.rdp ? tab.screen.getBoundingClientRect() : null;
   const pixels = area && { width:Math.round(area.width*devicePixelRatio), height:Math.round(area.height*devicePixelRatio) };
   try {
-    await call(tab.profile.rdp ? 'rdp' : 'connect', { id:tab.id, profile:tab.profile, cols, rows, once, ...pixels });
+    // A VNC profile through SSH opens its gateway with a terminal size the server never shows.
+    const size = tab.profile.vnc ? { cols:80, rows:24 } : { cols, rows };
+    await call(tab.profile.rdp ? 'rdp' : tab.profile.vnc ? 'vnc' : 'connect', { id:tab.id, profile:tab.profile, ...size, once, ...pixels });
     tab.error = tab.profile.wsl ? 'wslEnded' : 'disconnected';
   } catch (error) { tab.error = error; }
+  if (tab.profile.vnc) {
+    stopVnc(tab);
+    if (tab.vncError && tab.vncError !== 'disconnected') tab.error = tab.vncError;
+  }
   clearTimeout(tab.revealTimer);
   if (!tabs.has(tab.id)) return;
   tab.sudoPrompt?.close();
@@ -722,12 +736,13 @@ export async function search(tab) {
 }
 
 export function openTab(profile, label = "", now = true) {
-  if (profile.rdp) {
+  if (profile.rdp || profile.vnc) {
     const id = crypto.randomUUID();
-    const screen = el('div','remoteDesktop');
+    const screen = el('div',profile.vnc ? 'remoteDesktop vncScreen' : 'remoteDesktop');
     const banner = el('div','connectionPanel');
     const pane = el('div','pane',banner,screen);
-    const observer = new ResizeObserver(placeRdp);
+    // noVNC follows the size of its own element; the RDP window is placed by the host.
+    const observer = new ResizeObserver(profile.vnc ? () => {} : placeRdp);
     const tab = { id,profile,label,pane,banner,screen,observer,started:Date.now(),status:'restored' };
     tabs.set(id,tab);
     $('#panes').append(pane);

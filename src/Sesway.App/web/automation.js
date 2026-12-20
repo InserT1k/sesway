@@ -12,7 +12,7 @@ const summary = r => r.kind+' · 127.0.0.1:'+r.bind+(r.kind === 'socks' ? '' : '
 const change = (tab,action,route) => call('tunnel',{id:tab.id,profileId:tab.profile.id,action,route});
 
 export async function autoRoutes(tab) {
-  if (!tab.profile.id || tab.profile.legacy || tab.profile.rdp || tab.profile.wsl || tab.profile.powerShell) return;
+  if (!tab.profile.id || tab.profile.legacy || tab.profile.rdp || tab.profile.vnc || tab.profile.wsl || tab.profile.powerShell) return;
   for (const item of preference('tunnels').filter(item => item.key === keyOf(tab.profile))) {
     try { await change(tab,'start',item); }
     catch (e) { notify(t('tunnels')+' · '+summary(item)+' · '+t(e)); }

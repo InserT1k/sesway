@@ -8,6 +8,7 @@
       <string id="Sesway">Sesway</string>
       <string id="DisableProfiles">Disable profile edits</string>
       <string id="DisableRdp">Disable RDP</string>
+      <string id="DisableVnc">Disable VNC</string>
       <string id="DisablePowerShell">Disable PowerShell</string>
       <string id="DisableWsl">Disable WSL</string>
       <string id="DisableTools">Disable tools</string>

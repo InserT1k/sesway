@@ -13,7 +13,8 @@ public sealed record ProfileExchange(int Version, Profile[] Profiles)
     {
         Via = null, KeyId = null, KeyPath = "", StartupCommand = "", Auth = p.Auth == "managed" ? "key" : p.Auth,
         Legacy = false, Sudo = p.Sudo == "ssh" ? "auto" : p.Sudo,
-        Rdp = p.Rdp is null ? null : p.Rdp with { Drives = false, Clipboard = false, Admin = false }
+        Rdp = p.Rdp is null ? null : p.Rdp with { Drives = false, Clipboard = false, Admin = false },
+        Vnc = p.Vnc is null ? null : p.Vnc with { Clipboard = false }
     };
 
     public static ProfileExchange Parse(string json)
@@ -60,6 +61,7 @@ public sealed record ProfileExchange(int Version, Profile[] Profiles)
             var target = Find(incoming[i].Name);
             var gateway = Find(jumps[i]!);
             if (target == null || gateway == null || gateway.Id == target.Id || gateway.Rdp != null
+                || gateway.Vnc != null
                 || gateway.LocalShell || gateway.Legacy || target.Rdp != null || target.LocalShell) continue;
             var seen = new HashSet<Guid> { target.Id };
             var step = gateway;

@@ -190,5 +190,65 @@ public sealed class WorkspaceTests : IDisposable
             policy.Check("connect",Profile with { PowerShell = new PowerShellOptions() }));
     }
 
+    [Fact]
+    public void VncProfilesNeedNoUserCanUseAnSshRouteAndNeverKeepPasswords()
+    {
+        var vnc = new Profile("Lab desktop","lab.example.test","",5900,Id: Guid.NewGuid(),Vnc: new Vnc(Clipboard: true));
+        vnc.Validate();
+        (vnc with { Via = Guid.NewGuid() }).Validate();
+        Assert.True(vnc.RemoteScreen);
+        foreach (var bad in new[] { vnc with { Vnc = new Vnc(Scale: "zoom") }, vnc with { Vnc = new Vnc(Quality: "best") },
+            vnc with { Rdp = new Rdp() }, vnc with { Auth = "key" }, vnc with { Legacy = true }, vnc with { StartupCommand = "id" },
+            vnc with { PowerShell = new PowerShellOptions() }, vnc with { Vnc = null } })
+            Assert.Throws<InvalidDataException>(bad.Validate);
+        using var safe = new PasswordSafe(root.FullName,b => b.ToArray(),b => b.ToArray());
+        safe.Configure("",Guid.NewGuid().ToString());
+        Assert.Throws<InvalidDataException>(() => safe.Save(vnc,"secret"));
+        Assert.Throws<InvalidDataException>(() => safe.SaveSudo(vnc,Key.Sha256,[1]));
+        // Exchanged profiles never bring clipboard sharing along.
+        var exchanged = ProfileExchange.Parse(System.Text.Encoding.UTF8.GetString(
+            ProfileExchange.Export(new Workspace { Profiles = [vnc] })));
+        Assert.Equal(new Vnc(), exchanged.Profiles.Single().Vnc);
+        var policy = Policy.Resolve(new() { ["DisableVnc"] = true },new());
+        Assert.Throws<UnauthorizedAccessException>(() => policy.Check("vnc"));
+        policy.Check("rdp");
+    }
+
+    [Fact]
+    public async Task VncLinkCarriesBytesInOrderBothWays()
+    {
+        using var listener = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback,0);
+        listener.Start();
+        var port = ((System.Net.IPEndPoint)listener.LocalEndpoint).Port;
+        var server = Task.Run(async () =>
+        {
+            using var peer = await listener.AcceptTcpClientAsync();
+            var stream = peer.GetStream();
+            await stream.WriteAsync("RFB 003.008\n"u8.ToArray());
+            var buffer = new byte[64];
+            var seen = new List<byte>();
+            while (seen.Count < 30)
+            {
+                var read = await stream.ReadAsync(buffer);
+                if (read == 0) break;
+                seen.AddRange(buffer[..read]);
+            }
+            return seen.ToArray();
+        });
+        using var link = await VncLink.Connect("127.0.0.1",port,5,CancellationToken.None);
+        var received = new List<byte>();
+        var greeting = new TaskCompletionSource();
+        var run = link.Run(bytes => { received.AddRange(bytes); if (received.Count >= 12) greeting.TrySetResult(); return Task.CompletedTask; },CancellationToken.None);
+        await greeting.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.Equal("RFB 003.008\n",System.Text.Encoding.ASCII.GetString(received.ToArray()));
+        for (byte i = 0; i < 30; i++) Assert.True(link.Send([i]));
+        Assert.False(link.Send([]));
+        Assert.Equal(Enumerable.Range(0,30).Select(i => (byte)i),await server.WaitAsync(TimeSpan.FromSeconds(10)));
+        // The server closing its side ends the link.
+        await run.WaitAsync(TimeSpan.FromSeconds(10));
+        listener.Stop();
+        await Assert.ThrowsAsync<System.Net.Sockets.SocketException>(() => VncLink.Connect("127.0.0.1",port,2,CancellationToken.None));
+    }
+
     public void Dispose() => root.Delete(true);
 }
