@@ -27,7 +27,7 @@ internal sealed class RdpFailure(int reason,int extended,string description,bool
 
 // What the host system can do. The interface hides what is missing instead of failing on use.
 internal sealed record PlatformInfo(string Os = "windows", bool Wsl = true, bool Hello = true, bool CapturePrivacy = true,
-    bool Elevate = true, bool OfflineUpdate = true, bool EmbeddedRdp = true, bool FileDrop = true);
+    bool Elevate = true, bool OfflineUpdate = true, bool EmbeddedRdp = true, bool FileDrop = true, bool RemoteKeys = false);
 
 internal interface IDesktop
 {
@@ -58,6 +58,8 @@ internal interface IDesktop
     void ForgetRdp(string host,string sha256) { }
     Task Embed(string id, Profile profile, RdpCredential credential, Action connected, CancellationToken token, Func<Task> loggedIn, Action<string> phase) => throw new NotSupportedException();
     void Position(string id, int x, int y, int width, int height, IReadOnlyList<(int X,int Y,int Width,int Height)> over) { }
+    // System key combinations for an embedded RDP tab: ctrlAltDel, win, altTab, ctrlShiftEsc, printScreen.
+    void RemoteKeys(string id, string keys) => throw new NotSupportedException();
     PasswordSafe Passwords { get; }
     bool IsLocked => Passwords.Locked;
     void Lock() => Passwords.Dispose();
@@ -667,6 +669,12 @@ internal sealed class Controller(Store store, string local, Action<object> send,
                                 && hole.TryGetProperty("height",out var hh) && hh.TryGetInt32(out var holeHeight) && holeWidth > 0 && holeHeight > 0)
                                 over.Add((Math.Clamp(left,0,32768),Math.Clamp(top,0,32768),Math.Min(holeWidth,32768),Math.Min(holeHeight,32768)));
                     desktop.Position(id,Coord("x"),Coord("y"),Coord("width"),Coord("height"),over);
+                    break;
+                case "remoteKeys":
+                    if (!tabs.TryGetValue(id,out var keyTab) || keyTab.Profile?.Rdp == null) throw new InvalidOperationException();
+                    var combination = Get("keys");
+                    if (combination is not ("ctrlAltDel" or "win" or "altTab" or "ctrlShiftEsc" or "printScreen")) throw new InvalidDataException();
+                    desktop.RemoteKeys(id,combination);
                     break;
                 case "rdp":
                     var profile = LaunchProfile();

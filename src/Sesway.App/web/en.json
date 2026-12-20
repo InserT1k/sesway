@@ -659,6 +659,12 @@
   "rdpForget": "Forget this RDP certificate?",
   "rdpForgetHint": "Sesway will ask about this certificate again. The permission given to the embedded Windows client for this server is removed too.",
   "rdpFingerprint": "Certificate fingerprint",
+  "remoteKeys": "Key combinations",
+  "ctrlAltDel": "Ctrl+Alt+Del",
+  "ctrlShiftEsc": "Task Manager (Ctrl+Shift+Esc)",
+  "win": "Start (Win)",
+  "altTab": "Switch window (Alt+Tab)",
+  "printScreen": "Screenshot (PrtSc)",
   "rdpClientTitle": "RDP connection",
   "rdpClientPassword": "RDP password for {0} on {1}",
   "rdpClientGateway": "Password for RDP gateway {0}",
@@ -867,11 +873,10 @@
   "vncAuthFailed": "The server did not accept the password.",
   "vncProtocol": "Sesway could not agree on a connection with the VNC server. Check that VNC runs on this port and allows VNC password sign-in.",
   "vncClipboardEmpty": "The clipboard is empty.",
-  "ctrlAltDel": "Ctrl+Alt+Del",
   "vncPaste": "Send clipboard",
   "vncFit": "Fit to tab",
   "vncActual": "Actual size",
   "event.vnc.ok": "Opened a VNC connection",
   "event.vnc.fail": "Could not connect to VNC",
-  "full.linux": "Large window"
+  "full.linux": "Fill the available space"
 }

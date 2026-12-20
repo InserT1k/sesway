@@ -203,7 +203,7 @@ jobs:
         with:
           node-version: '24'
       - run: sudo apt-get update
-      - run: sudo apt-get install -y libgtk-4-1 libwebkitgtk-6.0-4 libsecret-1-0 gnome-keyring xvfb dbus-x11 openssh-server rpm tigervnc-standalone-server tigervnc-tools
+      - run: sudo apt-get install -y libgtk-4-1 libwebkitgtk-6.0-4 libsecret-1-0 gnome-keyring xvfb dbus-x11 openssh-server rpm freerdp3-shadow-x11 tigervnc-standalone-server tigervnc-tools
       - run: npm ci --ignore-scripts
       - run: npm run assets
       - run: dotnet restore src/Sesway.Linux --locked-mode

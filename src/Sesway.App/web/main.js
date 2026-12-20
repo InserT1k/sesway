@@ -744,10 +744,19 @@ function render() {
     address,el('div','space'),button('commands',palette,'Command','icon','Ctrl+Shift+P'),
     button('lock',lock,'LockKeyhole','icon','Ctrl+Shift+K'),button('theme',toggleTheme,state.theme === 'dark' ? 'Sun' : 'Moon','icon','Ctrl+Shift+L'));
   const strip = $('#sessionTools');
+  // An embedded RDP desktop gets one button for the key combinations the local system keeps for itself.
+  const remoteDesktop = active?.profile.rdp && !active.term && active.status === 'connected' && system.remoteKeys;
   const screenTools = active?.profile.vnc && active.status === 'connected' ? vncTools(active) : [];
-  strip.hidden = !(active?.term || screenTools.length) || active.status !== 'connected';
+  strip.hidden = !remoteDesktop && !screenTools.length && (!active?.term || active.status !== 'connected');
   strip.replaceChildren();
-  if (!strip.hidden && active.profile.vnc) strip.append(...screenTools);
+  if (screenTools.length) strip.append(...screenTools);
+  else if (remoteDesktop) {
+    const tab = active;
+    const keys = button('remoteKeys',event => context(event,[
+      ['ctrlAltDel','ctrlAltDel'],['ctrlShiftEsc','ctrlShiftEsc'],['win','win'],['altTab','altTab'],['printScreen','printScreen']
+    ].map(([label,combination]) => [label,() => call('remoteKeys',{ id:tab.id,keys:combination }).catch(notify),'Keyboard'])),'Keyboard','keep');
+    strip.append(el('span','grow'),keys);
+  }
   else if (!strip.hidden) {
     const tab = active;
     if (!policy.disableTools && canElevate(tab.profile)) strip.append(sudoButton(tab));
