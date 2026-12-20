@@ -37,10 +37,21 @@ internal sealed class SharedClipboard : IDisposable
                 var linux = LinuxCliprdr.New();
                 return new(linux,linux.BackendFactory(),linux.NextClipboardMessage,null);
             }
-            if (OperatingSystem.IsMacOS())
+            if (OperatingSystem.IsMacOS() && RemoteDesktop.MainThread is { } main)
             {
-                var mac = MacCliprdr.New();
-                return new(mac,mac.BackendFactory(),mac.NextClipboardMessage,mac.Poll);
+                // The macOS backend must be created, polled and released on the main thread.
+                MacCliprdr? mac = null;
+                main(() => mac = MacCliprdr.New());
+                return new(new MainThreadOwner(mac!,main),mac!.BackendFactory(),() =>
+                {
+                    ClipboardMessage? message = null;
+                    main(() =>
+                    {
+                        mac.Poll();
+                        message = mac.NextClipboardMessage();
+                    });
+                    return message;
+                },null);
             }
         }
         catch (Exception) { }
@@ -54,6 +65,11 @@ internal sealed class SharedClipboard : IDisposable
     }
 
     public void Dispose() => owner.Dispose();
+
+    private sealed class MainThreadOwner(IDisposable inner, Action<System.Action> main) : IDisposable
+    {
+        public void Dispose() => main(inner.Dispose);
+    }
 }
 
 // Why a connection ended before or during the session. Logon covers a wrong user name or password.
@@ -81,6 +97,12 @@ public sealed class RemoteDesktop : IAsyncDisposable
     private DecodedImage image;
     private long version;
     private bool softwarePointer;
+
+    // Runs an action on the UI thread and waits for it; the macOS host sets it for the clipboard.
+    public static Action<System.Action>? MainThread { get; set; }
+
+    // Loads the native IronRDP library, so a packaging fault shows before the first connection.
+    public static void CheckNative() => GC.KeepAlive(InputDatabase.New());
 
     // Raised from the session thread after the image changed; read it with CopyTo.
     public event System.Action? Changed;

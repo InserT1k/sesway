@@ -19,7 +19,7 @@ Sesway вже поділено на дві частини:
 | Локальний термінал | ConPTY | pseudo-terminal, `posix_spawn` | pseudo-terminal + помічник для керуючого терміналу |
 | Захист даних | DPAPI | ключ у Secret Service (GNOME Keyring, KWallet) + AES-GCM | ключ у Keychain + AES-GCM |
 | Біометрія | Windows Hello | — | Touch ID (LocalAuthentication) |
-| RDP | вбудований клієнт Windows | у вкладці (IronRDP), на вибір FreeRDP або Remmina окремим вікном | Windows App (Microsoft) або FreeRDP окремим вікном |
+| RDP | вбудований клієнт Windows | у вкладці (IronRDP), на вибір FreeRDP або Remmina окремим вікном | у вкладці (IronRDP), на вибір Windows App (Microsoft) або FreeRDP окремим вікном |
 | Політики | реєстр і `%ProgramData%` | `/etc/sesway/policy.json` | профіль конфігурації (MDM) або `/Library/Application Support/Sesway` |
 | Пакет | MSI, ZIP | .deb, .rpm, .tar.gz, apt, dnf (x64 і arm64; далі Flatpak) | .dmg з .app (x64 + arm64) |
 
@@ -77,7 +77,7 @@ Gatekeeper: без облікового запису Apple Developer ($99 на �
 
 ## Етап 4. RDP усередині вкладки на Linux і macOS
 
-На Linux зроблено (грудень 2026): IronRDP через пакет `Devolutions.IronRdp`, GTK-картинка поверх сторінки, а не canvas, бо так не треба гнати кадри через міст сторінки. Лишається macOS (той самий `Sesway.Remote`, NSView поверх WKWebView). Початковий план нижче.
+На Linux зроблено (грудень 2026): IronRDP через пакет `Devolutions.IronRdp`, GTK-картинка поверх сторінки, а не canvas, бо так не треба гнати кадри через міст сторінки. На macOS так само: `RemoteView` (NSView з шаром поверх WKWebView), коди клавіш kVK у скан-коди, Cmd як Ctrl. Початковий план нижче.
 
 Вбудований клієнт був лише на Windows. Для інших систем найкращий кандидат — [IronRDP](https://github.com/Devolutions/IronRDP) від Devolutions (відкритий код, пакет `Devolutions.IronRdp` для .NET): екран малюється прямо на сторінці (canvas), тож немає проблеми з накладанням вікон, як була з сірим екраном на Windows. Обсяг: протокол, введення, буфер обміну, масштабування, NLA/CredSSP. Починати після етапів 2 і 3.
 
