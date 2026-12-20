@@ -123,11 +123,7 @@ static class Program
     {
         using var bmp = new Bitmap(Math.Max(1, control.Width), Math.Max(1, control.Height));
         using (var g = Graphics.FromImage(bmp))
-        {
-            var dc = g.GetHdc();
-            PrintWindow(control.Handle, dc, 2);
-            g.ReleaseHdc(dc);
-        }
+            g.CopyFromScreen(control.PointToScreen(Point.Empty), Point.Empty, bmp.Size);
         bmp.Save(Path.Combine(outDir, name + ".png"), ImageFormat.Png);
         var colors = new HashSet<int>();
         long dark = 0, total = 0;
@@ -155,7 +151,11 @@ static class Program
         using (var entry = Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Terminal Server Client\Servers\127.0.0.1"))
             entry.SetValue("CertHash", Convert.FromHexString(hash), RegistryValueKind.Binary);
 
-        var type = Type.GetTypeFromProgID("MsRdpClient10NotSafeForScripting") ?? throw new InvalidOperationException("no client");
+        var type = Type.GetTypeFromProgID("MsRdpClient10NotSafeForScripting")
+            ?? Type.GetTypeFromProgID("MsRdpClient9NotSafeForScripting")
+            ?? Type.GetTypeFromCLSID(new Guid("A0C63C30-F08D-4AB4-907C-34905D770C7D"))
+            ?? throw new InvalidOperationException("no client");
+        L("client " + type.GUID);
         using var client = new Client(type.GUID.ToString()) { Dock = DockStyle.Fill };
         form.Controls.Add(client);
         client.CreateControl();
@@ -216,11 +216,10 @@ static class Program
                 {
                     client.Focus();
                     var ns = (INonScriptable)instance;
-                    // "echo sesway-ok" + Enter as scancodes.
-                    int[] codes = [0x12, 0x2e, 0x23, 0x18, 0x39, 0x1f, 0x12, 0x1f, 0x11, 0x1e, 0x15, 0x0c, 0x18, 0x25, 0x1c];
-                    var data = codes.SelectMany(k => new[] { k, k }).ToArray();
-                    var up = codes.SelectMany(_ => new short[] { 0, -1 }).ToArray();
-                    L($"SendKeys text hr=0x{ns.SendKeys(data.Length, up, data):x}");
+                    // Raw scan codes "ab", then WM_KEYDOWN lParam form "cd" and Enter.
+                    L($"SendKeys raw hr=0x{ns.SendKeys(4, [0, -1, 0, -1], [0x1e, 0x1e, 0x30, 0x30]):x}");
+                    int K(int sc, bool up) => 1 | sc << 16 | (up ? 3 << 30 : 0);
+                    L($"SendKeys lparam hr=0x{ns.SendKeys(6, [0, -1, 0, -1, 0, -1], [K(0x2e,false), K(0x2e,true), K(0x20,false), K(0x20,true), K(0x1c,false), K(0x1c,true)]):x}");
                     int[] cad = [0x1d, 0x38, 0x53, 0x53, 0x38, 0x1d];
                     short[] cadUp = [0, 0, 0, -1, -1, -1];
                     L($"SendKeys ctrl-alt-del hr=0x{ns.SendKeys(cad.Length, cadUp, cad):x}");
