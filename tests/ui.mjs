@@ -101,9 +101,9 @@ try {
   await centered();
   assert.ok(await connection.locator('.routeTrack i').first().evaluate(el => el.getAnimations().length > 0));
   await capture('connecting');
-  await page.getByText(/Вхід у Windows/).waitFor();
+  await page.getByText(/Вхід на сервер/).waitFor();
   await connectionButton('Показати екран RDP').click();
-  await connection.locator('.connectionStrip').getByText('Вхід у Windows…').waitFor();
+  await connection.locator('.connectionStrip').getByText('Вхід на сервер…').waitFor();
   await connectionButton('Сховати екран').click();
   await centered();
   await page.locator('.rdpDetail').filter({hasText:'516'}).waitFor();

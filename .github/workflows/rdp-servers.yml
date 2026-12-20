@@ -1,0 +1,61 @@
+name: Embedded RDP against Linux servers
+# The Windows RDP client in Sesway against xrdp and an NLA-only FreeRDP server (the stack of
+# GNOME Remote Desktop on Ubuntu), both in WSL, and against the runner's own Windows.
+on:
+  push:
+    branches: ['**']
+    paths:
+      - src/Sesway.App/EmbeddedRdp.cs
+      - src/Sesway.Core/Rdp*.cs
+      - tests/windows/LinuxServers/**
+      - .github/workflows/rdp-servers.yml
+  pull_request:
+    paths:
+      - src/Sesway.App/EmbeddedRdp.cs
+      - src/Sesway.Core/Rdp*.cs
+      - tests/windows/LinuxServers/**
+      - .github/workflows/rdp-servers.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  servers:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5
+        with:
+          global-json-file: global.json
+      - uses: Vampire/setup-wsl@4c48163d9f981914dd8caa0fc335fe19cca5bff4 # v7.2.0
+        with:
+          distribution: Ubuntu-24.04
+          wsl-version: 1
+          additional-packages: xrdp tigervnc-standalone-server freerdp3-shadow-x11 winpr3-utils xvfb xterm
+      - run: dotnet build tests/windows/LinuxServers -c Release -o artifacts/rdp-check
+      - name: Connect to xrdp, the NLA server and Windows
+        run: |
+          (Get-Content tests/windows/LinuxServers/servers.sh -Raw) -replace "`r","" | Set-Content -NoNewline -Encoding ascii servers.sh
+          Start-Process wsl.exe -ArgumentList '-d','Ubuntu-24.04','-u','root','--','bash','servers.sh' -RedirectStandardOutput servers.log -RedirectStandardError servers.err
+          Start-Sleep 15
+          Get-Content servers.log
+          # A throwaway local account on this runner for the Windows case.
+          $password = 'Sw-' + [guid]::NewGuid().ToString('N').Substring(0,20) + '!7'
+          Write-Host "::add-mask::$password"
+          New-LocalUser -Name sesway-check -Password (ConvertTo-SecureString $password -AsPlainText -Force) | Out-Null
+          Add-LocalGroupMember -Group 'Remote Desktop Users' -Member sesway-check
+          $env:SESWAY_WINDOWS_USER = 'sesway-check'
+          $env:SESWAY_WINDOWS_PASSWORD = $password
+          $check = Start-Process artifacts/rdp-check/LinuxServers.exe -ArgumentList 'artifacts/rdp-servers' -PassThru
+          if (!$check.WaitForExit(900000)) { $check.Kill(); Write-Host '::error::RDP check timed out' }
+          Get-Content artifacts/rdp-servers/result.txt | ForEach-Object {
+            if ($_ -like 'FAIL *') { Write-Host "::error::$_" } else { Write-Host $_ }
+          }
+          if ($check.ExitCode -ne 0) { throw 'Embedded RDP check failed' }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
+        with:
+          name: rdp-servers
+          path: artifacts/rdp-servers

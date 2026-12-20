@@ -739,15 +739,19 @@ internal sealed class Controller(Store store, string local, Action<object> send,
                                 throw new ServerError("rdpPinChanged");
                             strict = credential.AuthenticationLevel == Rdp.RequireAuthentication;
                             attempted = true;
+                            // Servers that never report a sign-in (xrdp, GNOME Remote Desktop) count as
+                            // connected once their session is up; only a reported sign-in saves a password.
+                            Task? recorded = null;
+                            Task Record() => recorded ??= RecordRdp(profile);
                             await desktop.Embed(id,profile,credential,() =>
                             {
                                 online = true;
                                 send(new { kind = "connected", id, data = new { algorithms = "RDP", files = false } });
+                                _ = Record();
                             },token, async () =>
                             {
                                 if (credential.Remember && !token.IsCancellationRequested) RememberSecret(profile,credential.Password);
-                                await Task.Run(() => store.Update(w => w.Remember(profile.Id)));
-                                await Log("rdp","success",profile.Id);
+                                await Record();
                             },phase => send(new { kind="rdpStage",id,data=phase }));
                             if (!online) throw new IOException("rdpFailed");
                         }
@@ -1129,6 +1133,16 @@ internal sealed class Controller(Store store, string local, Action<object> send,
         string? Temporary = null,bool Handed = false)
     {
         public bool Pinned => Pin != null;
+    }
+
+    private async Task RecordRdp(Profile profile)
+    {
+        try
+        {
+            await Task.Run(() => store.Update(w => w.Remember(profile.Id)));
+            await Log("rdp","success",profile.Id);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException) { }
     }
 
     private async Task<RdpCheck> CheckRdp(string id,Profile profile,CancellationToken token)

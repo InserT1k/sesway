@@ -16,12 +16,19 @@ internal sealed class Desktop(Window window, EmbeddedRdp rdp, PasswordSafe passw
     public WslCatalog WslList() => WslDiscovery.Read();
     public Task<string> Resources() => LocalResources.Read();
     public PasswordSafe Passwords => passwords;
+    // The embedded Windows client takes key combinations (EmbeddedRdp.SendKeys).
+    public PlatformInfo Platform => new(RemoteKeys: true);
     public bool IsLocked => appLock.IsLocked;
     public void Lock() => appLock.Lock();
     public void Position(string id,int x,int y,int width,int height,IReadOnlyList<(int X,int Y,int Width,int Height)> over)
         => rdp.Position(id,x,y,width,height,[.. over.Select(r => new Rect(r.X,r.Y,r.Width,r.Height))]);
     public Task Embed(string id, Sesway.Core.Profile profile, RdpCredential credential, Action connected, CancellationToken token, Func<Task> loggedIn, Action<string> phase)
         => rdp.Run(id,profile,credential,connected,token,loggedIn,phase:phase);
+    // Ctrl+Alt+Del, Win, Alt+Tab, Ctrl+Shift+Esc and PrintScreen for an embedded RDP session.
+    public void RemoteKeys(string id,string keys)
+    {
+        if (!rdp.SendKeys(id,keys)) throw new InvalidOperationException();
+    }
 
     // Same record as "Don't ask me again" in the Windows warning: the SHA-256 of the certificate
     // under the host name. The client compares it with the certificate on its own connection,
