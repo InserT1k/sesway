@@ -19,7 +19,7 @@ Sesway is an admin console for Windows, Linux and macOS. It keeps your server pr
 
 ## Features
 
-- **Sessions in tabs.** SSH with an xterm-256color terminal, a local terminal and VNC desktops on every system. On Windows also WSL distributions, PowerShell, remote PowerShell over WinRM and embedded RDP. Split two tabs side by side or arrange several terminals in a grid. A profile can go through an SSH bastion, and Sesway opens the bastion on its own when it is not already open in a tab.
+- **Sessions in tabs.** SSH with an xterm-256color terminal, a local terminal, RDP and VNC desktops on every system (RDP in the tab on Linux and macOS is a preview). On Windows also WSL distributions, PowerShell and remote PowerShell over WinRM. Split two tabs side by side or arrange several terminals in a grid. A profile can go through an SSH bastion, and Sesway opens the bastion on its own when it is not already open in a tab.
 - **VNC.** The screen of a VNC server (Linux desktops, macOS Screen Sharing, TigerVNC, x11vnc) opens in a tab, directly or through an SSH profile, which keeps the unencrypted VNC traffic inside SSH. The tab fits the remote screen to its size or resizes the remote desktop, and has Ctrl+Alt+Del and clipboard sending. The VNC password is entered on every connection and never saved.
 - **Bring your servers.** Import from PuTTY, mRemoteNG (`confCons.xml`), Remote Desktop Connection Manager (`.rdg`), `.rdp` files, OpenSSH config (including `ProxyJump`) and `known_hosts`. Passwords are never imported, and drive and clipboard redirection stays off.
 - **Server trust.** Host keys are pinned per address and port. A first connection asks you to confirm the SHA-256 fingerprint, and a changed key needs a double confirmation. RDP server certificates can be pinned the same way.
@@ -69,11 +69,11 @@ sudo dnf install sesway
 
 Both repositories are signed with the same key, fingerprint `5179 C9D8 5997 F2A3 2A0E  AB73 F692 E54B 1BC2 C0C5`; dnf shows it once and asks to import it. A `.deb` or `.rpm` installed by hand (`sudo apt install ./sesway_VERSION_amd64.deb`, `sudo dnf install ./sesway-VERSION-1.x86_64.rpm`) adds the same repository. On other distributions unpack the `.tar.gz` and run `./sesway`.
 
-RDP opens in FreeRDP or Remmina. The .deb adds an AppArmor profile so the WebKitGTK sandbox works on Ubuntu 24.04; the portable archive needs the same profile there (`packaging/linux/apparmor-sesway` with your path).
+RDP opens right in the Sesway tab; FreeRDP or Remmina can still be chosen per profile ("Open in a separate RDP client"). The .deb adds an AppArmor profile so the WebKitGTK sandbox works on Ubuntu 24.04; the portable archive needs the same profile there (`packaging/linux/apparmor-sesway` with your path).
 
 ### macOS
 
-Open the `.dmg` and drag Sesway into Applications. It is not notarised by Apple, so the first start is blocked: open System Settings > Privacy & Security and click **Open Anyway**. RDP opens in Microsoft's Windows App or FreeRDP.
+Open the `.dmg` and drag Sesway into Applications. It is not notarised by Apple, so the first start is blocked: open System Settings > Privacy & Security and click **Open Anyway**. RDP opens right in the Sesway tab (not yet tried on a real Mac); Microsoft's Windows App or FreeRDP can still be chosen per profile.
 
 ## Code signing policy
 
