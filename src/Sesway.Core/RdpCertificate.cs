@@ -83,4 +83,37 @@ public sealed record RdpCertificate(string Sha256, string Name, string Issuer, D
             return null;
         }
     }
+
+    // Direct RDP only. Offers TLS without CredSSP and reads the server's answer, nothing more.
+    // True only when the server says it accepts nothing but Network Level Authentication
+    // (GNOME Remote Desktop always does): its own sign-in screen can then never be reached.
+    // Any other answer or error is false, so the caller keeps its usual path.
+    public static async Task<bool> RequiresNla(Profile profile,CancellationToken token)
+    {
+        profile.Validate();
+        if (profile.Rdp is not { Gateway: "", External:false }) throw new InvalidOperationException();
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+        deadline.CancelAfter(TimeSpan.FromSeconds(Math.Min(profile.Timeout,8)));
+        var ct = deadline.Token;
+        try
+        {
+            using var client = new TcpClient();
+            await client.ConnectAsync(profile.Host,profile.Port,ct).ConfigureAwait(false);
+            var stream = client.GetStream();
+            // TPKT, X.224 Connection Request, RDP_NEG_REQ (TLS only).
+            byte[] request = [3,0,0,19,14,0xe0,0,0,0,0,0,1,0,8,0,1,0,0,0];
+            await stream.WriteAsync(request,ct).ConfigureAwait(false);
+            var reply = new byte[19];
+            await stream.ReadExactlyAsync(reply,ct).ConfigureAwait(false);
+            // RDP_NEG_FAILURE: HYBRID_REQUIRED_BY_SERVER (5) or SSL_WITH_USER_AUTH_REQUIRED_BY_SERVER (6).
+            return reply[0]==3 && reply[1]==0 && BinaryPrimitives.ReadUInt16BigEndian(reply.AsSpan(2))==19
+                && reply[4]==14 && reply[5]==0xd0 && reply[11]==3 && reply[13]==8 && reply[14]==0
+                && BinaryPrimitives.ReadUInt32LittleEndian(reply.AsSpan(15)) is 5 or 6;
+        }
+        catch (Exception ex) when (ex is IOException or SocketException or OperationCanceledException)
+        {
+            token.ThrowIfCancellationRequested();
+            return false;
+        }
+    }
 }

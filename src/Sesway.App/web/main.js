@@ -3,7 +3,7 @@ import { available as canElevate,sudoButton,manageSudo } from './privileges.js';
 import { tunnels,snippets } from './automation.js';
 import { database,admin,securityCheck,guard,databasePorts } from './linux.js';
 import { describe,launchWsl,wslFields } from './wsl.js';
-import { dashboard,monitor,highlightOn,toggleHighlight } from './resources.js';
+import { dashboard,monitor,highlightOn,toggleHighlight,footerTools } from './resources.js';
 import { logs } from './liveLogs.js';
 import { library,compose } from './editor.js';
 import { docker,kube } from './services.js';
@@ -749,19 +749,26 @@ function render() {
     address,el('div','space'),button('commands',palette,'Command','icon','Ctrl+Shift+P'),
     button('lock',lock,'LockKeyhole','icon','Ctrl+Shift+K'),button('theme',toggleTheme,state.theme === 'dark' ? 'Sun' : 'Moon','icon','Ctrl+Shift+L'));
   const strip = $('#sessionTools');
-  // An embedded RDP desktop gets one button for the key combinations the local system keeps for itself.
-  const remoteDesktop = active?.profile.rdp && !active.term && active.status === 'connected' && system.remoteKeys;
+  // An embedded RDP desktop keeps the whole tab: its controls (key combinations the local system
+  // keeps for itself, full screen) sit in the status line, not in a strip above the desktop.
+  const remoteDesktop = active?.profile.rdp && !active.term && active.status === 'connected';
   const screenTools = active?.profile.vnc && active.status === 'connected' ? vncTools(active) : [];
-  strip.hidden = !remoteDesktop && !screenTools.length && (!active?.term || active.status !== 'connected');
+  strip.hidden = !screenTools.length && (!active?.term || active.status !== 'connected');
   strip.replaceChildren();
-  if (screenTools.length) strip.append(...screenTools);
-  else if (remoteDesktop) {
+  footerTools.replaceChildren();
+  if (remoteDesktop) {
     const tab = active;
-    const keys = button('remoteKeys',event => context(event,[
+    if (system.remoteKeys) footerTools.append(button('remoteKeys',event => context(event,[
       ['ctrlAltDel','ctrlAltDel'],['ctrlShiftEsc','ctrlShiftEsc'],['win','win'],['altTab','altTab'],['printScreen','printScreen']
-    ].map(([label,combination]) => [label,() => call('remoteKeys',{ id:tab.id,keys:combination }).catch(notify),'Keyboard'])),'Keyboard','keep');
-    strip.append(el('span','grow'),keys);
+    ].map(([label,combination]) => [label,() => call('remoteKeys',{ id:tab.id,keys:combination }).catch(notify),'Keyboard'])),'Keyboard'));
+    footerTools.append(button('fullScreen',focusMode,'Maximize2'));
   }
+  // A desktop that closed leaves full screen, or nothing would show how to get out of it.
+  if (document.body.classList.contains('focusMode') && !active?.term && !remoteDesktop) focusMode();
+  const remoteFull = remoteDesktop && document.body.classList.contains('focusMode');
+  document.body.classList.toggle('remoteFull',remoteFull);
+  screenExit().hidden = !remoteFull;
+  if (screenTools.length) strip.append(...screenTools);
   else if (!strip.hidden) {
     const tab = active;
     if (!policy.disableTools && canElevate(tab.profile)) strip.append(sudoButton(tab));
@@ -943,12 +950,42 @@ async function palette() {
   execute?.();
 }
 
+// A remote desktop in full screen fills the whole monitor, so the way out is a thin handle at the
+// top edge that opens into a button under the pointer (as in mstsc and MobaXterm). The RDP window
+// covers the page, so placeRdp cuts the handle out of it like a menu; a resize event re-measures it.
+// Made on first use: labels need the translations, which load after this module starts.
+let exitHandle;
+function screenExit() {
+  if (!exitHandle) {
+    exitHandle = el('div','screenExit',button('exitFullScreen',() => focusMode(),'Minimize2'));
+    exitHandle.hidden = true;
+    let closing;
+    const show = open => {
+      clearTimeout(closing);
+      if (exitHandle.classList.contains('open') === open) return;
+      exitHandle.classList.toggle('open',open);
+      window.dispatchEvent(new Event('resize'));
+    };
+    exitHandle.onmouseenter = () => show(true);
+    exitHandle.onmouseleave = () => { closing = setTimeout(() => show(false),700); };
+    exitHandle.onfocusin = () => show(true);
+    exitHandle.onfocusout = () => show(false);
+    document.body.append(exitHandle);
+  }
+  return exitHandle;
+}
+const remoteScreen = () => active?.profile.rdp && !active.term && active.status === 'connected';
 function focusMode() {
-  post({op:'fullscreen',enabled:document.body.classList.toggle('focusMode')});
+  const enabled = document.body.classList.toggle('focusMode');
+  const remote = enabled && remoteScreen();
+  document.body.classList.toggle('remoteFull',remote);
+  post({op:'fullscreen',enabled});
+  screenExit().hidden = !remote;
+  screenExit().classList.remove('open');
   window.dispatchEvent(new Event('resize'));
 }
 document.addEventListener('keydown', event => {
-  if (event.code === 'F11' && (active?.term || document.body.classList.contains('focusMode'))) {
+  if (event.code === 'F11' && (active?.term || remoteScreen() || document.body.classList.contains('focusMode'))) {
     event.preventDefault();
     event.stopPropagation();
     focusMode();
@@ -982,7 +1019,7 @@ splitter('#left','sidebar',200,420);
 splitter('#right','files',240,800);
 window.addEventListener('workspace',render);
 window.addEventListener('activeTab',() => {
-  if (!active?.term && document.body.classList.contains('focusMode')) focusMode();
+  if (!active?.term && !remoteScreen() && document.body.classList.contains('focusMode')) focusMode();
   selected = active?.profile;
   render();
 });
