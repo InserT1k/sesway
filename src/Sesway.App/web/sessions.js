@@ -505,6 +505,7 @@ async function prompt(tab, kind, data) {
   const label = describe(tab.profile,tab.distribution);
   const body = [el('strong','mono',label)];
   if (kind === 'challenge') body.push(el('pre','',data));
+  if (kind === 'passphrase' && data?.retry) body.push(el('p','error',t('passphraseRetry')));
   body.push(field);
   const save = input('rememberSecret','','checkbox');
   const canSave = tab.profile.id && !tab.profile.shared && kind !== 'challenge' && !sessionPolicy.disablePasswordSaving

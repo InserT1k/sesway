@@ -152,7 +152,7 @@ internal sealed class Controller(Store store, string local, Action<object> send,
         RdpFailure { Certificate: true } => "rdpCertificateRefused",
         RdpFailure { Timeout: true } => "rdpTimeout",
         IOException { Message: "rdpFailed" } => "rdpFailed",
-        IOException { Message: "keyFailed" } => "keyFailed",
+        IOException { Message: "keyFailed" or "keyPassphrase" or "keyPublic" or "keyUnsupported" } => e.Message,
         FileNotFoundException { FileName: "sshKey" } => "keyMissing",
         SshAuthenticationException => "authFailed",
         SshPassPhraseNullOrEmptyException => "keyFailed",
@@ -638,7 +638,9 @@ internal sealed class Controller(Store store, string local, Action<object> send,
                         await Task.Run(() =>
                         {
                             if (new FileInfo(keyPath).Length > 1048576) throw new InvalidDataException();
-                            using var original = new PrivateKeyFile(keyPath,currentPhrase[1..]);
+                            KeyFile.Check(File.ReadAllBytes(keyPath));
+                            using var original = KeyFile.Open(phrase => new PrivateKeyFile(keyPath,phrase),currentPhrase[1..])
+                                ?? throw new IOException("keyPassphrase");
                             var expected = desktop.Vault!.List().Single(k => k.Id == replace);
                             if (KeyVault.Describe(original,expected.Name).Fingerprint != expected.Fingerprint)
                                 throw new InvalidDataException();
@@ -1143,7 +1145,7 @@ internal sealed class Controller(Store store, string local, Action<object> send,
     {
         string? pendingSecret = null, verifiedKey = null, savedKey = null;
         bool approveBinding = false;
-        async Task<string> Secret(string kind, string? prompt = null)
+        async Task<string> Secret(string kind, object? prompt = null)
         {
             if (kind == "passphrase" && Saved(profile) is { } phrase) return phrase;
             if (kind == "password")
@@ -1171,12 +1173,17 @@ internal sealed class Controller(Store store, string local, Action<object> send,
             if (profile.Auth != "managed" && file == null) return null;
             PrivateKeyFile Read(string phrase) => file == null
                 ? desktop.Vault!.Unlock(profile.KeyId!.Value,phrase) : new PrivateKeyFile(file,phrase);
-            try { return Read(""); }
-            catch (SshPassPhraseNullOrEmptyException) { }
-            catch (Exception e) when (e is SshException or ArgumentException or System.Security.Cryptography.CryptographicException) { }
-            var phrase = await Secret("passphrase");
-            try { return Read(phrase); }
-            catch { rejected[profile.Id] = 0; throw new IOException("keyFailed"); }
+            if (file != null) KeyFile.Check(await File.ReadAllBytesAsync(file,token));
+            if (!KeyFile.Encrypted(Read)) return Read("");
+            for (var attempt = 0; ; attempt++)
+            {
+                var phrase = await Secret("passphrase",attempt == 0 ? null : new { retry = true });
+                if (KeyFile.Open(Read,phrase) is { } opened) return opened;
+                // A saved or typed passphrase that does not open the key is never offered again.
+                rejected[profile.Id] = 0;
+                pendingSecret = null;
+                if (attempt == 2) throw new IOException("keyPassphrase");
+            }
         }
         using var key = await OpenKey();
         using var agent = profile.Auth == "agent" ? await AgentKeys.Open(token) : null;

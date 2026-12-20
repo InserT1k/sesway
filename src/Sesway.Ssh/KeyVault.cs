@@ -68,8 +68,9 @@ public sealed class KeyVault(string folder, Func<byte[],byte[]> protect, Func<by
         try
         {
             source.ReadExactly(bytes);
-            using var stream = new MemoryStream(bytes);
-            using var key = new PrivateKeyFile(stream, passphrase);
+            KeyFile.Check(bytes);
+            using var key = KeyFile.Open(phrase => new PrivateKeyFile(new MemoryStream(bytes),phrase),passphrase)
+                ?? throw new IOException("keyPassphrase");
             var info = Describe(key,name) with { Encrypted = passphrase.Length > 0 };
             if (replace.HasValue)
             {
