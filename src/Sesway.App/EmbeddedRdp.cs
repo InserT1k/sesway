@@ -18,7 +18,10 @@ internal sealed class EmbeddedRdp(Grid root)
     }
 
     private static readonly Guid Events = new("336d5562-efa8-482e-8cb3-c5c0fc7a7db6");
+    // Reported sign-in or not, a session still up after this is in use (see Run).
+    private static readonly TimeSpan SignInGrace = TimeSpan.FromSeconds(12);
     private readonly Dictionary<string,WindowsFormsHost> hosts = [];
+    private readonly Dictionary<string,object> clients = [];
     // Signed-in sessions that follow the tab size ("full" screen mode).
     private readonly Dictionary<string,Action<int,int>> resizers = [];
     private System.Windows.Threading.DispatcherTimer? resize;
@@ -103,8 +106,10 @@ internal sealed class EmbeddedRdp(Grid root)
 
     // Close the Windows certificate warning of this process (WM_CLOSE answers "No").
     // The dialog is modal, so this runs again from its message loop until it is gone.
-    private void Dismiss(DateTime until)
+    // Stops as soon as Windows itself withdrew the warning (pending turns false).
+    private void Dismiss(DateTime until,Func<bool> pending,Action closed)
     {
+        if (!pending()) return;
         bool found = false;
         EnumWindows((handle,_) =>
         {
@@ -118,8 +123,9 @@ internal sealed class EmbeddedRdp(Grid root)
             }
             return true;
         },IntPtr.Zero);
-        if (!found && DateTime.UtcNow < until)
-            _ = Task.Delay(50).ContinueWith(_ => root.Dispatcher.InvokeAsync(() => Dismiss(until)),TaskScheduler.Default);
+        if (found) closed();
+        else if (DateTime.UtcNow < until)
+            _ = Task.Delay(50).ContinueWith(_ => root.Dispatcher.InvokeAsync(() => Dismiss(until,pending,closed)),TaskScheduler.Default);
     }
 
     // Far outside any monitor. The window stays visible to the ActiveX control.
@@ -230,6 +236,77 @@ internal sealed class EmbeddedRdp(Grid root)
         if (shown == null) Clip(null);
     }
 
+    // IMsRdpClientNonScriptable: ten password members of IMsTscNonScriptable, then
+    // NotifyRedirectDeviceChange and SendKeys. Only the slot count matters for the first ones.
+    [ComImport, Guid("2F079C4C-87B2-4AFD-97AB-20CDB43038AE"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface INonScriptable
+    {
+        [PreserveSig] int Slot1(IntPtr a); [PreserveSig] int Slot2(IntPtr a); [PreserveSig] int Slot3(IntPtr a);
+        [PreserveSig] int Slot4(IntPtr a); [PreserveSig] int Slot5(IntPtr a); [PreserveSig] int Slot6(IntPtr a);
+        [PreserveSig] int Slot7(IntPtr a); [PreserveSig] int Slot8(IntPtr a); [PreserveSig] int Slot9(IntPtr a);
+        [PreserveSig] int ResetPassword();
+        [PreserveSig] int NotifyRedirectDeviceChange(IntPtr w,IntPtr l);
+        [PreserveSig] int SendKeys(int count,[MarshalAs(UnmanagedType.LPArray)] short[] up,[MarshalAs(UnmanagedType.LPArray)] int[] data);
+    }
+
+    // IMsRdpClientNonScriptable5, slots in type library order. Only the two credential
+    // switches are called: 42 slots come before AllowCredentialSaving, 60 before
+    // AllowPromptingForCredentials.
+    [ComImport, Guid("4F6996D5-D7B1-412C-B0FF-063718566907"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface INonScriptable5
+    {
+        [PreserveSig] int A01(); [PreserveSig] int A02(); [PreserveSig] int A03(); [PreserveSig] int A04(); [PreserveSig] int A05(); [PreserveSig] int A06();
+        [PreserveSig] int A07(); [PreserveSig] int A08(); [PreserveSig] int A09(); [PreserveSig] int A10(); [PreserveSig] int A11(); [PreserveSig] int A12();
+        [PreserveSig] int A13(); [PreserveSig] int A14(); [PreserveSig] int A15(); [PreserveSig] int A16(); [PreserveSig] int A17(); [PreserveSig] int A18();
+        [PreserveSig] int A19(); [PreserveSig] int A20(); [PreserveSig] int A21(); [PreserveSig] int A22(); [PreserveSig] int A23(); [PreserveSig] int A24();
+        [PreserveSig] int A25(); [PreserveSig] int A26(); [PreserveSig] int A27(); [PreserveSig] int A28(); [PreserveSig] int A29(); [PreserveSig] int A30();
+        [PreserveSig] int A31(); [PreserveSig] int A32(); [PreserveSig] int A33(); [PreserveSig] int A34(); [PreserveSig] int A35(); [PreserveSig] int A36();
+        [PreserveSig] int A37(); [PreserveSig] int A38(); [PreserveSig] int A39(); [PreserveSig] int A40(); [PreserveSig] int A41(); [PreserveSig] int A42();
+        [PreserveSig] int PutAllowCredentialSaving(short value); [PreserveSig] int GetAllowCredentialSaving(out short value);
+        [PreserveSig] int B45(); [PreserveSig] int B46(); [PreserveSig] int B47(); [PreserveSig] int B48(); [PreserveSig] int B49(); [PreserveSig] int B50();
+        [PreserveSig] int B51(); [PreserveSig] int B52(); [PreserveSig] int B53(); [PreserveSig] int B54(); [PreserveSig] int B55(); [PreserveSig] int B56();
+        [PreserveSig] int B57(); [PreserveSig] int B58(); [PreserveSig] int B59(); [PreserveSig] int B60();
+        [PreserveSig] int PutAllowPromptingForCredentials(short value); [PreserveSig] int GetAllowPromptingForCredentials(out short value);
+    }
+
+    // A rejected password must come back to Sesway as a disconnect (2055), not open the Windows
+    // "Your credentials did not work" window outside Sesway, which offers to remember it.
+    private static void NoCredentialPrompts(object instance)
+    {
+        if (instance is not INonScriptable5 settings) return;
+        settings.PutAllowPromptingForCredentials(0);
+        settings.PutAllowCredentialSaving(0);
+    }
+
+    // Scan codes; 0xE0xx marks an extended key. Each combination presses its keys in order
+    // and releases them in reverse.
+    private static readonly Dictionary<string,int[]> Combinations = new()
+    {
+        ["ctrlAltDel"] = [0x1D,0x38,0xE053],
+        ["win"] = [0xE05B],
+        ["altTab"] = [0x38,0x0F],
+        ["ctrlShiftEsc"] = [0x1D,0x2A,0x01],
+        ["printScreen"] = [0xE037],
+    };
+
+    // Keys that Windows keeps for itself (Ctrl+Alt+Del, Win, Alt+Tab) cannot be typed into the
+    // embedded session, so they are sent to the server as one atomic sequence.
+    public bool SendKeys(string id,string keys)
+    {
+        if (Locked || !Combinations.TryGetValue(keys,out var codes) || !clients.TryGetValue(id,out var instance)
+            || !hosts.TryGetValue(id,out var host)) return false;
+        var order = codes.Concat(codes.Reverse()).ToArray();
+        var up = order.Select((_,i) => i < codes.Length ? (short)0 : (short)-1).ToArray();
+        var data = order.Select(KeyData).ToArray();
+        if (host.Child is Forms.Control control && control.IsHandleCreated) control.Focus();
+        return ((INonScriptable)instance).SendKeys(order.Length,up,data) == 0;
+    }
+
+    // The control takes the bare scan code, with 0x100 for an extended key, not the lParam
+    // layout its documentation describes (checked against xrdp: 0x148 arrives as Up, 0x48 as
+    // keypad 8, 0x15B as left Win, while 0xE05B and the lParam extended bit are dropped).
+    private static int KeyData(int code) => (code & 0xFF) | ((code & 0xE000) == 0xE000 ? 0x100 : 0);
+
     public async Task Run(string id,Profile p,RdpCredential credential, Action connected,CancellationToken token,Func<Task> loggedIn,
         bool testOnly = false,Action<string>? phase = null)
     {
@@ -248,25 +325,32 @@ internal sealed class EmbeddedRdp(Grid root)
         var transportReady = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         Action onConnected = () => transportReady.TrySetResult();
         var login = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        bool online = false;
         object? instance = null;
         Action onLogin = () => login.TrySetResult();
         Action<int> disconnected = reason => end.TrySetResult(reason);
         Action<int> fatal = code => end.TrySetResult(-Math.Abs(code));
         // Guarded: Windows wants to ask about a certificate that is not the one Sesway confirmed.
         // Answer it with "No" before anyone can accept it. CredSSP delegates nothing until then.
-        bool refused = false;
+        // With the recorded certificate Windows raises the warning event too, but withdraws it
+        // at once (OnAuthenticationWarningDismissed) and shows nothing (seen with xrdp and
+        // a FreeRDP server), so only a warning that is still pending counts.
+        bool refused = false, warning = false;
         Action onWarning = () =>
         {
+            warning = true;
             if (!credential.Guarded)
             {
                 // Windows asks the operator itself. The dialog is centred on the session window,
                 // which may be parked outside the screen while signing in, so bring it into view.
-                _ = root.Dispatcher.InvokeAsync(() => Surface(DateTime.UtcNow.AddSeconds(5)),System.Windows.Threading.DispatcherPriority.Send);
+                _ = root.Dispatcher.InvokeAsync(() => { if (warning) Surface(DateTime.UtcNow.AddSeconds(5)); },
+                    System.Windows.Threading.DispatcherPriority.Send);
                 return;
             }
-            refused = true;
-            _ = root.Dispatcher.InvokeAsync(() => Dismiss(DateTime.UtcNow.AddSeconds(5)),System.Windows.Threading.DispatcherPriority.Send);
+            _ = root.Dispatcher.InvokeAsync(() => Dismiss(DateTime.UtcNow.AddSeconds(5),() => warning && !refused,() => refused = true),
+                System.Windows.Threading.DispatcherPriority.Send);
         };
+        Action onWarningGone = () => warning = false;
         Panel.SetZIndex(host,10);
         hosts.Add(id,host);
         try
@@ -275,6 +359,7 @@ internal sealed class EmbeddedRdp(Grid root)
             root.UpdateLayout();
             client.CreateControl();
             instance = client.Instance;
+            clients[id] = instance;
             Refresh();
             dynamic rdp = instance;
             rdp.Server = p.Host;
@@ -306,6 +391,8 @@ internal sealed class EmbeddedRdp(Grid root)
             if ((uint)advanced.AuthenticationLevel != credential.AuthenticationLevel || (bool)advanced.EnableCredSspSupport != credential.CredSsp)
                 throw new InvalidOperationException();
             ComEventsHelper.Combine(instance,Events,18,onWarning);
+            ComEventsHelper.Combine(instance,Events,19,onWarningGone);
+            NoCredentialPrompts(instance);
             if (credential.Password.Length != 0) advanced.ClearTextPassword = credential.Password;
             ComEventsHelper.Combine(instance,Events,2,onConnected);
             ComEventsHelper.Combine(instance,Events,10,fatal);
@@ -321,10 +408,14 @@ internal sealed class EmbeddedRdp(Grid root)
             {
                 phase?.Invoke("rdpSigningIn");
                 Refresh();
-                await Task.WhenAny(login.Task,end.Task).WaitAsync(TimeSpan.FromSeconds(120),token);
+                // Windows reports the sign-in (Save Session Info). xrdp and GNOME Remote Desktop never
+                // do: their session, or their own sign-in screen, is simply on screen. A session that
+                // stays up this long is in use, so it counts as connected without that report.
+                await Task.WhenAny(login.Task,end.Task,Task.Delay(SignInGrace,token)).WaitAsync(token);
             }
-            if (login.Task.IsCompletedSuccessfully && !end.Task.IsCompleted)
+            if (!end.Task.IsCompleted && (login.Task.IsCompletedSuccessfully || transportReady.Task.IsCompleted))
             {
+                online = true;
                 connected();
                 if (settings.Screen != "window")
                 {
@@ -343,11 +434,14 @@ internal sealed class EmbeddedRdp(Grid root)
                     };
                 }
                 Refresh();
-                await loggedIn();
+                // Only a reported sign-in proves the password; a session without one may be
+                // sitting on the server's own sign-in screen.
+                if (await Task.WhenAny(login.Task,end.Task).WaitAsync(token) == login.Task && !end.Task.IsCompleted)
+                    await loggedIn();
             }
             int reason = await end.Task.WaitAsync(token);
             if (refused) throw new RdpFailure(reason,0,"",certificate:true);
-            if (login.Task.IsCompletedSuccessfully && reason is 0 or 1 or 2 or 3) return;
+            if (online && reason is 0 or 1 or 2 or 3) return;
             int extended = 0;
             string description = "";
             try
@@ -370,6 +464,7 @@ internal sealed class EmbeddedRdp(Grid root)
                 try
                 {
                     ComEventsHelper.Remove(instance,Events,18,onWarning);
+                    ComEventsHelper.Remove(instance,Events,19,onWarningGone);
                     ComEventsHelper.Remove(instance,Events,2,onConnected);
                     ComEventsHelper.Remove(instance,Events,10,fatal);
                     ComEventsHelper.Remove(instance,Events,3,onLogin);
@@ -380,6 +475,7 @@ internal sealed class EmbeddedRdp(Grid root)
                 catch (Exception) { /* The native client may have already disconnected. */ }
             }
             hosts.Remove(id);
+            clients.Remove(id);
             resizers.Remove(id);
             root.Children.Remove(host);
             if (hosts.Count == 0 || visible == id) Clip(null);

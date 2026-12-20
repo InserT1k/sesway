@@ -182,7 +182,7 @@ async function edit(profile = {},preset = '') {
   ssl.onchange = () => { controls.port.value = ssl.checked ? 5986 : 5985; };
   const remote = el('div','fields');
   const options = {};
-  const model = { domain:'',external:false,gateway:'',screen:'full',width:1280,height:800,clipboard:false,drives:false,admin:false,serverSignIn:false,...profile.rdp };
+  const model = { domain:'',external:false,gateway:'',screen:'full',width:1280,height:800,clipboard:true,drives:false,admin:false,serverSignIn:false,...profile.rdp };
   for (const [name,value] of Object.entries(model)) {
     const checkbox = typeof value === 'boolean';
     const field = name === 'screen' ? select({ full:t('full'),window:t('window'),multi:t('multi') },value)
@@ -201,6 +201,7 @@ async function edit(profile = {},preset = '') {
     options.serverSignIn.parentElement.hidden = options.external.checked;
 
     help.textContent = t(kind.value+'Help');
+    linuxTip.hidden = kind.value !== 'rdp';
     for (const b of protocols.children) {
       b.classList.toggle('chosen',b.dataset.kind === kind.value);
       b.setAttribute('aria-pressed',b.dataset.kind === kind.value);
@@ -226,6 +227,8 @@ async function edit(profile = {},preset = '') {
   controls.auth.addEventListener('change',() => { password.value = ''; });
   password.autocomplete = 'new-password';
   const help = el('p','hint protocolHint');
+  // Ubuntu's own remote desktop and xrdp need a step on the server that people rarely know.
+  const linuxTip = el('details','hint linuxTip',el('summary','',t('rdpLinuxTip')),el('p','',t('rdpLinuxHelp')));
   const protocols = el('div','protocols');
   kind.hidden = true;
   for (const option of kind.options) {
@@ -240,7 +243,7 @@ async function edit(profile = {},preset = '') {
   if (preset) kind.onchange();
   else toggleProtocol();
   const generalError = el('p','error');
-  const result = await modal(profile.id ? 'edit' : 'new',[kind,protocols,help,fields,shellForm,linux.root,details,generalError],
+  const result = await modal(profile.id ? 'edit' : 'new',[kind,protocols,help,linuxTip,fields,shellForm,linux.root,details,generalError],
     [['cancel','','quiet'],['save','save','submit'],['saveConnect','launch','primary']],controls.name,async () => {
       const next = { ...profile,rdp:null,powerShell:null,wsl:null,keyId:null };
       next.keyPath = pathField.hidden ? '' : keyPath.value.trim();

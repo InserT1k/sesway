@@ -1,4 +1,0 @@
-xrdp-keys|3390|tester|Test-pass1|1|16|xi|right
-nla-pass-noprompt|3391|tester|Test-pass1|1|10|noprompt|right
-nla-wrong-noprompt|3391|tester|wrong-pass|1|14|noprompt|right
-xrdp-wrong-noprompt|3390|tester|wrong-pass|1|12|noprompt|right

@@ -134,6 +134,9 @@ dialog:has(.protocols) label { font-size:12px; gap:5px; }
 dialog:has(.protocols) label input,dialog:has(.protocols) label select { font-size:13px; }
 dialog:has(.protocols) label.row { font-size:13px; gap:8px; align-items:center; }
 .protocolHint { font-size:12px; margin-top:-6px; }
+.linuxTip { font-size:12px; margin-top:-8px; }
+.linuxTip > summary { width:max-content; padding:2px 0; }
+.linuxTip > p { white-space:pre-line; margin-top:4px; }
 .endpoint { display:grid; grid-template-columns:minmax(0,1fr) 92px; gap:12px; }
 .more > summary { list-style:none; display:flex; align-items:center; gap:7px; width:max-content; color:var(--text-secondary); font-weight:500; }
 .more > summary::-webkit-details-marker { display:none; }
