@@ -7,6 +7,8 @@ import { tmpdir } from 'node:os';
 
 globalThis.window = { chrome:{ webview:{ addEventListener() {}, postMessage() {} } }, addEventListener() {} };
 const { commandLine } = await import('../src/Sesway.App/web/ansible.js');
+// The line runs on a Linux or macOS shell (WSL on Windows), so it is executed where bash and coreutils are.
+const posix = { skip:process.platform === 'win32' && 'runs on the control node, not on Windows' };
 
 // Runs the typed line in bash with a stand-in "ansible" that prints its arguments.
 function run(options,withAnsible = true) {
@@ -23,7 +25,7 @@ function run(options,withAnsible = true) {
   return { home,output };
 }
 
-test('the inventory reaches the control node privately and the playbook runs with it', () => {
+test('the inventory reaches the control node privately and the playbook runs with it',posix,() => {
   const inventory = '# Sesway\nall:\n  hosts:\n    "Бастіон":\n      ansible_host: "10.0.0.1"\n';
   const { home,output } = run({ inventory,mode:'playbook',target:"/srv/it's/site.yml",check:true,askPass:true,askBecome:false });
   const file = join(home,'.cache/sesway/inventory.yml');
@@ -32,12 +34,12 @@ test('the inventory reaches the control node privately and the playbook runs wit
   assert.match(output,/ansible-playbook\|-i\|.*\/\.cache\/sesway\/inventory\.yml\|\/srv\/it's\/site\.yml\|--check\|--diff\|-k\|$/);
 });
 
-test('an ad-hoc command is passed to the shell module as one argument', () => {
+test('an ad-hoc command is passed to the shell module as one argument',posix,() => {
   const { output } = run({ inventory:'all: {}\n',mode:'command',target:'df -h / && echo "$HOME" `id`',askBecome:true });
   assert.match(output,/^.*ansible\|all\|-i\|.*inventory\.yml\|-m\|ansible\.builtin\.shell\|-a\|df -h \/ && echo "\$HOME" `id`\|-K\|$/);
 });
 
-test('without Ansible the line explains what to install', () => {
+test('without Ansible the line explains what to install',posix,() => {
   assert.equal(run({ inventory:'all: {}\n',mode:'command',target:'uptime' },false).output.trim(),'no ansible');
 });
 
