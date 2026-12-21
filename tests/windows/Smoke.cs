@@ -132,6 +132,17 @@ public partial class App
             await web.ExecuteScriptAsync("document.querySelector('#tree .item').dispatchEvent(new MouseEvent('dblclick'))");
             step = "PowerShell prompt via ConPTY";
             await WaitFor("document.querySelector('.xterm-rows')?.textContent.includes('PS ')");
+            step = "Ctrl+C copies the selected terminal text to the Windows clipboard";
+            System.Windows.Clipboard.Clear();
+            await web.ExecuteScriptAsync("""
+                void import('./sessions.js').then(m => {
+                  m.active.term.selectAll();
+                  m.active.term.textarea.dispatchEvent(new KeyboardEvent('keydown',
+                    { key:'c',code:'KeyC',keyCode:67,ctrlKey:true,bubbles:true,cancelable:true }));
+                });
+                """);
+            await WaitFor("document.querySelector('.terminalToast')");
+            if (!System.Windows.Clipboard.GetText().Contains("PS ")) throw new InvalidOperationException("Terminal text was not copied.");
             step = "Detaching and docking PowerShell without restarting the session";
             await web.ExecuteScriptAsync("void import('./sessions.js').then(m => m.detach())");
             await WaitFor("!document.querySelector('#panes .pane')");

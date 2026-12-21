@@ -30,6 +30,7 @@ try {
 const server = spawn('node',[resolve('tests/server.cjs')],{ cwd:remote,stdio:['pipe','pipe','inherit'],env:{ ...process.env,SESWAY_VNC_PORT:String(vncPort) } });
 const browser = await chromium.launch({ executablePath:process.env.CHROMIUM_PATH, args:['--disable-dev-shm-usage'] });
 const errors = [];
+const copied = [];
 let host;
 async function launch(wsl = "fixture") {
   host = spawn('dotnet',['tests/UiHost/bin/Release/net10.0/UiHost.dll',work],{ stdio:['pipe','pipe','inherit'],env:{...process.env,SESWAY_TEST_WSL:wsl} });
@@ -39,7 +40,10 @@ async function launch(wsl = "fixture") {
   page.on('console', msg => { if (msg.type() === 'error') console.error(msg.text().slice(0,200)); });
   const messages = createInterface({ input:host.stdout });
   messages.on('line', line => page.evaluate(data => window.deliver({ data }), JSON.parse(line)).catch(() => {}));
-  await page.exposeFunction('send', value => host.stdin.write(JSON.stringify(value)+'\n'));
+  await page.exposeFunction('send', value => {
+    if (value.op === 'copy') copied.push(value.text);
+    host.stdin.write(JSON.stringify(value)+'\n');
+  });
   await page.addInitScript(() => {
     window.chrome ??= {};
     window.chrome.webview = {
@@ -201,6 +205,22 @@ try {
   await page.locator('footer .metric.warning').waitFor();
   await capture('terminal');
   assert.equal(await connection.isVisible(),false);
+  // Selecting with the mouse, then Ctrl+C, Ctrl+Shift+C, Ctrl+Insert or a right click copies.
+  const shellLine = page.locator('.xterm-rows > div').filter({ hasText:'ready' }).first();
+  const selected = () => page.evaluate(async () => (await import('/sessions.js')).active.term.getSelection());
+  for (const way of ['Control+C','Control+Shift+C','Control+Insert','right']) {
+    await page.locator('.terminalToast').waitFor({ state:'detached' });
+    const box = await shellLine.boundingBox();
+    await page.mouse.dblclick(box.x+12,box.y+8);
+    assert.equal(await selected(),'ready',way);
+    if (way === 'right') await page.mouse.click(box.x+12,box.y+8,{ button:'right' });
+    else await page.keyboard.press(way);
+    await page.locator('.terminalToast').getByText('Скопійовано').waitFor();
+    assert.equal(copied.pop(),'ready',way);
+    assert.equal(copied.length,0,way);
+    // Ctrl+Shift+C keeps the selection, the others let the next Ctrl+C or right click do its usual job.
+    assert.equal(await selected(),way === 'Control+Shift+C' ? 'ready' : '',way);
+  }
   const menuArea = page.locator('#tree');
   await menuArea.click({button:'right',position:{x:6,y:Math.floor((await menuArea.boundingBox()).height-8)}});
   await page.getByRole('menu').waitFor();

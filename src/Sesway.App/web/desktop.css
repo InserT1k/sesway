@@ -224,6 +224,11 @@ form[aria-busy=true] { cursor:progress; }
 
 /* Session lifecycle. Keep the connecting overlay inside its own split pane. */
 .pane { position:relative; container-type:size; }
+.terminalToast {
+  position:absolute; bottom:14px; left:50%; transform:translateX(-50%); z-index:5; max-width:calc(100% - 32px);
+  padding:6px 12px; border:1px solid var(--border-strong); border-radius:8px; pointer-events:none;
+  color:var(--text-primary); background:var(--surface-2); font-size:12px;
+}
 .connectionPanel {
   position:absolute; inset:0; z-index:2; isolation:isolate;
   background:var(--surface-1); display:flex; overflow:auto; padding:20px 14px;
