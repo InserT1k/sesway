@@ -7,7 +7,7 @@ import { footer } from './resources.js';
 import { highlight } from './highlight.js';
 import { configure } from './security.js';
 import { transfers } from './transfers.js';
-import { $, el, t, button, input, icon, call, post, modal, confirmAction, notify, state, colors, preference, remember, date, update } from './ui.js';
+import { $, el, t, button, input, icon, call, post, modal, confirmAction, notify, state, system, colors, preference, remember, date, update } from './ui.js';
 import { showFiles, hideFiles, toggleFiles, refreshFiles } from './files.js';
 import { startVnc, feedVnc, stopVnc, focusVnc } from './vnc.js';
 import { bindBroadcast, toggleBroadcast, broadcasting, joined, mirror, forget, drawBar } from './broadcast.js';
@@ -775,6 +775,28 @@ export async function paste(tab, text) {
   }
 }
 
+// A short note over the terminal that goes away by itself; works in the detached window too.
+function hint(tab, key) {
+  tab.pane.querySelector('.terminalToast')?.remove();
+  const note = el('div','terminalToast',t(key));
+  note.setAttribute('role','status');
+  tab.pane.append(note);
+  setTimeout(() => note.remove(),key === 'copied' ? 1200 : 5000);
+}
+
+// Copies the selected text. False when nothing is selected, so the key or click keeps its usual job.
+function copySelection(tab, clear) {
+  const text = tab.term.getSelection();
+  if (!text) return false;
+  call('copy',{ text }).then(() => {
+    // Without the selection the next Ctrl+C interrupts and the next right click pastes.
+    if (clear && tab.term.getSelection() === text) tab.term.clearSelection();
+    hint(tab,'copied');
+  },() => notify('copyFailed'));
+  return true;
+}
+const pasteClipboard = async tab => paste(tab,await call('clipboard'));
+
 export async function search(tab) {
   const query = input('search');
   query.maxLength = 160;
@@ -815,7 +837,9 @@ export function openTab(profile, label = "", now = true) {
   const term = new Terminal({
     theme:theme(), fontFamily:'"Cascadia Mono", Consolas, monospace', fontSize:13,
     scrollback:profile.scrollback ?? 10000, allowProposedApi:true,
-    linkHandler: { activate() {}, allowNonHttpProtocols:false }
+    linkHandler: { activate() {}, allowNonHttpProtocols:false },
+    // Option+drag on a Mac selects while a program such as vim or tmux reads the mouse (Shift+drag elsewhere).
+    macOptionClickForcesSelection:true, rightClickSelectsWord:false
   });
   // Never delegate clipboard reads or writes to terminal escape sequences.
   term.parser.registerOscHandler(52,() => true);
@@ -878,8 +902,19 @@ export function openTab(profile, label = "", now = true) {
   }, true);
   screen.oncontextmenu = async event => {
     event.preventDefault();
-    await paste(tab,await call('clipboard'));
+    if (!copySelection(tab,true)) await pasteClipboard(tab);
   };
+  // A program that reads the mouse gets the drag instead of the selection; say once how to select.
+  let pressed;
+  screen.addEventListener('mousedown',event => {
+    pressed = event.button === 0 && term.modes.mouseTrackingMode !== 'none' ? event : null;
+  },true);
+  screen.addEventListener('mouseup',event => {
+    if (!pressed || tab.mouseHint || term.hasSelection()) return;
+    if (Math.hypot(event.clientX-pressed.clientX,event.clientY-pressed.clientY) < 20) return;
+    tab.mouseHint = true;
+    hint(tab,system.os === 'macos' ? 'selectHintMac' : 'selectHint');
+  },true);
   screen.addEventListener('wheel', event => {
     if (!event.ctrlKey) return;
     event.preventDefault();
@@ -891,6 +926,19 @@ export function openTab(profile, label = "", now = true) {
       term.options.fontSize = 13;
       fit.fit();
       return false;
+    }
+    if (event.type === 'keydown' && !event.altKey) {
+      const mac = system.os === 'macos';
+      // On a Mac Ctrl+C always interrupts and Cmd+C copies.
+      const copies = !event.shiftKey && (event.code === 'KeyC' ? (mac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey) :
+        event.code === 'Insert' && event.ctrlKey);
+      if (copies && copySelection(tab,!mac)) { event.preventDefault(); return false; }
+      // The main window handles its own shortcuts; the detached one has only the terminal.
+      if (tab.floating && event.ctrlKey && event.shiftKey && (event.code === 'KeyC' || event.code === 'KeyV')) {
+        event.preventDefault();
+        if (event.code === 'KeyC') copySelection(tab);
+        else pasteClipboard(tab);
+      }
     }
     return !(event.ctrlKey && event.shiftKey);
   });
@@ -905,10 +953,8 @@ export function shortcut(code) {
   if (!active?.term) return;
   switch (code) {
     case 'KeyS': toggleFiles(active); break;
-    case 'KeyC':
-      if (active.term.hasSelection()) call('copy',{ text:active.term.getSelection() });
-      break;
-    case 'KeyV': { const tab = active; call('clipboard').then(text => paste(tab,text)); break; }
+    case 'KeyC': copySelection(active); break;
+    case 'KeyV': pasteClipboard(active); break;
     case 'KeyF': search(active); break;
   }
 }
