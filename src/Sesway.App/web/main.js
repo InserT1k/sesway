@@ -519,7 +519,7 @@ function renderTree() {
     const star = name === null;
     if (!profiles.length && (!name || query && !name.toLowerCase().includes(query))) return;
     const label = star ? t('favorite') : name?.split('/').at(-1) || t('ungrouped');
-    const summary = el('summary','',icon('ChevronRight'),icon(star ? 'Star' : 'Folder'),el('strong','cut grow',label),el('small','',profiles.length));
+    const summary = el('summary','',icon('ChevronRight'),icon(star ? 'Star' : 'Folder'),el('span','cut grow',label),el('small','',profiles.length));
     const block = el('details','',summary);
     block.open = !!query || !collapsed.has(name);
     block.ontoggle = () => {
@@ -549,7 +549,9 @@ function renderTree() {
       const start = profile.name.toLowerCase().indexOf(query);
       if (query && start >= 0) label.replaceChildren(profile.name.slice(0,start),
         el('mark','',profile.name.slice(start,start+query.length)),profile.name.slice(start+query.length));
-      const row = el('button','item',symbol(profile),label,el('small','',protocol(profile)));
+      const row = el('button','item',symbol(profile),label);
+      // SSH is the usual case and its icon says enough; only the other protocols are named.
+      if (protocol(profile) !== 'SSH') row.append(el('small','',protocol(profile)));
       const marker = environmentBadge(profile);
       if (marker) row.append(marker);
       if (profile.shared) row.append(icon('LockKeyhole'));
@@ -583,11 +585,8 @@ function actions() {
   const p = selected;
   const bar = $('#actions');
   bar.replaceChildren();
-  if (!p) {
-    if (state.profiles.length) bar.append(el('small','hint',t('treeHelp')));
-    return;
-  }
-  bar.append(button('connect',() => launch(p),'Play','primary grow'));
+  if (!p) return;
+  bar.append(button('connect',() => launch(p),'Play','grow'));
   if (editable(p)) bar.append(button('profileSettings',() => edit(p),'Settings2','icon'),
     button('more',e => context(e,profileItems(p)),'Ellipsis','icon'));
 }
@@ -600,13 +599,12 @@ function renderHome() {
     .filter(([type]) => type !== 'wsl' || system.wsl);
   for (const [type,glyph] of types) {
     const label = type === 'localPS' ? localLabel() : type;
-    const action = el('button','launcher',el('span','glyph',icon(glyph)),
-      el('div','grow',el('strong','',t(label)),el('small','',t(label+'Short'))),icon('ArrowUpRight'));
+    const action = el('button','launcher',icon(glyph),el('span','',t(label)));
+    action.title = t(label+'Short');
     action.dataset.kind = type;
     if (type === 'wsl') {
       action.disabled = policy.disableWsl;
       action.onclick = () => launchWsl(launch);
-      action.lastChild.remove();
       const choose = button('wslChoose',() => launchWsl(launch,true),'ChevronDown','icon');
       choose.disabled = policy.disableWsl;
       launchers.append(el('div','wslLauncher',action,choose));
@@ -622,15 +620,14 @@ function renderHome() {
   const options = { all:state.profiles,recent,favorite:state.profiles.filter(p => p.favorite) };
   const tabs = el('div','homeTabs');
   for (const key of Object.keys(options)) {
-    const b = button(key,() => { homeView = key; renderHome(); },{ all:'Server',recent:'History',favorite:'Star' }[key],
+    const b = button(key,() => { homeView = key; renderHome(); },null,
       key === homeView ? 'chosen' : '');
     tabs.append(b);
   }
   const list = el('div','homeList');
   const matches = options[homeView];
   if (!matches.length) {
-    const art = el('div','diagram',icon('Monitor'),icon('Server'),icon('Laptop'));
-    list.append(el('section','welcome',art,el('h2','',t('empty'+homeView)),el('p','hint',t(homeView+'Hint'))));
+    list.append(el('section','welcome',el('h2','',t('empty'+homeView)),el('p','hint',t(homeView+'Hint'))));
     if (homeView === 'all' && !policy.disableProfiles) list.firstChild.append(button('exchange',exchange,'Import'));
   } else {
     let count = 0;
@@ -639,8 +636,8 @@ function renderHome() {
       more.remove();
       for (const p of matches.slice(count,count+60)) {
         const info = el('div','grow',el('strong','cut',p.name),el('small','cut mono',describe(p)));
-        const row = el('div','hostRow',el('span','glyph',symbol(p)),info,
-          el('span','protocol',protocol(p)),el('span','cut groupName',p.group || p.environment),
+        const row = el('div','hostRow',symbol(p),info,
+          el('span','cut groupName',p.group || p.environment),el('span','protocol',protocol(p)),
           button('connect',() => launch(p),'Play','link'),button('more',e => context(e,profileItems(p)),'Ellipsis','icon'));
         info.ondblclick = () => launch(p);
         attach(row,profileItems(p));
@@ -842,14 +839,17 @@ function render() {
   const nav = $('nav');
   nav.replaceChildren(button('connections',home,'LayoutGrid','icon'));
   if (!policy.disableTools) nav.append(button('dashboard',() => dashboard(sessions),'ChartNoAxesCombined','icon'));
-  nav.append(button('workspaces',workspaces,'PanelsTopLeft','icon'));
   nav.append(button('keys',keyManager,'KeyRound','icon'));
-  const toolButton = button('tools',tools,'Wrench','icon');
-  if (policy.disableTools) { toolButton.disabled = true; toolButton.title = t('managedPolicy'); }
-  nav.append(toolButton,button('log',logViewer,'ScrollText','icon'));
-  nav.append(button('vault',() => preferences('vault'),'ShieldCheck','icon'));
+  // Everything used now and then sits behind one button, with names instead of a column of icons.
+  nav.append(button('moreTools',event => context(event,[
+    ['workspaces',workspaces,'PanelsTopLeft'],
+    ['vault',() => preferences('vault'),'ShieldCheck'],
+    ...(policy.disableTools ? [] : [['tools',tools,'Wrench']]),
+    ['log',logViewer,'ScrollText']
+  ]),'Ellipsis','icon'));
   nav.append(button('settings',() => preferences(),'Settings','icon','Ctrl+,'));
-  $('#heading').replaceChildren(el('h3','grow',t('profiles')),button('exchange',exchange,'ArrowLeftRight','icon'),button('addFolder',() => folderDialog(),'FolderPlus','icon'),button('new',() => edit(),'Plus','icon','Ctrl+T'));
+  $('#heading').replaceChildren(filter,button('new',() => edit(),'Plus','icon','Ctrl+T'),
+    button('profileMenu',event => context(event,[['addFolder',() => folderDialog(),'FolderPlus'],['exchange',exchange,'ArrowLeftRight']]),'Ellipsis','icon'));
   filter.placeholder = t('filter');
   filter.setAttribute('aria-label', t('filter'));
   renderTree();

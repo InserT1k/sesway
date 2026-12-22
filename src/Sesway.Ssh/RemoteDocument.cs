@@ -8,7 +8,7 @@ public sealed record RemoteDocument(string Text,string Revision,string Mode,bool
 
 public sealed partial class RemoteFiles
 {
-    private const int EditLimit = 512 * 1024;
+    private const int EditLimit = 10 * 1024 * 1024;
     private static readonly UTF8Encoding Strict = new(false,true);
 
     private static void Regular(ISftpFile file)
@@ -28,7 +28,7 @@ public sealed partial class RemoteFiles
         if (offset > 0) stream.Seek(offset,SeekOrigin.Begin);
         var bytes = new byte[(int)Math.Min(item.Length,limit)];
         await stream.ReadExactlyAsync(bytes,token);
-        if (bytes.Contains((byte)0)) throw new IOException("tooLarge");
+        if (bytes.Contains((byte)0)) throw new IOException("notText");
         var bom = bytes.AsSpan().StartsWith(Encoding.UTF8.Preamble);
         var start = bom ? 3 : 0;
         if (offset > 0)
@@ -38,14 +38,15 @@ public sealed partial class RemoteFiles
         var mode = Mode(item.Attributes);
         var revision = $"{item.UserId}-{item.GroupId}-{mode}-{item.LastWriteTimeUtc.Ticks}-{Convert.ToHexString(SHA256.HashData(bytes))}";
         try { return new(Strict.GetString(bytes,start,bytes.Length-start),revision,mode,bom,offset > 0); }
-        catch (DecoderFallbackException) { throw new IOException("tooLarge"); }
+        catch (DecoderFallbackException) { throw new IOException("notText"); }
     }
 
     public async Task<RemoteDocument> SaveDocument(string name,string expected,string text,bool bom,CancellationToken token,bool backup = false)
     {
         var folder = Directory;
         var path = Child(folder,name);
-        if (text.Contains('\0') || Strict.GetByteCount(text) + (bom ? 3 : 0) > EditLimit)
+        if (text.Contains('\0')) throw new IOException("notText");
+        if (Strict.GetByteCount(text) + (bom ? 3 : 0) > EditLimit)
             throw new IOException("tooLarge");
         var contents = Strict.GetBytes(bom ? "\uFEFF" + text : text);
         var create = expected.Length == 0;

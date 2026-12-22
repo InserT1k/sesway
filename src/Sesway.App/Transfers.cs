@@ -7,7 +7,7 @@ namespace Sesway.App;
 
 internal sealed class Transfers
 {
-    private sealed record Job(bool Upload, string Folder, string Local, string Name, LocalTargetState? TargetState)
+    private sealed record Job(bool Upload, string Folder, string Local, string Name, LocalTargetState? TargetState,bool Direct = false)
     {
         public CancellationTokenSource? Cancellation;
         public readonly object Gate = new();
@@ -16,6 +16,7 @@ internal sealed class Transfers
     }
 
     private readonly ConcurrentDictionary<Guid, Job> jobs = new();
+    private readonly ConcurrentDictionary<Guid,string> saved = new();
     private readonly SemaphoreSlim slots = new(3);
 
     public object Pick(IDesktop desktop, RemoteFiles files, string? remote,string[]? dropped = null)
@@ -35,8 +36,48 @@ internal sealed class Transfers
         }).ToArray();
     }
 
+    // Downloads that ask nothing. A null folder means "open it": the copy goes to its own folder under
+    // the private one, where copies older than a day are cleared.
+    public object Fetch(RemoteFiles files,string[] names,string? downloads,string opened)
+    {
+        if (names.Length == 0 || jobs.Count + names.Length > 500) throw new InvalidDataException();
+        if (downloads == null)
+        {
+            if (names.Length != 1 || !SafeName.Openable(names[0])) throw new InvalidDataException();
+            Sweep(opened);
+            downloads = Path.Combine(opened,Guid.NewGuid().ToString("N"));
+        }
+        var folder = files.Directory;
+        Directory.CreateDirectory(downloads);
+        return names.Select(name =>
+        {
+            var clean = SafeName.Clean(name);
+            var free = clean;
+            for (var i = 1; Taken(Path.Combine(downloads,free)); i++) free = SafeName.Numbered(clean,i);
+            var key = Guid.NewGuid();
+            jobs[key] = new Job(false,folder,Path.Combine(downloads,free),name,null,true);
+            return new { key, name, local = free };
+        }).ToArray();
+    }
+
+    private bool Taken(string path) => Path.Exists(path) ||
+        jobs.Values.Any(job => job.Direct && string.Equals(job.Local,path,StringComparison.OrdinalIgnoreCase));
+
+    private static void Sweep(string opened)
+    {
+        if (!Directory.Exists(opened)) return;
+        foreach (var copy in Directory.GetDirectories(opened))
+        {
+            try { if (Directory.GetCreationTimeUtc(copy) < DateTime.UtcNow.AddDays(-1)) Directory.Delete(copy,true); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { /* Still open in another app. */ }
+        }
+    }
+
+    public string Saved(Guid key) => saved.TryGetValue(key,out var path) ? path : throw new FileNotFoundException();
+
     public void Control(Guid key, string action)
     {
+        if (action == "dismiss") saved.TryRemove(key,out _);
         if (!jobs.TryGetValue(key,out var job)) return;
         lock (job.Gate)
         {
@@ -50,7 +91,8 @@ internal sealed class Transfers
         }
     }
 
-    public async Task Run(RemoteFiles files, Guid key, string name, bool replace,
+    // Returns the number of entries left out of a downloaded folder.
+    public async Task<int> Run(RemoteFiles files, Guid key, string name, bool replace,
         Action<long,long> progress,CancellationToken lifetime)
     {
         if (!jobs.TryGetValue(key,out var job)) throw new InvalidOperationException();
@@ -65,15 +107,20 @@ internal sealed class Transfers
             await slots.WaitAsync(stop.Token);
             try
             {
-                await Task.Run(async () =>
+                var skipped = await Task.Run(async () =>
                 {
                     progress(0,0);
+                    if (job.Direct)
+                        return await files.Fetch(job.Name,job.Local,progress,stop.Token,job.Pause,job.Folder,job.Checkpoint);
                     if (job.Upload)
                         await files.Upload(job.Local,progress,stop.Token,job.Pause,job.Folder,name,replace,job.Checkpoint);
                     else
                         await files.Download(job.Name,job.Local,progress,stop.Token,job.Pause,job.Folder,job.TargetState,job.Checkpoint);
+                    return 0;
                 },stop.Token);
+                if (!job.Upload) saved[key] = job.Local;
                 jobs.TryRemove(key,out _);
+                return skipped;
             }
             finally { slots.Release(); }
         }

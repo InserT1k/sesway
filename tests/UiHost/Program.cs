@@ -67,6 +67,10 @@ internal sealed class TestDesktop(string folder) : IDesktop
     }
     public void LaunchRdp(string content) => throw new NotSupportedException();
     public void Copy(string text) { }
+    public string Downloads => Path.Combine(folder,"downloads");
+    // The page is told nothing; the test reads what was opened or shown here.
+    public void Reveal(string path) => File.AppendAllText(Path.Combine(folder,"shown.txt"),"reveal "+path+"\n");
+    public void Launch(string path) => File.AppendAllText(Path.Combine(folder,"shown.txt"),"launch "+path+"\n");
 }
 
 internal sealed class TestWsl(WslOptions options) : Sesway.Ssh.ITerminal

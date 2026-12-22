@@ -182,7 +182,7 @@ internal sealed class Desktop(Window window, EmbeddedRdp rdp, PasswordSafe passw
 
     public void Reveal(string path)
     {
-        if (!File.Exists(path)) throw new FileNotFoundException();
+        if (!Path.Exists(path)) throw new FileNotFoundException();
         var explorer = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows),"explorer.exe");
         using var process = Process.Start(new ProcessStartInfo(explorer)
         {
@@ -266,4 +266,17 @@ internal sealed class Desktop(Window window, EmbeddedRdp rdp, PasswordSafe passw
         catch (System.Runtime.InteropServices.COMException) { }
     }
     public void Copy(string text) => Clipboard.SetText(text);
+
+    [System.Runtime.InteropServices.DllImport("shell32.dll",CharSet=System.Runtime.InteropServices.CharSet.Unicode,PreserveSig=false)]
+    private static extern string SHGetKnownFolderPath([System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.LPStruct)] Guid id,uint flags,IntPtr token);
+    // The folder may be moved to another disk, so ask Windows instead of guessing %USERPROFILE%\Downloads.
+    public string Downloads => SHGetKnownFolderPath(new("374DE290-123F-4565-9164-39C4925E467B"),0,IntPtr.Zero);
+
+    // The mark of the web makes Office and other apps treat the copy as a file from the internet.
+    public void Launch(string path)
+    {
+        try { File.WriteAllText(path + ":Zone.Identifier","[ZoneTransfer]\r\nZoneId=3\r\n"); }
+        catch (IOException) { /* FAT and some network disks have no alternate streams. */ }
+        Process.Start(new ProcessStartInfo(path) { UseShellExecute = true })?.Dispose();
+    }
 }

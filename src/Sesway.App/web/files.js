@@ -3,12 +3,21 @@ import { sessions,sessionPolicy } from './sessions.js';
 import { sheet,choice,target,task,remote,approveProduction } from './workbench.js';
 import { documentEditor, editRemote, tailFile } from './editor.js';
 import { $, el, button, input, icon, t, date, state, call, notify, modal, confirmAction } from './ui.js';
+import { fileKind,fileGlyph,EDIT_LIMIT } from './fileKinds.js';
 
 const panel = $('#files');
 let shown;
-window.addEventListener('dragover',e => { if (e.dataTransfer.types.includes('Files')) e.preventDefault(); });
+// Shows the current selection in the list on screen. Set by each render.
+let reveal;
+const receives = e => shown?.entries && !shown.busy && panel.contains(e.target) && e.dataTransfer.types.includes('Files');
+window.addEventListener('dragover',e => {
+  if (e.dataTransfer.types.includes('Files')) e.preventDefault();
+  panel.classList.toggle('dropTarget',!!receives(e));
+});
+window.addEventListener('dragleave',e => { if (!e.relatedTarget) panel.classList.remove('dropTarget'); });
 window.addEventListener('drop',e => {
   e.preventDefault();
+  panel.classList.remove('dropTarget');
   if (shown?.entries && !shown.busy && panel.contains(e.target) && e.dataTransfer.files.length)
     window.chrome.webview.postMessageWithAdditionalObjects({dropTab:shown.id},[...e.dataTransfer.files]);
 });
@@ -29,29 +38,42 @@ async function operate(tab, op, args = {}) {
   if (tab.busy) return;
   tab.busy = true;
   tab.error = null;
-  tab.message = 'busy';
   tab.retry = () => operate(tab,op,args);
-  if (shown === tab) render(tab);
+  // The list stays on screen while the server answers; the keyboard returns to it afterwards.
+  tab.refocus ||= shown === tab && !!document.activeElement?.closest('#files table');
+  if (shown === tab) showBusy(tab);
   let refresh = false;
   try {
-    const result = await call(op,{ id:tab.id,...args });
     if (op === 'list') {
+      const from = tab.path;
+      const result = await call(op,{ id:tab.id,...args });
       tab.entries = result.entries;
       tab.path = result.path;
-      tab.message = null;
+      if (from !== tab.path) {
+        // Going up marks the folder just left, as file managers do.
+        const parent = tab.path.replace(/\/$/,'')+'/';
+        const left = from?.startsWith(parent) ? from.slice(parent.length).split('/')[0] : '';
+        tab.picked = new Set(left ? [left] : []);
+        tab.cursor = tab.anchor = left;
+        tab.scroll = 0;
+        tab.filter = '';
+      }
+    } else if (args.names) {
+      while (args.names.length) {
+        await call(op,{ id:tab.id,action:args.action,name:args.names[0],value:'' });
+        const name = args.names.shift();
+        tab.entries = tab.entries?.filter(file => file.name !== name);
+      }
+      refresh = true;
     } else {
-      if (args.action === 'viewFile')
-        await modal('viewFile',[el('strong','mono',args.name),el('pre','',result)],[['close','']]);
-      else refresh = true;
-      tab.message = null;
+      await call(op,{ id:tab.id,...args });
+      refresh = true;
     }
   } catch (error) {
-    tab.message = null;
+    // A folder that does not open leaves the previous list in place, with the reason below it.
     tab.error = error;
-    if (op === 'list') tab.entries = null;
   } finally {
     tab.busy = false;
-
     if (shown === tab) render(tab);
   }
   if (refresh || tab.reload) { tab.reload = false; await operate(tab,'list',{ path:tab.path }); }
@@ -66,30 +88,71 @@ export function refreshFiles(tab) {
 async function manage(tab,action,file) {
   let name = file?.name || '';
   let value = '';
-  if (action === 'removeFile') {
-    if (!await confirmAction('remove',name,'remove')) return;
-  } else if (action !== 'viewFile') {
-    const field = input(action,action === 'permissions' ? file.mode : name);
-    const error = el('p','error');
-    const result = await modal(action,[field,error],[['cancel',''],['save','yes','primary']],field,() => {
-      if (action === 'permissions' ? /^[0-7]{3}$/.test(field.value) :
-        field.value.trim() && !['.','..'].includes(field.value) && !field.value.includes('/')) return true;
-      error.textContent = t('invalid');
-      return false;
-    });
-    if (!result) return;
-    if (action === 'newFolder') name = field.value;
-    else value = field.value;
-  }
+  const field = input(action,action === 'permissions' ? file.mode : name);
+  const error = el('p','error');
+  const result = modal(action,[field,error],[['cancel',''],['save','yes','primary']],field,() => {
+    if (action === 'permissions' ? /^[0-7]{3}$/.test(field.value) :
+      field.value.trim() && !['.','..'].includes(field.value) && !field.value.includes('/')) return true;
+    error.textContent = t('invalid');
+    return false;
+  });
+  // Renaming usually keeps the extension, so only the name is selected.
+  if (action === 'renameFile') field.setSelectionRange(0,file.directory || name.lastIndexOf('.') < 1 ? name.length : name.lastIndexOf('.'));
+  if (!await result) return;
+  if (action === 'newFolder') name = field.value;
+  else value = field.value;
+  if (action === 'renameFile' && value === name) return;
   try { await approveProduction(tab); } catch { return; }
   await operate(tab,'manage',{ action,name,value });
+  if (tab.error || action === 'permissions') return;
+  choose(tab,action === 'newFolder' ? name : value);
+}
+
+async function removeFiles(tab,files) {
+  if (!files.length || tab.busy) return;
+  const names = files.slice(0,12).map(file => file.name+(file.directory && !file.link ? '/' : ''));
+  if (files.length > names.length) names.push('… +'+(files.length-names.length));
+  if (files.some(file => file.directory && !file.link)) names.push('',t('removeTree'));
+  if (!await confirmAction('remove',names.join('\n'),'remove')) return;
+  try { await approveProduction(tab); } catch { return; }
+  await operate(tab,'manage',{ action:'removeFile',names:files.map(file => file.name) });
+}
+
+// Double click or Enter, as in MobaXterm: a folder opens, text goes to the editor, pictures and
+// documents to the system's app, archives and other binary files to the Downloads folder.
+async function openFile(tab,file) {
+  if (tab.busy) return;
+  if (file.link) {
+    await operate(tab,'list',{ path:file.name });
+    if (tab.error && !['disconnected','cancelled','connectionError'].includes(tab.error)) {
+      tab.error = 'linkFile';
+      tab.retry = null;
+      if (shown === tab) render(tab);
+    }
+    return;
+  }
+  if (file.directory) return operate(tab,'list',{ path:file.name });
+  if (!file.regular) return notify('specialFile');
+  const kind = fileKind(file.name);
+  if (kind === 'text') return file.size > EDIT_LIMIT ? unreadable(tab,file.name,'tooLarge') :
+    editRemote(tab,file.name,() => refreshFiles(tab),false,error => unreadable(tab,file.name,error));
+  if (kind === 'view') return tab.queue.fetch([file.name],true);
+  return tab.queue.fetch([file.name]);
+}
+
+// The editor cannot show this file: say why and offer what works.
+async function unreadable(tab,name,error) {
+  const choice = await modal(error === 'notText' ? 'binaryFile' : 'largeFile',[el('strong','mono cut',name),el('p','hint',t(error))],
+    [['cancel',''],...(error === 'tooLarge' ? [['showEnd','tail']] : []),['download','download','primary']]);
+  if (choice === 'tail') tailFile(tab,name);
+  if (choice === 'download') tab.queue.fetch([name]);
 }
 
 export async function openConfig(tab,path,name) {
   if (tab.busy) throw 'busy';
   await operate(tab,'list',{path});
   if (tab.error) throw tab.error;
-  return editRemote(tab,name,() => refreshFiles(tab));
+  return editRemote(tab,name,() => refreshFiles(tab),false,error => unreadable(tab,name,error));
 }
 
 function relay(tab,file) {
@@ -178,22 +241,44 @@ function actionMenu(event,title,groups) {
 }
 
 async function fileMenu(tab,file,event) {
+  if (!tab.picked?.has(file.name)) choose(tab,file.name);
+  const files = picked(tab);
   const path = tab.path.replace(/\/$/,'') + '/' + file.name;
+  if (files.length > 1) {
+    const choice = await actionMenu(event,t('selected')+' '+files.length,
+      [[['download','download','Download'],['copyPath','copy','Copy']],[['remove','remove','Trash2','danger']]]);
+    if (choice === 'download') download(tab,files);
+    if (choice === 'copy') call('copy',{ text:files.map(f => tab.path.replace(/\/$/,'')+'/'+f.name).join('\n') });
+    if (choice === 'remove') removeFiles(tab,files);
+    return;
+  }
   const plain = !file.link && (file.regular || file.directory);
   const regular = file.regular && !file.link;
-  const open = [], move = [['copyPath','copy','Copy']], change = [], danger = [];
-  if (regular) {
-    open.push(['editFile','editor','Pencil'],['viewFile','viewFile','Eye'],['liveLogs','tail','ScrollText']);
+  const kind = fileKind(file.name);
+  const open = [], move = [], change = [], danger = [];
+  if (regular ? kind === 'text' || kind === 'view' : file.directory || file.link)
+    open.push(['openFile','open',regular ? kind === 'text' ? 'Pencil' : 'ExternalLink' : 'FolderOpen']);
+  if (regular && kind === 'text') {
+    open.push(['showEnd','tail','ScrollText']);
     if (!sessionPolicy.disableTools && available(tab.profile) && /^\/etc\/.+\.(conf|ini|cfg|properties)$/.test(path))
       open.push(['sudoEdit','sudo','ShieldAlert']);
-    move.push(['relay','relay','Send']);
   }
+  if (plain) move.push(['download','download','Download']);
+  if (regular) move.push(['downloadAs','downloadAs','FolderDown'],['relay','relay','Send']);
+  move.push(['copyPath','copy','Copy']);
   if (plain) {
-    change.push(['renameFile','renameFile','TextCursorInput'],['permissions','permissions','LockKeyhole'],['zip','zip','FileArchive']);
-    if (regular && /\.zip$/i.test(file.name)) change.push(['unzip','unzip','PackageOpen']);
-    danger.push(['remove','removeFile','Trash2','danger']);
+    change.push(['renameFile','renameFile','TextCursorInput'],['permissions','permissions','LockKeyhole']);
+    if (!sessionPolicy.disableTools) {
+      if (regular && /\.zip$/i.test(file.name)) change.push(['unzip','unzip','PackageOpen']);
+      else change.push(['zip','zip','FileArchive']);
+    }
+    danger.push(['remove','remove','Trash2','danger']);
   }
   const choice = await actionMenu(event,path,[open,move,change,danger]);
+  if (choice === 'open') return openFile(tab,file);
+  if (choice === 'download') return download(tab,[file]);
+  if (choice === 'downloadAs') return tab.queue.pick(file.name);
+  if (choice === 'remove') return removeFiles(tab,[file]);
   if (choice === 'sudo') return editSystemFile(tab,path,file.name,() => refreshFiles(tab));
   if (choice === 'zip' || choice === 'unzip') {
     if (!await confirmAction(choice,target(tab)+' · '+path,'continue')) return;
@@ -207,7 +292,6 @@ async function fileMenu(tab,file,event) {
     return;
   }
   if (choice === 'relay') return relay(tab,file);
-  if (choice === 'editor') return editRemote(tab,file.name,() => refreshFiles(tab));
   if (choice === 'tail') return tailFile(tab,file.name);
   if (choice === 'copy') return call('copy',{ text:path });
   if (choice) await manage(tab,choice,file);
@@ -224,8 +308,52 @@ export function showFiles(tab) {
   shown = tab;
   panel.hidden = $('#right').hidden = false;
   if (innerWidth <= 768) $('#side').hidden = true;
-  if (!tab.entries && !tab.busy) operate(tab,'list',{ path:tab.path });
-  else render(tab);
+  if (!tab.entries && !tab.busy) {
+    render(tab);
+    operate(tab,'list',{ path:tab.path });
+  } else render(tab);
+}
+
+const picked = tab => (tab.entries || []).filter(file => tab.picked?.has(file.name));
+// Links and special files are left where they are.
+const transferable = file => !file.link && (file.regular || file.directory);
+
+function download(tab,files) {
+  const names = files.filter(transferable).map(file => file.name);
+  if (names.length) tab.queue.fetch(names).catch(notify);
+}
+
+function choose(tab,name) {
+  tab.picked = new Set([name]);
+  tab.cursor = tab.anchor = name;
+  if (shown === tab) reveal?.();
+}
+
+async function newFile(tab) {
+  const name = input('name');
+  name.required = true;
+  name.maxLength = 255;
+  name.oninput = () => name.setCustomValidity(!name.value.trim() || name.value.includes('/') || ['.','..'].includes(name.value) ? t('invalid') : '');
+  if (await modal('newFile',[name],[['cancel',''],['continue','yes','primary']],name,() => name.reportValidity()))
+    editRemote(tab,name.value,() => refreshFiles(tab),true);
+}
+
+async function terminalFolder(tab) {
+  if (!tab.cwd) return notify('needOSC');
+  operate(tab,'list',{ path:tab.cwd });
+}
+
+async function panelMenu(tab,event) {
+  const choice = await actionMenu(event,t('files'),[[
+    ['terminalFolder','cwd','FolderSync'],['folderShell','shell','Terminal']
+  ],[
+    ['twoPanels','twin','Columns2'],
+    ...(available(tab.profile) && !sessionPolicy.disableTools ? [['sudoList','sudo','Shield']] : [])
+  ]]);
+  if (choice === 'cwd') terminalFolder(tab);
+  if (choice === 'shell') changeFolder(tab);
+  if (choice === 'twin') commander(tab);
+  if (choice === 'sudo') systemFiles(tab);
 }
 
 // Sizes read like the rest of the app (KiB, MiB); the exact byte count stays in the tooltip.
@@ -238,55 +366,134 @@ function bytes(size) {
   return value.toLocaleString(state.language,{ maximumFractionDigits:value < 10 ? 1 : 0 })+' '+units[unit];
 }
 
+function showBusy(tab) {
+  if (panel.querySelector('.filesBusy')) return;
+  for (const control of panel.querySelectorAll('.filesBar :is(button,input),.filesTools :is(button,input)'))
+    if (!control.matches('.filesClose')) control.disabled = true;
+  const scroll = panel.querySelector('.scroll');
+  if (scroll) scroll.inert = true;
+  const progress = el('progress');
+  progress.id = 'meter';
+  const amount = el('span','grow cut',tab.progressText || t('busy'));
+  amount.id = 'amount';
+  const bar = el('div','filesBusy',progress,el('div','row',amount,button('cancel',() => call('cancel',{ id:tab.id }),'X','mini')));
+  panel.querySelector('.filesStatus').before(bar);
+}
+
 function render(tab) {
   const list = path => operate(tab,'list',{ path });
+  tab.picked ??= new Set();
+  const known = new Set((tab.entries || []).map(file => file.name));
+  tab.picked = new Set([...tab.picked].filter(name => known.has(name)));
   const path = input('path',tab.path);
   path.className = 'mono grow';
   path.onkeydown = event => { if (event.key === 'Enter') list(path.value); };
   const filter = input('filename',tab.filter);
   filter.className = 'grow';
-  const hidden = input('hidden','','checkbox');
-  hidden.checked = !!tab.hidden;
-  const upload = button('upload', () => tab.queue.pick(),'Upload');
-  upload.disabled = !tab.entries;
+  filter.placeholder = t('filterShort');
+  const hidden = button('hidden',() => { tab.hidden = !tab.hidden; showHidden(); draw(); },'Eye','icon');
+  const showHidden = () => {
+    hidden.replaceChildren(icon(tab.hidden ? 'Eye' : 'EyeOff'));
+    hidden.setAttribute('aria-pressed',!!tab.hidden);
+    hidden.classList.toggle('pressed',!!tab.hidden);
+  };
+  showHidden();
+  const upload = button('upload',() => tab.queue.pick(),'Upload','icon');
+  const get = button('download',() => download(tab,picked(tab)),'Download','icon');
+  const remove = button('remove',() => removeFiles(tab,picked(tab).filter(transferable)),'Trash2','icon','Delete');
+  const folder = button('newFolder',() => manage(tab,'newFolder'),'FolderPlus','icon');
+  const file = button('newFile',() => newFile(tab),'FilePlus2','icon');
+  const more = button('more',event => panelMenu(tab,event),'Ellipsis','icon');
+  upload.disabled = folder.disabled = file.disabled = more.disabled = !tab.entries;
   const table = el('table');
+  table.setAttribute('role','grid');
+  table.setAttribute('aria-multiselectable','true');
+  table.setAttribute('aria-label',t('files'));
   const scroll = el('div','scroll',table);
-  panel.replaceChildren(
-    el('div','row',el('h3','grow',t('files')),...(available(tab.profile) && !sessionPolicy.disableTools ? [button('sudoList',() => systemFiles(tab),'Shield','icon')] : []),button('close', () => toggleFiles(tab),'X','icon')),
-    el('div','row',button('up', () => list('..'),'ArrowUp','icon'),path,
-      button('refresh', () => list(path.value),'RefreshCw','icon')),
-    el('div','row',filter,el('label','row',hidden,t('hidden'))),
-    el('div','row fileActions',upload,el('span','grow'),button('newFile',async () => {
-      const name = input('name');
-      name.required = true;
-      name.maxLength = 255;
-      name.oninput = () => name.setCustomValidity(!name.value.trim() || name.value.includes('/') || ['.','..'].includes(name.value) ? t('invalid') : '');
-      if (await modal('newFile',[name],[['cancel',''],['continue','yes','primary']],name,() => name.reportValidity()))
-        editRemote(tab,name.value,() => refreshFiles(tab),true);
-    },'FilePlus2','icon'),button('newFolder',() => manage(tab,'newFolder'),'FolderPlus','icon'),
-      button('twoPanels',() => commander(tab),'Columns2','icon'),
-      button('terminalFolder',async () => {
-        if (!tab.cwd) return notify('needOSC');
-        if (await confirmAction('terminalFolder',tab.cwd,'continue')) list(tab.cwd);
-      },'FolderSync','icon'),
-      button('folderShell',() => changeFolder(tab),'Terminal','icon')),scroll);
+  scroll.onscroll = () => { if (scroll.isConnected) tab.scroll = scroll.scrollTop; };
+  const status = el('div','filesStatus');
   const queue = tab.queue.panel;
   tab.queue.update();
-  if (tab.busy) {
-    for (const control of panel.querySelectorAll('button,input')) control.disabled = true;
-    const progress = el('progress');
-    progress.id = 'meter';
-    const amount = el('span','grow',tab.progressText || t('busy'));
-    amount.id = 'amount';
-    panel.append(progress,el('div','row',amount,button('cancel',() => call('cancel',{ id:tab.id }),'X')));
-    panel.append(queue);
-    return;
+  panel.replaceChildren(
+    el('div','row filesBar',button('up',() => list('..'),'ArrowUp','icon','Backspace'),path,
+      button('refresh',() => list(path.value),'RefreshCw','icon'),button('close',() => toggleFiles(tab),'X','icon filesClose')),
+    el('div','row filesTools',upload,get,remove,el('span','toolSeparator'),folder,file,el('span','toolSeparator'),filter,hidden,more),
+    scroll);
+  if (tab.error) {
+    const line = el('div','row filesError',el('span','grow error',t(tab.error)));
+    if (tab.retry) line.append(button('retry',tab.retry,'RotateCw','mini'));
+    line.append(button('close',() => { tab.error = null; line.remove(); },'X','icon'));
+    panel.append(line);
   }
-  if (tab.error) panel.append(el('div','row',el('span','grow error',t(tab.error)),button('retry',tab.retry,'RotateCw')));
-  if (tab.message) panel.append(el('p','accent',t(tab.message)));
-  panel.append(queue);
-  if (!tab.entries) return;
+  panel.append(status,queue);
 
+  let rows = [];
+  const nodes = new Map();
+  function mark(focus) {
+    for (const [name,row] of nodes) {
+      const on = tab.picked.has(name);
+      if (row.classList.contains('picked') !== on) {
+        row.classList.toggle('picked',on);
+        row.setAttribute('aria-selected',on);
+      }
+      if (row.tabIndex !== -1) row.tabIndex = -1;
+    }
+    const current = nodes.get(tab.cursor) || nodes.values().next().value;
+    if (current) {
+      current.tabIndex = 0;
+      if (focus) { current.focus({ preventScroll:true }); current.scrollIntoView({ block:'nearest' }); }
+    }
+    const files = picked(tab);
+    get.disabled = !files.some(transferable);
+    remove.disabled = !files.some(transferable);
+    const size = files.reduce((sum,f) => sum+(f.regular && !f.link ? f.size : 0),0);
+    status.textContent = files.length ? t('selected')+' '+files.length+(size ? ' · '+bytes(size) : '')
+      : t('items')+' '+rows.length+' · '+t('filesHint');
+    status.title = t('filesHintFull');
+  }
+  // Click selects one, Ctrl adds or removes one, Shift takes the range from the last plain click.
+  function pickRow(name,event,focus = true) {
+    if (event.shiftKey) {
+      const names = rows.map(f => f.name);
+      const from = Math.max(0,names.indexOf(tab.anchor)), to = names.indexOf(name);
+      const range = names.slice(Math.min(from,to),Math.max(from,to)+1);
+      tab.picked = new Set(event.ctrlKey || event.metaKey ? [...tab.picked,...range] : range);
+    } else if (event.ctrlKey || event.metaKey) {
+      tab.picked.has(name) ? tab.picked.delete(name) : tab.picked.add(name);
+      tab.anchor = name;
+    } else {
+      tab.picked = new Set([name]);
+      tab.anchor = name;
+    }
+    tab.cursor = name;
+    mark(focus);
+  }
+  table.onkeydown = event => {
+    const at = rows.findIndex(f => f.name === tab.cursor);
+    const current = rows[at];
+    const command = event.ctrlKey || event.metaKey;
+    const page = Math.max(1,Math.floor(scroll.clientHeight/30)-1);
+    const step = { ArrowDown:1,ArrowUp:-1,PageDown:page,PageUp:-page,Home:-rows.length,End:rows.length }[event.key];
+    if (!event.target.closest('tr[data-name]')) return;
+    if (step && rows.length) {
+      const next = rows[Math.max(0,Math.min(rows.length-1,at < 0 ? 0 : at+step))].name;
+      if (command && !event.shiftKey) { tab.cursor = next; mark(true); }
+      else pickRow(next,{ shiftKey:event.shiftKey });
+    } else if (command && event.code === 'KeyA') {
+      tab.picked = new Set(rows.map(f => f.name));
+      mark();
+    } else if (event.key === ' ' && current) pickRow(current.name,{ ctrlKey:true });
+    else if (event.key === 'Enter' && current && event.target.tagName !== 'BUTTON') openFile(tab,current);
+    else if (event.key === 'Backspace') list('..');
+    else if (event.key === 'Delete') removeFiles(tab,picked(tab).filter(transferable));
+    else if (event.key === 'F2' && current && transferable(current)) manage(tab,'renameFile',current);
+    else if (event.key === 'Escape' && tab.picked.size) { tab.picked = new Set(); mark(); }
+    else if ((event.key === 'ContextMenu' || event.shiftKey && event.key === 'F10') && current)
+      fileMenu(tab,current,{ currentTarget:nodes.get(current.name) });
+    else return;
+    event.preventDefault();
+    event.stopPropagation();
+  };
   function draw() {
     const columns = ['name','size'];
     if (panel.clientWidth > 440) columns.push('modified');
@@ -294,57 +501,73 @@ function render(tab) {
     const head = el('tr');
     const sort = tab.sort || 'name';
     for (const key of columns) {
-      const header = el('th','',button(key,() => {
+      const header = el('th',key === 'size' ? 'size' : '',button(key,() => {
         tab.descending = sort === key && !tab.descending;
         tab.sort = key;
         draw();
-      },sort === key ? tab.descending ? 'ChevronDown' : 'ChevronUp' : null));
-      if (key === 'size') header.style.width = '104px';
+      }));
+      if (sort === key) {
+        header.firstChild.append(icon(tab.descending ? 'ChevronDown' : 'ChevronUp'));
+        header.setAttribute('aria-sort',tab.descending ? 'descending' : 'ascending');
+      }
+      if (key === 'size') header.style.width = '84px';
       if (key === 'modified') header.style.width = '150px';
       if (['mode','owner'].includes(key)) header.style.width = '60px';
       head.append(header);
     }
     head.append(el('th'));
-    head.lastChild.style.width = '64px';
-    table.replaceChildren(head);
-    const rows = tab.entries.filter(file => (tab.hidden || !file.name.startsWith('.')) &&
-      file.name.toLowerCase().includes(filter.value.toLowerCase()));
+    head.lastChild.style.width = '34px';
+    nodes.clear();
+    rows = (tab.entries || []).filter(f => (tab.hidden || !f.name.startsWith('.')) &&
+      f.name.toLowerCase().includes(filter.value.toLowerCase()));
+    // Files hidden by the filter cannot stay selected, or an action would reach what is not on screen.
+    const visible = new Set(rows.map(f => f.name));
+    tab.picked = new Set([...tab.picked].filter(name => visible.has(name)));
     rows.sort((a,b) => {
       const order = typeof a[sort] === 'number' ? a[sort] - b[sort] : a[sort].localeCompare(b[sort],state.language);
       return Number(b.directory)-Number(a.directory) || (tab.descending ? -order : order);
     });
-    if (!rows.length) table.append(el('tr','',el('td','hint',t('emptyFolder'))));
-    for (const file of rows) {
-      const action = button(file.directory ? 'path' : 'download',
-        () => file.directory ? list(file.name) : tab.queue.pick(file.name),
-        file.link ? 'Link' : file.directory ? 'Folder' : 'Download');
-      action.disabled = file.link || !(file.directory || file.regular);
-      action.title = (file.link ? t('link') : action.title) + ' · ' + file.name;
-      action.setAttribute('aria-label',action.title);
-      action.replaceChildren(action.firstChild,el('span','cut',file.name));
-      const row = el('tr','',el('td','',action));
+    const body = [];
+    if (!rows.length && tab.entries) {
+      const empty = el('td','hint',t('emptyFolder'));
+      empty.colSpan = columns.length+1;
+      body.push(el('tr','',empty));
+    }
+    for (const f of rows) {
+      const row = el('tr',f.name.startsWith('.') ? 'dim' : '',el('td','fileName',icon(fileGlyph(f)),el('span','cut',f.name)));
+      row.dataset.name = f.name;
+      row.title = f.link ? f.name+' · '+t('link') : f.name;
+      row.tabIndex = -1;
+      row.setAttribute('aria-selected','false');
       for (const key of columns.slice(1)) {
         if (key === 'size') {
-          const cell = el('td','size',file.directory ? '' : bytes(file.size));
-          if (!file.directory) cell.title = file.size.toLocaleString(state.language)+' B';
+          const cell = el('td','size',f.directory || f.link ? '' : bytes(f.size));
+          if (!f.directory) cell.title = f.size.toLocaleString(state.language)+' B';
           row.append(cell);
           continue;
         }
-        const text = key === 'modified' ? date(file.modified) : Number.isInteger(file[key])
-          ? file[key].toLocaleString(state.language) : file[key];
-        row.append(el('td','',text));
+        row.append(el('td','meta',key === 'modified' ? date(f.modified) : String(f[key])));
       }
-      const extra = el('div','row');
-      if (file.regular && !file.link) extra.append(button('editFile',() => editRemote(tab,file.name,() => refreshFiles(tab)),'Pencil','icon'));
-      extra.append(button('more',event => fileMenu(tab,file,event),'Ellipsis','icon'));
-      row.append(el('td','',extra));
-      row.oncontextmenu = event => { event.preventDefault(); fileMenu(tab,file,event); };
-      table.append(row);
+      const actions = button('more',event => { event.stopPropagation(); fileMenu(tab,f,event); },'Ellipsis','icon rowMore');
+      actions.tabIndex = -1;
+      row.append(el('td','',actions));
+      row.onclick = event => pickRow(f.name,event);
+      row.ondblclick = event => { if (!event.target.closest('button') && !event.ctrlKey && !event.shiftKey && !event.metaKey) openFile(tab,f); };
+      row.oncontextmenu = event => { event.preventDefault(); fileMenu(tab,f,event); };
+      nodes.set(f.name,row);
+      body.push(row);
     }
+    table.replaceChildren(head,...body);
+    mark();
   }
   filter.oninput = () => { tab.filter = filter.value; draw(); };
-  hidden.onchange = () => { tab.hidden = hidden.checked; draw(); };
+  filter.onkeydown = event => { if (event.key === 'ArrowDown' && rows.length) { event.preventDefault(); pickRow(rows[0].name,{}); } };
+  reveal = () => mark(true);
   draw();
+  scroll.scrollTop = tab.scroll || 0;
+  if (tab.busy) return showBusy(tab);
+  if (tab.refocus && !document.querySelector('dialog[open]')) mark(true);
+  tab.refocus = false;
 }
 
 export function commander(tab) {

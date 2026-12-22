@@ -353,8 +353,14 @@ internal sealed class LinuxDesktop(Host host, Gtk.ApplicationWindow window, Gtk.
 
     public void Reveal(string path)
     {
-        if (!File.Exists(path)) throw new FileNotFoundException();
+        if (!Path.Exists(path)) throw new FileNotFoundException();
         var folder = Gio.FileHelper.NewForPath(Path.GetDirectoryName(path)!);
         Gio.AppInfoHelper.LaunchDefaultForUri(folder.GetUri(),null);
     }
+
+    // The folder has a localized name on many desktops, so take it from the XDG settings.
+    public string Downloads => GLib.Functions.GetUserSpecialDir(GLib.UserDirectory.DirectoryDownload) is { Length: > 0 } folder
+        ? folder : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),"Downloads");
+
+    public void Launch(string path) => Gio.AppInfoHelper.LaunchDefaultForUri(Gio.FileHelper.NewForPath(path).GetUri(),null);
 }

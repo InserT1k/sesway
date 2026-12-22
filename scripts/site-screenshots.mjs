@@ -4,7 +4,7 @@ import { chromium } from 'playwright';
 import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { join, resolve, basename } from 'node:path';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { randomBytes } from 'node:crypto';
 import { once } from 'node:events';
@@ -23,7 +23,10 @@ const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PAT
 
 async function run(lang) {
   const T = text => { if (lang === 'uk') return text; const key = Object.keys(uk).find(k => uk[k] === text); return key && en[key] ? en[key] : text; };
-  rmSync(join(remote, 'payload.bin'), { force: true });
+  for (const name of readdirSync(remote)) rmSync(join(remote, name), { recursive: true, force: true });
+  for (const folder of ['nginx', 'releases', 'backups']) mkdirSync(join(remote, folder), { recursive: true });
+  for (const [name, size] of Object.entries({ 'docker-compose.yml': 1240, 'deploy.sh': 830, 'nginx.conf': 2650, 'access.log': 1840000, 'site.tar.gz': 5400000, 'diagram.png': 88000, 'README.md': 3100 }))
+    writeFileSync(join(remote, name), randomBytes(size));
   const work = join(root, lang); mkdirSync(work);
   writeFileSync(join(work, 'payload.bin'), randomBytes(70001));
   const host = spawn('dotnet', ['tests/UiHost/bin/Release/net10.0/UiHost.dll', work], { stdio: ['pipe', 'pipe', 'inherit'], env: { ...process.env, SESWAY_TEST_WSL: 'fixture' } });
@@ -49,7 +52,8 @@ async function run(lang) {
   }
   const click = text => page.getByRole('button', { name: T(text), exact: true }).first().click();
   const shot = name => page.screenshot({ path: join(out, `${name}-${lang}.png`) });
-  await click('Нова папка');
+  await click('Дії з профілями');
+  await page.getByRole('menuitem', { name: T('Нова папка'), exact: true }).click();
   await page.getByRole('textbox', { name: T('Назва'), exact: true }).fill('Production');
   await click('Зберегти');
   for (const name of ['web-01', 'db-01']) {
@@ -78,6 +82,8 @@ async function run(lang) {
   await click('Відвантажити');
   await page.locator('.transfers').getByText(T('Передачу завершено'), { exact: true }).first().waitFor();
   await page.locator('#files table').getByText('payload.bin', { exact: true }).waitFor();
+  await page.locator('#files tr[data-name="docker-compose.yml"]').click();
+  await page.locator('#files tr[data-name="nginx.conf"]').click({ modifiers: ['Control'] });
   await page.waitForTimeout(400);
   await shot('sftp');
   await page.keyboard.press('Control+Shift+L'); await page.waitForSelector('body.light'); await shot('sftp-light');

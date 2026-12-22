@@ -71,7 +71,7 @@ export async function manageSudo(tab) {
     if (signal.aborted) return;
     if (result.text === 'root') { tab.isRoot = true; window.dispatchEvent(new Event('workspace')); }
     ui.dialog.close();
-    notify(tab.isRoot ? 'sudoRoot' : granted(tab) ? 'sudoActive' : 'sudoVerified');
+    notify(tab.isRoot ? 'sudoRoot' : granted(tab) ? 'sudoActive' : 'sudoVerified',true);
   }),'ShieldCheck','primary');
   ui.bottom.append(start);
   start.focus();

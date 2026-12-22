@@ -2,7 +2,7 @@ import { chromium } from 'playwright';
 import { spawn, execFileSync } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { join, resolve, basename } from 'node:path';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { randomBytes } from 'node:crypto';
 import { once } from 'node:events';
@@ -165,7 +165,8 @@ try {
   await connectionButton('Підключити знову').click();
   await page.locator('.tab.active [data-state=connected]').waitFor();
   await closeShell();
-  await click('Нова папка');
+  const profileMenu = async item => { await click('Дії з профілями'); await menu(item); };
+  await profileMenu('Нова папка');
   await nameField().fill('Operations');
   await click('Зберегти');
   await tree.getByText('Operations').click({ button:'right' });
@@ -444,7 +445,13 @@ try {
   await page.keyboard.press('Control+Shift+S');
   await click('Відвантажити');
   const queue = page.locator('#files .transfers');
-  await page.locator('#files table').getByText('payload.bin',{ exact:true }).click();
+  // One click only selects; nothing is transferred until it is asked for.
+  const fileRow = name => page.locator('#files tr[data-name="'+name+'"]');
+  await fileRow('payload.bin').click();
+  assert.equal(await page.locator('#files tr.picked').count(),1);
+  assert.equal(await queue.locator('.queueItem').count(),1);
+  await fileRow('payload.bin').click({ button:'right' });
+  await menu('Завантажити як…');
   assert.equal(await page.locator('#panes .transfers').count(),0);
   await page.locator('.transfers').getByText('Передачу завершено',{ exact:true }).nth(1).waitFor();
   await capture('sftp-queue');
@@ -467,6 +474,57 @@ try {
   await page.locator('dialog .primary').click();
   await page.locator('#files').getByText('folder',{exact:true}).waitFor();
   assert.ok(readFileSync(join(work,'received.bin')).equals(sample));
+  // Double click: archives go to Downloads, pictures to the system's app, binary files never to the editor.
+  const saved = name => join(work,'downloads',name);
+  mkdirSync(join(remote,'site','css'),{ recursive:true });
+  writeFileSync(join(remote,'site','css','main.css'),'body');
+  writeFileSync(join(remote,'site','index.txt'),'home');
+  writeFileSync(join(remote,'backup.zip'),sample);
+  writeFileSync(join(remote,'photo.png'),sample);
+  writeFileSync(join(remote,'mystery'),Buffer.from([0x50,0x4b,3,4,0,0]));
+  writeFileSync(join(remote,'big.log'),'line of a large log\n'.repeat(60000));
+  await click('Оновити');
+  await fileRow('backup.zip').dblclick();
+  await queue.getByText('У «Завантаженнях»').first().waitFor();
+  assert.ok(readFileSync(saved('backup.zip')).equals(sample));
+  assert.equal(await page.locator('dialog[open]').count(),0);
+  await queue.getByRole('button',{ name:'Показати в папці' }).first().click();
+  await fileRow('photo.png').dblclick();
+  await queue.getByText('Відкрито копію').waitFor();
+  assert.match(readFileSync(join(work,'shown.txt'),'utf8'),/reveal .*backup\.zip\nlaunch .*Opened.*photo\.png/);
+  await fileRow('mystery').dblclick();
+  await wait('Це не текстовий файл');
+  assert.equal(await page.locator('.workbench').count(),0);
+  await page.locator('dialog[open]').getByRole('button',{ name:'Скасувати' }).click();
+  // The editor takes files over the old 512 KiB limit.
+  await fileRow('big.log').dblclick();
+  await page.locator('.cm-editor').getByText('line of a large log').first().waitFor();
+  await page.keyboard.insertText('edited ');
+  await page.keyboard.press('Control+s');
+  await page.locator('.workFeedback').getByText('Збережено',{exact:true}).waitFor();
+  assert.ok(readFileSync(join(remote,'big.log'),'utf8').startsWith('edited line'));
+  await dismiss();
+  // Ctrl adds to the selection, a folder downloads whole, and both are deleted together.
+  await fileRow('site').click();
+  await fileRow('backup.zip').click({ modifiers:['Control'] });
+  await page.locator('.filesStatus').getByText(/Вибрано: 2/).waitFor();
+  await page.locator('.filesTools').getByRole('button',{ name:'Завантажити',exact:true }).click();
+  await queue.getByText('backup (1).zip').waitFor();
+  await page.waitForFunction(() => !document.querySelector('.queueItem progress:not([hidden])'));
+  assert.equal(readFileSync(saved('site/css/main.css'),'utf8'),'body');
+  await capture('sftp-select');
+  await fileRow('site').focus();
+  await page.keyboard.press('Delete');
+  await page.locator('dialog .danger').click();
+  await fileRow('site').waitFor({ state:'detached' });
+  await fileRow('backup.zip').waitFor({ state:'detached' });
+  assert.ok(!existsSync(join(remote,'site')) && !existsSync(join(remote,'backup.zip')));
+  // A path that does not open keeps the list, with the reason under it.
+  await page.locator('.filesBar input').fill('/missing-folder');
+  await page.keyboard.press('Enter');
+  await page.locator('.filesError').waitFor();
+  assert.ok(await fileRow('payload.bin').isVisible());
+  await page.locator('.filesError .icon').click();
   await click('Новий файл');
   await nameField().fill('settings.yaml');
   await click('Продовжити');
@@ -506,7 +564,7 @@ try {
   await page.locator('.workFeedback').getByText('Збережено',{exact:true}).waitFor();
   assert.match(readFileSync(join(remote,'settings.yaml'),'utf8'),/port: 8081/);
   await dismiss();
-  await page.locator('#files tr').filter({hasText:'settings.yaml'}).getByRole('button',{ name:'Редагувати файл' }).click();
+  await fileRow('settings.yaml').dblclick();
   await page.locator('.cm-editor').getByText('8081',{ exact:false }).first().waitFor();
   writeFileSync(join(remote,'settings.yaml'),'external: 1');
   await page.keyboard.insertText('# secret-marker\n');
@@ -595,7 +653,8 @@ try {
   assert.equal(await page.locator('#panes.horizontal .pane:visible').count(),2);
   assert.ok(!readFileSync(join(work,'workspace.json'),'utf8').includes(password));
   await page.locator('#tree').getByText('Production').waitFor();
-  await click('Утиліти');
+  await click('Ще');
+  await menu('Утиліти');
   await page.getByRole('combobox',{ name:'Утиліти',exact:true }).selectOption('shaText');
   await page.getByPlaceholder('Текст',{ exact:true }).fill('abc');
   await click('Перевірити');
@@ -608,7 +667,7 @@ try {
   assert.equal(readFileSync(join(work,'received.bin')).subarray(0,2).toString(),'PK');
   await click('Готово');
   await page.keyboard.press('Escape');
-  await click('Імпорт і експорт');
+  await profileMenu('Імпорт і експорт');
   await click('Експортувати JSON');
   await wait('Збережено');
   const portable = JSON.parse(readFileSync(join(work,'received.bin'),'utf8'));
@@ -625,7 +684,7 @@ try {
   const sanitized = JSON.parse(readFileSync(join(work,'workspace.json'),'utf8')).profiles;
   const rdp = sanitized.find(p => p.name === 'Desktop import').rdp;
   assert.deepEqual([rdp.drives,rdp.clipboard,rdp.admin,sanitized.find(p=>p.name==='SSH import').legacy],[false,false,false,false]);
-  await click('Імпорт і експорт');
+  await profileMenu('Імпорт і експорт');
   writeFileSync(join(work,'payload.bin'),'Host lab-01\n User test\n HostName lab.example.test\nHost lab-02\n User test\n HostName lab2.internal\n ProxyJump lab-01\n');
   await click('Імпортувати SSH config');
   await page.getByText(/ProxyJump lab-01/).waitFor();
@@ -633,7 +692,7 @@ try {
   await page.locator('#tree').getByText('lab-02').waitFor();
   const linked = JSON.parse(readFileSync(join(work,'workspace.json'),'utf8')).profiles;
   assert.equal(linked.find(p => p.name === 'lab-02').via,linked.find(p => p.name === 'lab-01').id);
-  await click('Імпорт і експорт');
+  await profileMenu('Імпорт і експорт');
   writeFileSync(join(work,'payload.bin'),'<Connections FullFileEncryption="false"><Node Name="Ops" Type="Container" Username="ops">'+
     '<Node Name="dc-01" Type="Connection" Protocol="RDP" Hostname="dc.example.test" Port="3389" InheritUsername="true" RedirectDiskDrives="true" /></Node></Connections>');
   await click('Імпортувати mRemoteNG');
@@ -643,7 +702,7 @@ try {
   const foreign = JSON.parse(readFileSync(join(work,'workspace.json'),'utf8')).profiles.find(p => p.name === 'dc-01');
   assert.deepEqual([foreign.user,foreign.group,foreign.rdp.drives],['ops','Ops',false]);
   // Ansible: an INI inventory becomes profiles in a folder, and that folder goes back out as YAML without secrets.
-  await click('Імпорт і експорт');
+  await profileMenu('Імпорт і експорт');
   writeFileSync(join(work,'payload.bin'),'[lab]\nansible-gw ansible_host=gw.example.test ansible_user=ops\n'+
     'ansible-app ansible_host=10.9.0.2 ansible_port=2202 ansible_password=secret ansible_ssh_common_args="-J ansible-gw"\n[lab:vars]\nansible_user=deploy\n');
   await click('Імпортувати інвентар Ansible');
@@ -759,7 +818,8 @@ try {
     const bytes = readFileSync(join(work,file));
     assert.ok(!bytes.includes(password) && !bytes.includes(master));
   }
-  await click('Passwords');
+  await click('More');
+  await menu('Passwords');
   await click('Forget password');
   await page.locator('dialog').last().locator('.danger').click();
   await page.getByText('Save a password in a profile or at sign-in.').waitFor();
@@ -816,7 +876,8 @@ try {
   await page.locator('.screenExit button').click();
   await page.locator('body:not(.focusMode)').waitFor();
   assert.ok(await page.locator('.screenExit').isHidden());
-  await click('Passwords');
+  await click('More');
+  await menu('Passwords');
   await page.getByText('Save a password in a profile or at sign-in.').waitFor();
   assert.ok(vault().equals(beforeRdp));
   await page.keyboard.press('Escape');
@@ -872,7 +933,8 @@ try {
   await page.locator('dialog button').click();
   await page.locator('.pane.current').getByText(/Sign-in blocked/).waitFor();
   await page.locator('.tab.active button.icon').click();
-  await click('Passwords');
+  await click('More');
+  await menu('Passwords');
   await click('Trusted servers');
   await page.locator('dialog .row').filter({hasText:'RDP · localhost:3389'}).locator('button').click();
   await page.locator('dialog .danger').click();

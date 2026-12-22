@@ -18,7 +18,9 @@ export function call(op, payload = {}) {
   return new Promise((resolve, reject) => {
     const seq = ++sequence;
     const message = { op, seq, ...payload };
-    if (JSON.stringify(message).length > 1900000) return reject('invalid');
+    // Whole documents from the editor are long; Controller.MessageLimit in C# is a little above this.
+    const document = op === 'writeDocument' || op === 'saveText';
+    if (JSON.stringify(message).length > (document ? 47000000 : 1900000)) return reject(document ? 'tooLarge' : 'invalid');
     pending.set(seq, { resolve, reject });
     post(message);
   });
@@ -119,15 +121,20 @@ export function input(key, value = '', type = 'text') {
   return field;
 }
 
-export function notify(error) {
+let fading;
+// Errors stay until closed. Good news (done = true) is not red and leaves on its own.
+export function notify(error,done = false) {
+  clearTimeout(fading);
   const dialog = [...document.querySelectorAll('dialog[open] form')].at(-1);
   if (dialog && error && error !== 'cancelled') {
     dialog.querySelector('.notice')?.remove();
-    dialog.prepend(el('p','error notice',t(error)));
+    dialog.prepend(el('p',(done ? 'accent' : 'error')+' notice',t(error)));
     return;
   }
   const bar = $('#notice');
   bar.hidden = !error || error === 'cancelled';
+  bar.classList.toggle('done',done);
+  if (!bar.hidden && done) fading = setTimeout(notify,6000);
   if (!bar.hidden) bar.replaceChildren(el('span','',t(error)), button('close', () => notify(), 'X', 'icon'));
 }
 window.addEventListener('unhandledrejection', event => notify(typeof event.reason === 'string' ? event.reason : 'failed'));

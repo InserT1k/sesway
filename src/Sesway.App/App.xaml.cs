@@ -314,7 +314,7 @@ public partial class App : Application
 
     private void Dispatch(string raw)
     {
-        if (exiting || raw.Length > 5_000_000) return;
+        if (exiting || raw.Length > Controller.MessageLimit) return;
         JsonElement message;
         try { message = JsonSerializer.Deserialize<JsonElement>(raw, Store.Json); }
         catch (JsonException) { return; }

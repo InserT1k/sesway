@@ -230,7 +230,11 @@ public class ConnectionTests
             Assert.Equal("remoteChanged",conflict.Message);
             Assert.Equal("key: 3",(await files.ReadDocument("config.yml",false,token)).Text);
             await File.WriteAllTextAsync(Path.Combine(root.FullName,"large.log"),new string('x',600000)+"last",token);
-            await Assert.ThrowsAsync<IOException>(() => files.ReadDocument("large.log",false,token));
+            Assert.EndsWith("last",(await files.ReadDocument("large.log",false,token)).Text);
+            await File.WriteAllTextAsync(Path.Combine(root.FullName,"huge.log"),new string('x',10*1024*1024+1),token);
+            Assert.Equal("tooLarge",(await Assert.ThrowsAsync<IOException>(() => files.ReadDocument("huge.log",false,token))).Message);
+            await File.WriteAllBytesAsync(Path.Combine(root.FullName,"archive.zip"),[0x50,0x4b,3,4,0,0],token);
+            Assert.Equal("notText",(await Assert.ThrowsAsync<IOException>(() => files.ReadDocument("archive.zip",false,token))).Message);
             var tail = await files.ReadDocument("large.log",true,token);
             Assert.True(tail.Truncated);
             Assert.EndsWith("last",tail.Text);
@@ -241,6 +245,27 @@ public class ConnectionTests
             Assert.Contains(await files.List(".",token),e => e.Name == "renamed" && e.Mode == "700");
             await files.Manage("removeFile","renamed","",token);
             await Assert.ThrowsAsync<InvalidDataException>(() => files.Manage("newFolder","../bad","",token));
+            // A folder that cannot be opened leaves the panel where it was.
+            var here = files.Directory;
+            await Assert.ThrowsAnyAsync<Exception>(() => files.List("missing-folder",token));
+            Assert.Equal(here,files.Directory);
+            // Folders download whole, without following links, and delete whole, without touching what links point to.
+            var tree = root.CreateSubdirectory("site/assets");
+            await File.WriteAllTextAsync(Path.Combine(root.FullName,"site","index.txt"),"home",token);
+            await File.WriteAllTextAsync(Path.Combine(tree.FullName,"a.txt"),"asset",token);
+            var outside = root.CreateSubdirectory("outside");
+            await File.WriteAllTextAsync(Path.Combine(outside.FullName,"keep.txt"),"keep",token);
+            Directory.CreateSymbolicLink(Path.Combine(root.FullName,"site","linked"),outside.FullName);
+            var copy = Path.Combine(local.FullName,"site");
+            long seen = 0,size = 0;
+            Assert.Equal(1,await files.Fetch("site",copy,(done,total) => (seen,size) = (done,total),token,new TransferPause(),here,new TransferCheckpoint()));
+            Assert.Equal((9L,9L),(seen,size));
+            Assert.Equal("home",await File.ReadAllTextAsync(Path.Combine(copy,"index.txt"),token));
+            Assert.Equal("asset",await File.ReadAllTextAsync(Path.Combine(copy,"assets","a.txt"),token));
+            Assert.False(Path.Exists(Path.Combine(copy,"linked")));
+            await files.Manage("removeFile","site","",token);
+            Assert.False(Directory.Exists(Path.Combine(root.FullName,"site")));
+            Assert.True(File.Exists(Path.Combine(outside.FullName,"keep.txt")));
             var source = Path.Combine(local.FullName, "transfer.bin");
             var result = source + ".download";
             var data = RandomNumberGenerator.GetBytes(250001);
@@ -276,7 +301,6 @@ public class ConnectionTests
             var empty = Path.Combine(local.FullName, "empty.txt");
             await File.WriteAllBytesAsync(empty, [], token);
             await files.Upload(empty, (_, _) => { }, token);
-            Assert.Equal("",await files.Manage("viewFile","empty.txt","",token));
             await files.Download("empty.txt", result, (_, _) => { }, token);
             Assert.Equal(0, new FileInfo(result).Length);
 

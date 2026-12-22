@@ -31,17 +31,31 @@ public sealed partial class RemoteFiles(SftpClient client)
     public async Task<List<Entry>> List(string path, CancellationToken token)
     {
         if (path.Length > 4096 || path.Any(char.IsControl)) throw new InvalidDataException();
-        await client.ChangeDirectoryAsync(path, token);
-        List<Entry> entries = [];
-        await foreach (var file in client.ListDirectoryAsync(".", token))
+        var previous = client.WorkingDirectory;
+        try
         {
-            if (file.Name is "." or "..") continue;
-            if (entries.Count >= 10000 || file.Name.Length > 255 || file.Name.Contains('/'))
-                throw new InvalidDataException();
-            entries.Add(new(file.Name, file.IsDirectory, file.IsSymbolicLink, file.IsRegularFile,
-                file.Length, file.LastWriteTimeUtc, Mode(file.Attributes), file.UserId));
+            await client.ChangeDirectoryAsync(path, token);
+            List<Entry> entries = [];
+            await foreach (var file in client.ListDirectoryAsync(".", token))
+            {
+                if (file.Name is "." or "..") continue;
+                if (entries.Count >= 10000 || file.Name.Length > 255 || file.Name.Contains('/'))
+                    throw new InvalidDataException();
+                entries.Add(new(file.Name, file.IsDirectory, file.IsSymbolicLink, file.IsRegularFile,
+                    file.Length, file.LastWriteTimeUtc, Mode(file.Attributes), file.UserId));
+            }
+            return entries;
         }
-        return entries;
+        catch
+        {
+            // A folder that cannot be listed leaves the panel, and later operations, in the previous one.
+            if (client.IsConnected && client.WorkingDirectory != previous)
+            {
+                try { await client.ChangeDirectoryAsync(previous, CancellationToken.None); }
+                catch (Exception) { /* The previous folder is gone or the connection dropped. */ }
+            }
+            throw;
+        }
     }
 
     private static string Mode(Renci.SshNet.Sftp.SftpFileAttributes a)
@@ -60,20 +74,36 @@ public sealed partial class RemoteFiles(SftpClient client)
         return folder.TrimEnd('/') + "/" + name;
     }
 
-    public async Task<string?> Manage(string action, string name, string value, CancellationToken token)
+    // Links inside a folder are removed themselves; what they point to is never touched.
+    private async Task RemoveTree(string path,int depth,CancellationToken token)
+    {
+        if (depth > 64) throw new InvalidDataException();
+        List<Renci.SshNet.Sftp.ISftpFile> children = [];
+        await foreach (var item in client.ListDirectoryAsync(path,token))
+            if (item.Name is not ("." or "..")) children.Add(item);
+        foreach (var item in children)
+        {
+            if (item.IsDirectory && !item.IsSymbolicLink) await RemoveTree(Child(path,item.Name),depth+1,token);
+            // Not client.DeleteFileAsync: it resolves the path first and would delete the target of a link.
+            else await item.DeleteAsync(token);
+        }
+        await client.DeleteDirectoryAsync(path,token);
+    }
+
+    public async Task Manage(string action, string name, string value, CancellationToken token)
     {
         var path = Child(Directory,name);
         if (action == "newFolder")
         {
             await client.CreateDirectoryAsync(path,token);
-            return null;
+            return;
         }
         var item = await client.GetAsync(path,token);
         if (item.IsSymbolicLink || !item.IsRegularFile && !item.IsDirectory) throw new InvalidDataException();
         switch (action)
         {
             case "removeFile":
-                if (item.IsDirectory) await client.DeleteDirectoryAsync(path,token);
+                if (item.IsDirectory) await RemoveTree(path,0,token);
                 else await client.DeleteFileAsync(path,token);
                 break;
             case "renameFile":
@@ -85,19 +115,8 @@ public sealed partial class RemoteFiles(SftpClient client)
                 if (value.Length != 3 || value.Any(c => c is < '0' or > '7')) throw new InvalidDataException();
                 client.ChangePermissions(path,short.Parse(value,System.Globalization.CultureInfo.InvariantCulture));
                 break;
-            case "viewFile":
-                const int limit = 256 * 1024;
-                if (!item.IsRegularFile || item.Length > limit) throw new IOException("tooLarge");
-                await using (var file = await client.OpenAsync(path,FileMode.Open,FileAccess.Read,token))
-                {
-                    var data = new byte[limit+1];
-                    var count = await file.ReadAtLeastAsync(data,data.Length,false,token);
-                    if (count > limit || data.AsSpan(0,count).Contains((byte)0)) throw new IOException("tooLarge");
-                    return new UTF8Encoding(false,true).GetString(data,0,count);
-                }
             default: throw new InvalidDataException();
         }
-        return null;
     }
 
     private static async Task Copy(Stream input, Stream output, long length, Action<long,long> progress,
@@ -187,7 +206,6 @@ public sealed partial class RemoteFiles(SftpClient client)
     public async Task Download(string name, string local, Action<long,long> progress, CancellationToken token,
         TransferPause? pause = null, string? folder = null, LocalTargetState? targetState = null,TransferCheckpoint? checkpoint = null)
     {
-        if (!SafeName.Valid(name)) throw new InvalidDataException();
         var path = Child(folder ?? Directory,name);
         var attributes = await client.GetAsync(path,token);
         if (attributes.IsSymbolicLink || !attributes.IsRegularFile) throw new InvalidDataException();
@@ -214,5 +232,53 @@ public sealed partial class RemoteFiles(SftpClient client)
         {
             if (checkpoint == null || client.IsConnected && !token.IsCancellationRequested) File.Delete(temp);
         }
+    }
+
+    // Downloads a file, or a folder with everything in it, to a path chosen by Sesway.
+    // Returns how many links and special files inside the folder were left out.
+    public async Task<int> Fetch(string name,string local,Action<long,long> progress,CancellationToken token,
+        TransferPause pause,string folder,TransferCheckpoint checkpoint)
+    {
+        var path = Child(folder,name);
+        var item = await client.GetAsync(path,token);
+        if (item.IsSymbolicLink || !item.IsDirectory)
+        {
+            await Download(name,local,progress,token,pause,folder,new(false,default,0),checkpoint);
+            return 0;
+        }
+        List<(string Folder,string Name,string Local,long Size)> files = [];
+        var skipped = 0;
+        async Task Walk(string source,string target,int depth)
+        {
+            if (depth > 64) throw new InvalidDataException();
+            System.IO.Directory.CreateDirectory(target);
+            // Names that differ only in case, or only in characters this system forbids, stay apart.
+            HashSet<string> used = new(StringComparer.OrdinalIgnoreCase);
+            List<(string Name,string Target)> folders = [];
+            await foreach (var entry in client.ListDirectoryAsync(source,token))
+            {
+                if (entry.Name is "." or "..") continue;
+                if (entry.IsSymbolicLink || !entry.IsDirectory && !entry.IsRegularFile) { skipped++; continue; }
+                var clean = SafeName.Clean(entry.Name);
+                var free = clean;
+                for (var i = 1; !used.Add(free); i++) free = SafeName.Numbered(clean,i);
+                if (entry.IsDirectory) folders.Add((entry.Name,Path.Combine(target,free)));
+                else files.Add((source,entry.Name,Path.Combine(target,free),entry.Length));
+                if (files.Count > 100000) throw new InvalidDataException();
+            }
+            foreach (var next in folders) await Walk(Child(source,next.Name),next.Target,depth+1);
+        }
+        await Walk(path,local,0);
+        long total = files.Sum(f => f.Size),done = 0;
+        foreach (var file in files)
+        {
+            // After a retry the files that already arrived are kept.
+            var present = LocalTargetState.Read(file.Local);
+            if (!present.Exists || present.Length != file.Size)
+                await Download(file.Name,file.Local,(part,_) => progress(done+part,total),token,pause,file.Folder,present);
+            done += file.Size;
+        }
+        progress(total,total);
+        return skipped;
     }
 }
