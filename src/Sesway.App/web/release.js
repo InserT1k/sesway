@@ -49,5 +49,5 @@ export function updateToggle(policy) {
   box.checked = !policy.disableUpdates && preference('updates',{}).check === true;
   box.disabled = policy.disableUpdates;
   box.onchange = () => remember('updates',{ ...preference('updates',{}),check:box.checked });
-  return el('label','row',box,t('updateCheck') + (box.disabled ? ' · ' + t('managedPolicy') : ''));
+  return el('label','row',t('updateCheck') + (box.disabled ? ' · ' + t('managedPolicy') : ''),box);
 }

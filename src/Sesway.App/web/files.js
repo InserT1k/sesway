@@ -417,7 +417,7 @@ function render(tab) {
   panel.replaceChildren(
     el('div','row filesBar',button('up',() => list('..'),'ArrowUp','icon','Backspace'),path,
       button('refresh',() => list(path.value),'RefreshCw','icon'),button('close',() => toggleFiles(tab),'X','icon filesClose')),
-    el('div','row filesTools',upload,get,remove,el('span','toolSeparator'),folder,file,el('span','toolSeparator'),filter,hidden,more),
+    el('div','row filesTools',el('div','toolGroup',upload,get,remove),el('div','toolGroup',folder,file),filter,el('div','toolGroup',hidden,more)),
     scroll);
   if (tab.error) {
     const line = el('div','row filesError',el('span','grow error',t(tab.error)));
@@ -534,7 +534,7 @@ function render(tab) {
       body.push(el('tr','',empty));
     }
     for (const f of rows) {
-      const row = el('tr',f.name.startsWith('.') ? 'dim' : '',el('td','fileName',icon(fileGlyph(f)),el('span','cut',f.name)));
+      const row = el('tr',[f.directory && 'folder',f.name.startsWith('.') && 'dim'].filter(Boolean).join(' '),el('td','fileName',icon(fileGlyph(f)),el('span','cut',f.name)));
       row.dataset.name = f.name;
       row.title = f.link ? f.name+' · '+t('link') : f.name;
       row.tabIndex = -1;

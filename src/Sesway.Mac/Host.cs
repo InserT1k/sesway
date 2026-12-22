@@ -21,8 +21,8 @@ internal sealed class Host
     private const string Origin = "sesway://app/";
     private const string Address = Origin + "index.html";
     private const string Terminal = Origin + "terminal.html";
-    // The page draws its own title bar; the traffic lights sit inside it, centred on its 52 px.
-    private const double HeaderHeight = 52;
+    // The page draws its own title bar; the traffic lights sit inside it, centred on its 48 px.
+    private const double HeaderHeight = 48;
     public static readonly string Assets = Path.Combine(NSBundle.MainBundle.ResourcePath,"web");
 
     private NSWindow? window;
@@ -260,11 +260,11 @@ internal sealed class Host
           style.textContent = `
             html[data-os=macos] header button.caption { display:none; }
             html[data-os=macos]:not(.macFull) header { padding-left:84px; }
-            html[data-os=macos]:not(.macFull) header .brand { width:calc(var(--sidebar) - 134px); min-width:96px; }
+            html[data-os=macos]:not(.macFull) header .brand { width:calc(var(--sidebar) - 136px); min-width:96px; }
           `;
           (document.head || document.documentElement).appendChild(style);
           // The title bar is part of the page: dragging it moves the window, a double click zooms.
-          const free = 'button,input,select,textarea,a,label,[role=button],[contenteditable],.address';
+          const free = 'button,input,select,textarea,a,label,[role=button],[contenteditable],.address,.tab';
           addEventListener('mousedown', e => {
             if (e.button === 0 && e.detail === 1 && e.target.closest?.('header') && !e.target.closest(free))
               handler.postMessage(JSON.stringify({ op: 'windowDrag' }));

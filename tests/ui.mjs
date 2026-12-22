@@ -80,7 +80,7 @@ try {
   const click = text => page.getByRole('button',{ name:text,exact:true }).first().click();
   const wait = text => page.getByText(text,{ exact:true }).first().waitFor();
   async function capture(name) {
-    if (process.env.CAPTURE_DIR) await page.screenshot({ path:join(process.env.CAPTURE_DIR,name+'.png') });
+    if (process.env.CAPTURE_DIR) await page.screenshot({ path:join(process.env.CAPTURE_DIR,name+'.png'),animations:'disabled' });
   }
   const menu = text => page.getByRole('menuitem',{ name:text,exact:true }).click();
   const tree = page.locator('#tree');
@@ -741,9 +741,12 @@ try {
     openTab({name:'behind bastion',host:'127.0.0.1',port,user:'fixture',auth:'password',via:gatewayId});
   },{port,gatewayId});
   for (let i = 0; i < 2; i++) {
-    await page.locator('dialog[open] input[type=password]').fill(password);
+    const field = page.locator('dialog[open] input[type=password]');
+    await field.fill(password);
+    // The second question can open before a check for "no question" runs, so wait for this one to leave.
+    const answered = await field.elementHandle();
     await page.locator('dialog[open] button.primary').click();
-    await page.locator('dialog[open] input[type=password]').waitFor({state:'detached'});
+    await page.waitForFunction(node => !node.isConnected,answered);
   }
   await page.locator('.tab [data-state=connected]').first().waitFor();
   await page.locator('.pane.current .xterm-rows').getByText('ready',{ exact:false }).first().waitFor();

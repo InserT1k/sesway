@@ -51,7 +51,7 @@ async function run(lang) {
     await page.keyboard.press('Escape');
   }
   const click = text => page.getByRole('button', { name: T(text), exact: true }).first().click();
-  const shot = name => page.screenshot({ path: join(out, `${name}-${lang}.png`) });
+  const shot = name => page.screenshot({ path: join(out, `${name}-${lang}.png`), animations: 'disabled' });
   await click('Дії з профілями');
   await page.getByRole('menuitem', { name: T('Нова папка'), exact: true }).click();
   await page.getByRole('textbox', { name: T('Назва'), exact: true }).fill('Production');
