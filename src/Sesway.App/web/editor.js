@@ -2,6 +2,7 @@ import { el,button,input,t,state,call,confirmAction,modal } from './ui.js';
 import { sheet,choice,target,approveProduction } from './workbench.js';
 import { logs } from './liveLogs.js';
 import { mirror } from './broadcast.js';
+import { EDIT_LIMIT } from './fileKinds.js';
 
 const syntax = {
   'text/plain':'Text','shell':'Shell','powershell':'PowerShell','application/json':'JSON','yaml':'YAML',
@@ -34,7 +35,7 @@ function lineCount(n) {
 const prefs = { size:14,tab:2,wrap:false,numbers:true,spaces:true,brackets:false };
 try { Object.assign(prefs,JSON.parse(localStorage.getItem('editorPrefs') || '{}')); } catch { }
 
-export async function documentEditor(tab,{ name,title,load,write,create = false,composer = false,config = false }) {
+export async function documentEditor(tab,{ name,title,load,write,create = false,composer = false,config = false,unreadable }) {
   // The header already names the session, so a command shows no second copy of it.
   const ui = sheet(tab,composer ? 'compose' : config ? 'editConfig' : 'editFile','FileCode2',composer ? '' : title);
   const box = el('div','editorBox');
@@ -139,6 +140,12 @@ export async function documentEditor(tab,{ name,title,load,write,create = false,
       if (/\r(?!\n)/.test(file.text) || snapshot.eol === 'CRLF' && /(^|[^\r])\n/.test(file.text))
         ui.message(t('mixedLines'),'warning');
     } catch (error) {
+      // Not text, or too big: the editor closes and the file panel offers what does work.
+      if (unreadable && !snapshot && ['notText','tooLarge'].includes(error)) {
+        ui.dialog.close();
+        unreadable(error);
+        return;
+      }
       ui.message(t(error),'error',button('retry',() => read(force),'RefreshCw'));
     } finally { if (!ui.signal.aborted) { busy(false); editor.focus(); } }
   }
@@ -214,7 +221,7 @@ export async function documentEditor(tab,{ name,title,load,write,create = false,
     for (let item = cursor.next(); !item.done; item = cursor.next()) {
       const {from,to} = item.value;
       length += insert.length-(to-from);
-      if (changes.length >= 10000 || length > 1048576 || (changes.length+1)*insert.length > 1048576) {
+      if (changes.length >= 10000 || length > EDIT_LIMIT || (changes.length+1)*insert.length > EDIT_LIMIT) {
         count.textContent = t('manyResources'); return;
       }
       changes.push({from,to,insert});
@@ -283,7 +290,7 @@ export async function documentEditor(tab,{ name,title,load,write,create = false,
           indent(xml.documentElement,0);
           formatted = (source.match(/^\s*<\?xml[^?]*\?>\s*/)?.[0] || '')+new XMLSerializer().serializeToString(xml);
         } else return ui.message(t('syntaxFormats'),'hint');
-        if (formatted.length > 524288) throw Error();
+        if (formatted.length > EDIT_LIMIT) throw Error();
         editor.dispatch({changes:{from:0,to:editor.state.doc.length,insert:formatted},annotations:isolateHistory.of('full')});
       } catch { ui.message(t('invalid')); }
     },'AlignLeft','icon'));
@@ -320,9 +327,9 @@ export async function documentEditor(tab,{ name,title,load,write,create = false,
   await read(false);
 }
 
-export function editRemote(tab,name,refresh,create = false) {
+export function editRemote(tab,name,refresh,create = false,unreadable) {
   const args = { id:tab.id,name,folder:tab.path,profileId:tab.profile.id };
-  return documentEditor(tab,{ name,title:tab.path.replace(/\/$/,'')+'/'+name,create,
+  return documentEditor(tab,{ name,title:tab.path.replace(/\/$/,'')+'/'+name,create,unreadable,
     load:async signal => {
       if (create) return { text:'',revision:'',bom:false };
       return readFile(args,false,signal);

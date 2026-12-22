@@ -356,7 +356,9 @@ internal sealed class MacDesktop(Host host, PasswordSafe passwords, LockScreen l
 
     public void Reveal(string path)
     {
-        if (!File.Exists(path)) throw new FileNotFoundException();
+        if (!Path.Exists(path)) throw new FileNotFoundException();
         OnMain(() => NSWorkspace.SharedWorkspace.ActivateFileViewer([NSUrl.FromFilename(path)]));
     }
+
+    public void Launch(string path) => OnMain(() => NSWorkspace.SharedWorkspace.OpenUrl(NSUrl.FromFilename(path)));
 }

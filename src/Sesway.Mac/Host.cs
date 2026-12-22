@@ -435,7 +435,7 @@ internal sealed class Host
 
     private void Dispatch(string raw)
     {
-        if (exiting || raw.Length > 5_000_000 || window == null) return;
+        if (exiting || raw.Length > Controller.MessageLimit || window == null) return;
         JsonElement message;
         try { message = JsonSerializer.Deserialize<JsonElement>(raw,Store.Json); }
         catch (JsonException) { return; }

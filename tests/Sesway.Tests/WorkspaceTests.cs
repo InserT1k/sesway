@@ -175,6 +175,29 @@ public sealed class WorkspaceTests : IDisposable
     [InlineData("")]
     public void RejectUnsafeWindowsNames(string name) => Assert.False(SafeName.Valid(name));
 
+    [Theory]
+    [InlineData("a:b.txt","a_b.txt")]
+    [InlineData("CON","_CON")]
+    [InlineData("dots...","dots")]
+    [InlineData("Звіт.log","Звіт.log")]
+    public void CleanServerNames(string name,string expected) => Assert.Equal(expected,SafeName.Clean(name));
+
+    [Fact]
+    public void NumberNamesBeforeTheExtension()
+    {
+        Assert.Equal("report (1).txt",SafeName.Numbered("report.txt",1));
+        Assert.Equal(".env (2)",SafeName.Numbered(".env",2));
+        Assert.True(SafeName.Numbered(new string('x',250)+".txt",1).Length <= 255);
+    }
+
+    [Theory]
+    [InlineData("scan.PDF",true)]
+    [InlineData("setup.exe",false)]
+    [InlineData("page.html",false)]
+    [InlineData("macro.docm",false)]
+    [InlineData("photo.png.lnk",false)]
+    public void OpenOnlyPassiveFiles(string name,bool expected) => Assert.Equal(expected,SafeName.Openable(name));
+
     [Fact]
     public void AcceptUnicodeName() => Assert.True(SafeName.Valid("Звіт 01.log"));
 

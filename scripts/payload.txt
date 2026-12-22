@@ -18,6 +18,7 @@ web/desktop.css
 web/editor.js
 web/en.json
 web/exchange.js
+web/fileKinds.js
 web/files.js
 web/highlight.js
 web/index.html

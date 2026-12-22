@@ -1,5 +1,5 @@
 import { approveProduction,target } from './workbench.js';
-import { confirmAction, el, button, call, icon, input, modal, t } from './ui.js';
+import { confirmAction, el, button, call, icon, input, modal, notify, t } from './ui.js';
 
 function size(bytes) {
   if (bytes < 1024) return bytes+' B';
@@ -48,7 +48,7 @@ export function transfers(tab, refresh) {
   }
 
   function remove(job) {
-    if (job.finished !== 'done') control(job,'dismiss');
+    control(job,'dismiss');
     job.row.remove();
     jobs.delete(job.key);
   }
@@ -68,7 +68,7 @@ export function transfers(tab, refresh) {
   function draw(job) {
     if (disposed) return;
     const buttons = el('div','row');
-    const label = el('span','grow cut mono',job.name);
+    const label = el('span','grow cut mono',job.local || job.name);
     label.title = job.folder+' / '+job.name;
     const direction = icon(job.upload ? 'ArrowUp' : 'ArrowDown');
     direction.setAttribute('aria-label',t(job.upload ? 'upload' : 'download'));
@@ -76,16 +76,21 @@ export function transfers(tab, refresh) {
     job.bar = el('progress');
     job.bar.setAttribute('aria-label',job.name);
     job.row.replaceChildren(el('div','row',direction,label,buttons),job.amount,job.bar);
+    job.row.classList.toggle('finished',job.finished === 'done');
     if (job.finished) {
       job.bar.hidden = true;
-      job.amount.textContent = t(job.finished);
-      if (job.finished === 'done') job.amount.classList.add('accent');
+      job.amount.textContent = job.finished !== 'done' ? t(job.finished) : job.upload || !job.direct ? t('done')
+        : (job.open ? t('openedFile') : t('inDownloads'))+(job.skipped ? ' · '+t('skippedLinks')+' '+job.skipped : '');
+      // One line is enough for a file that has arrived.
+      if (job.finished === 'done') buttons.before(job.amount);
       else {
         if (job.finished !== 'cancelled') job.amount.classList.add('warning');
         if (job.finished === 'exists' && job.upload)
           buttons.append(button('resolveFile',() => resolve(job),'Pencil','mini'));
         else buttons.append(button('retry',() => run(job),'RotateCw','icon'));
       }
+      if (job.finished === 'done' && !job.upload && !job.open)
+        buttons.append(button('revealFile',() => call('savedFile',{ id:tab.id,job:job.key,action:'reveal' }).catch(notify),'FolderOpen','icon'));
       buttons.append(button('close',() => { remove(job); update(); header.focus(); },'X','icon'));
     } else {
       job.amount.textContent = t(job.paused ? 'paused' : 'pending');
@@ -126,7 +131,8 @@ export function transfers(tab, refresh) {
     job.paused = false;
     draw(job);
     try {
-      await call('transfer',{ id:tab.id,job:job.key,name:job.name,replace });
+      job.skipped = await call('transfer',{ id:tab.id,job:job.key,name:job.name,replace });
+      if (job.open && !disposed) await call('savedFile',{ id:tab.id,job:job.key,action:'open' });
       job.finished = 'done';
       if (job.upload && !disposed && tab.path === job.folder) refresh();
     } catch (error) { job.finished = error; }
@@ -138,11 +144,16 @@ export function transfers(tab, refresh) {
     const batch = await call('pickTransfer',{ id:tab.id,name });
     enqueue(batch,name,folder);
   }
-  function enqueue(batch,name,folder) {
+  // Without a dialog: to the Downloads folder, or with "open" to the system's app once it arrives.
+  async function fetch(names,open = false) {
+    const folder = tab.path;
+    enqueue(await call('download',{ id:tab.id,names,open }),true,folder,{ direct:true,open });
+  }
+  function enqueue(batch,name,folder,extra = {}) {
     if (disposed) return;
     if (!jobs.size) panel.open = true;
     for (const item of batch) {
-      const job = { ...item,folder,upload:!name,row:el('div','queueItem') };
+      const job = { ...item,...extra,folder,upload:!name,row:el('div','queueItem') };
       jobs.set(item.key,job);
       items.prepend(job.row);
       run(job);
@@ -150,7 +161,7 @@ export function transfers(tab, refresh) {
     items.scrollTop = 0;
   }
 
-  return { panel,badge,progress,pick,update,active:() => [...jobs.values()].filter(job => !job.finished).length,async dropped(batch) {
+  return { panel,badge,progress,pick,fetch,update,active:() => [...jobs.values()].filter(job => !job.finished).length,async dropped(batch) {
     const folder = tab.path;
     if (await confirmAction('upload',target(tab)+' '+folder+'\n'+batch.map(f => f.name).join('\n'),'continue'))
       enqueue(batch,null,folder);

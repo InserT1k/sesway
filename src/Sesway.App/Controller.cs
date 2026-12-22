@@ -65,6 +65,10 @@ internal interface IDesktop
     bool IsLocked => Passwords.Locked;
     void Lock() => Passwords.Dispose();
     void Reveal(string path) => throw new NotSupportedException();
+    // The folder downloads go to without asking.
+    string Downloads => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),"Downloads");
+    // Opens a downloaded document in the system's app. The caller has checked SafeName.Openable.
+    void Launch(string path) => throw new NotSupportedException();
     Task<bool> PrepareUpdate(string file, string local, Func<string,string,Task<bool>> confirm, CancellationToken token)
         => throw new NotSupportedException();
     ITerminal StartShell(Profile profile, uint cols, uint rows);
@@ -72,6 +76,9 @@ internal interface IDesktop
 
 internal sealed class Controller(Store store, string local, Action<object> send, IDesktop desktop, Policy policy, Profile[]? shared = null)
 {
+    // The page sends whole documents from the editor, so a message may be much longer than a document.
+    public const int MessageLimit = 48_000_000;
+
     private sealed class Tab(IDesktop owner)
     {
         public readonly CancellationTokenSource Lifetime = new();
@@ -175,6 +182,7 @@ internal sealed class Controller(Store store, string local, Action<object> send,
         FileNotFoundException { FileName: "freerdp" } => "noRdpClient",
         JsonException or InvalidDataException => "invalid",
         IOException { Message: "tooLarge" } => "tooLarge",
+        IOException { Message: "notText" } => "notText",
         IOException { Message: "exists" } => "exists",
         IOException { Message: "updateSigned" } => "updateSigned",
         IOException { Message: "updateVersion" } => "updateVersion",
@@ -1010,13 +1018,26 @@ internal sealed class Controller(Store store, string local, Action<object> send,
                     data = current.Queue.Pick(desktop,remote,message.TryGetProperty("name",out var name)
                         ? name.GetString() : null);
                     break;
+                case "download":
+                    // Straight to the Downloads folder, or to a private folder to open once it arrives.
+                    if (current?.Connection?.Files is not { } origin) throw new IOException();
+                    data = current.Queue.Fetch(origin,[.. message.GetProperty("names").EnumerateArray().Select(n => n.GetString()!)],
+                        message.GetProperty("open").GetBoolean() ? null : desktop.Downloads,Path.Combine(local,"Opened"));
+                    break;
+                case "savedFile":
+                    if (current == null) throw new IOException();
+                    var arrived = current.Queue.Saved(message.GetProperty("job").GetGuid());
+                    if (Get("action") == "reveal") desktop.Reveal(arrived);
+                    else if (SafeName.Openable(Path.GetFileName(arrived)) && File.Exists(arrived)) desktop.Launch(arrived);
+                    else throw new InvalidDataException();
+                    break;
                 case "control":
                     current?.Queue.Control(message.GetProperty("job").GetGuid(),Get("action"));
                     break;
                 case "transfer":
                     if (current?.Connection?.Files is not { } service) throw new IOException();
                     var job = message.GetProperty("job").GetGuid();
-                    await current.Queue.Run(service,job,Get("name"),message.GetProperty("replace").GetBoolean(),
+                    data = await current.Queue.Run(service,job,Get("name"),message.GetProperty("replace").GetBoolean(),
                         (done,total) => send(new { id, kind = "progress", data = new { job,done,total } }),current.Lifetime.Token);
                     break;
                 case "readDocument":
@@ -1428,8 +1449,9 @@ internal sealed class Controller(Store store, string local, Action<object> send,
                 var entries = await Task.Run(() => files.List(message.GetProperty("path").GetString()!, token), token);
                 return new { entries, path = files.Directory };
             }
-            return await Task.Run(() => files.Manage(message.GetProperty("action").GetString()!,
+            await Task.Run(() => files.Manage(message.GetProperty("action").GetString()!,
                 message.GetProperty("name").GetString()!,message.GetProperty("value").GetString()!,token),token);
+            return null;
         }
         finally { tab.Transfer = null; }
     }
