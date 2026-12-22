@@ -26,6 +26,7 @@ const localLabel = () => system.os === 'windows' ? 'localPS' : 'localShell';
 setSessionPolicy(policy);
 const build = await fetch('build.json').then(response => response.json());
 const side = $('#side');
+const tabStrip = $('#tabs');
 const filter = $('#filter');
 const compact = matchMedia('(max-width:768px)');
 const collapsed = new Set();
@@ -625,30 +626,39 @@ function renderHome() {
     tabs.append(b);
   }
   const list = el('div','homeList');
-  const matches = options[homeView];
+  // All servers are shown folder by folder, like the tree; recent ones keep their order.
+  const matches = homeView === 'all' ? options.all.toSorted((a,b) => !a.group-!b.group || a.group.localeCompare(b.group,state.language) ||
+    a.name.localeCompare(b.name,state.language)) : options[homeView];
   if (!matches.length) {
     list.append(el('section','welcome',el('h2','',t('empty'+homeView)),el('p','hint',t(homeView+'Hint'))));
     if (homeView === 'all' && !policy.disableProfiles) list.firstChild.append(button('exchange',exchange,'Import'));
   } else {
-    let count = 0;
+    let count = 0, cards, shown;
     const more = button('showMore',draw,'ChevronDown');
     function draw() {
       more.remove();
       for (const p of matches.slice(count,count+60)) {
+        const section = homeView === 'all' ? p.group || t('ungrouped') : '';
+        if (!cards || section !== shown) {
+          if (section) list.append(el('h2','homeSection',section));
+          list.append(cards = el('div','cards'));
+          shown = section;
+        }
         const info = el('div','grow',el('strong','cut',p.name),el('small','cut mono',describe(p)));
-        const row = el('div','hostRow',symbol(p),info,
-          el('span','cut groupName',p.group || p.environment),el('span','protocol',protocol(p)),
-          button('connect',() => launch(p),'Play','link'),button('more',e => context(e,profileItems(p)),'Ellipsis','icon'));
-        info.ondblclick = () => launch(p);
-        attach(row,profileItems(p));
-        list.append(row);
+        const tile = el('span','tile',symbol(p));
+        tile.dataset.kind = protocol(p);
+        const card = el('div','hostCard',tile,info,environmentBadge(p) || '',
+          button('connect',() => launch(p),'Play','icon go'),button('more',e => context(e,profileItems(p)),'Ellipsis','icon'));
+        card.ondblclick = event => { if (!event.target.closest('button')) launch(p); };
+        attach(card,profileItems(p));
+        cards.append(card);
       }
       count += 60;
       if (count < matches.length) list.append(more);
     }
     draw();
   }
-  empty.replaceChildren(title,launchers,tabs,list);
+  empty.replaceChildren(title,el('div','homeBar',tabs,launchers),list);
 }
 
 window.addEventListener('session',async ({ detail }) => {
@@ -726,19 +736,19 @@ async function preferences(section = "general") {
       el('div','row',button('licenses',() => call('revealLicense').catch(notify),'Scale')),
       ...(system.offlineUpdate ? [el('h3','',t('offlineUpdate')),build.signature === 'signed' ? updateActions : el('p','hint',t('updateSigned'))] : []))
   };
-  const menu = el('div','segments');
+  const menu = el('div','settingsNav');
   const panel = el('div','options settingsPanel');
   function show(key) {
     panel.replaceChildren(pages[key]);
     for (const b of menu.children) b.classList.toggle('chosen',b.dataset.page === key);
   }
   for (const key of Object.keys(pages)) {
-    const b = button(key,() => show(key));
+    const b = button(key,() => show(key),{ general:'Settings2',vault:'KeyRound',known:'ShieldCheck',about:'Info' }[key]);
     b.dataset.page = key;
     menu.append(b);
   }
   show(section);
-  await modal('settings',[menu,panel],[['close','']],menu.firstChild);
+  await modal('settings',[el('div','settingsLayout',menu,panel)],[['close','']],menu.firstChild);
 
 }
 
@@ -780,10 +790,12 @@ function render() {
   files.disabled = !active?.files || active.status !== 'connected';
   if (active && files.disabled) files.title = t('noFiles');
   const brand = el('div','brand',el('span','logo',logo()),el('strong','','Sesway'));
-  const address = el('div','address',icon('Zap'),field,el('kbd','','Ctrl K'),go);
-  bar.replaceChildren(brand,button('profiles',toggleSide,'PanelLeft','icon','Ctrl+B'),
-    address,el('div','space'),button('commands',palette,'Command','icon','Ctrl+Shift+P'),
-    button('lock',lock,'LockKeyhole','icon','Ctrl+Shift+K'),button('theme',toggleTheme,state.theme === 'dark' ? 'Sun' : 'Moon','icon','Ctrl+Shift+L'));
+  // Beside open tabs the quick field folds into a round button and opens on focus.
+  const address = el('div',active ? 'address folded' : 'address',icon('Zap'),field,el('kbd','','Ctrl K'),go);
+  const controls = el('div','toolGroup',button('commands',palette,'Command','icon','Ctrl+Shift+P'),
+    button('lock',lock,'LockKeyhole','icon','Ctrl+Shift+K'),button('theme',toggleTheme,state.theme === 'dark' ? 'Sun' : 'Moon','icon','Ctrl+Shift+L'),
+    button('settings',() => preferences(),'Settings','icon','Ctrl+,'));
+  bar.replaceChildren(brand,button('profiles',toggleSide,'PanelLeft','icon','Ctrl+B'),tabStrip,el('div','space'),address,controls);
   const strip = $('#sessionTools');
   // Buttons that do related work share one background.
   const group = (...items) => { if (items.length) strip.append(el('div','toolGroup',...items)); };
@@ -833,22 +845,21 @@ function render() {
       button('search',() => shortcut('KeyF'),'Search','icon','Ctrl+Shift+F'));
   }
   fitTools();
-  if (active && !active.profile.id && !policy.disableProfiles) bar.append(button('save',() => edit(active.profile),'Save','icon'));
+  if (active && !active.profile.id && !policy.disableProfiles) controls.prepend(button('save',() => edit(active.profile),'Save','icon'));
   for (const [op,symbol] of [['minimize','Minus'],['maximize','Square'],['quit','X']])
     bar.append(button(op === 'quit' ? 'close' : op,() => post({ op }),symbol,'icon caption'));
 
   const nav = $('nav');
-  nav.replaceChildren(button('connections',home,'LayoutGrid','icon'));
-  if (!policy.disableTools) nav.append(button('dashboard',() => dashboard(sessions),'ChartNoAxesCombined','icon'));
-  nav.append(button('keys',keyManager,'KeyRound','icon'));
+  nav.replaceChildren(button('connections',home,'LayoutGrid'));
+  if (!policy.disableTools) nav.append(button('dashboard',() => dashboard(sessions),'ChartNoAxesCombined'));
+  nav.append(button('keys',keyManager,'KeyRound'));
   // Everything used now and then sits behind one button, with names instead of a column of icons.
   nav.append(button('moreTools',event => context(event,[
     ['workspaces',workspaces,'PanelsTopLeft'],
     ['vault',() => preferences('vault'),'ShieldCheck'],
     ...(policy.disableTools ? [] : [['tools',tools,'Wrench']]),
     ['log',logViewer,'ScrollText']
-  ]),'Ellipsis','icon'));
-  nav.append(button('settings',() => preferences(),'Settings','icon','Ctrl+,'));
+  ]),'Ellipsis'));
   $('#heading').replaceChildren(filter,button('new',() => edit(),'Plus','icon','Ctrl+T'),
     button('profileMenu',event => context(event,[['addFolder',() => folderDialog(),'FolderPlus'],['exchange',exchange,'ArrowLeftRight']]),'Ellipsis','icon'));
   filter.placeholder = t('filter');

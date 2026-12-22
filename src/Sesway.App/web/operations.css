@@ -2,11 +2,11 @@
   display:flex; align-items:center; gap:8px;
 }
 #sessionTools {
-  padding:0 8px 6px; overflow-x:auto; flex:none; scrollbar-width:none; gap:8px;
+  padding:2px 8px 8px; overflow-x:auto; flex:none; scrollbar-width:none; gap:8px;
 }
 /* Tools that belong together share one background; there are no lines between groups. */
-.toolGroup { display:flex; flex:none; gap:1px; padding:2px; border-radius:9px; background:var(--fill); }
-#sessionTools button { height:26px; font-size:12px; padding:0 9px; background:none; border-radius:7px; }
+.toolGroup { display:flex; flex:none; gap:1px; padding:2px; border-radius:17px; background:var(--glass); box-shadow:var(--rim); }
+#sessionTools button { height:26px; font-size:12px; padding:0 11px; background:none; border-radius:13px; }
 #sessionTools button:hover { background:var(--fill-strong); }
 #sessionTools button svg { color:var(--text-secondary); }
 #sessionTools button:hover svg { color:var(--text-primary); }
@@ -28,7 +28,7 @@ footer .footerTools button { height:22px; background:none; font-size:12px; paddi
 footer .footerTools button:hover { background:var(--fill); color:var(--text-primary); }
 /* Full screen over a remote desktop: only the desktop shows. The way out is a thin handle at the
    top edge that opens into a button under the pointer; both are cut out of the RDP window. */
-body.remoteFull :is(#tabs,#notice) { display:none; }
+body.remoteFull :is(#bar,#notice) { display:none; }
 .screenExit { position:fixed; top:0; left:50%; transform:translateX(-50%); z-index:50; display:flex; justify-content:center;
   width:72px; height:6px; overflow:hidden; border-radius:0 0 6px 6px; background:color-mix(in srgb,var(--accent) 70%,transparent); }
 .screenExit button { opacity:0; height:30px; padding:0 12px; gap:6px; font-size:12px; white-space:nowrap; border:0; background:none; }
@@ -128,9 +128,8 @@ button.mini.icon:hover { color:var(--text-primary); }
 }
 
 .wslLauncher { display:flex; align-items:stretch; min-width:0; }
-.wslLauncher .launcher { border-radius:var(--radius-m) 0 0 var(--radius-m); padding-right:8px; }
-.wslLauncher button.icon { background:var(--fill); width:26px; border-radius:0 var(--radius-m) var(--radius-m) 0; }
-.wslLauncher button.icon:hover { background:var(--fill-strong); }
+.wslLauncher .launcher { padding-right:4px; }
+.wslLauncher button.icon { width:24px; height:28px; border-radius:14px; }
 .wslError { white-space:normal; overflow-wrap:anywhere; }
 #files { max-width:calc(100vw - var(--sidebar) - 260px); min-width:300px; overflow:hidden; }
 #files .scroll { min-height:82px; }
@@ -176,7 +175,7 @@ button.mini.icon:hover { color:var(--text-primary); }
 .resourceBody pre,.scriptPreview { user-select:text; }
 #panes.quad { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); grid-template-rows:repeat(2,minmax(0,1fr)); gap:3px; }
 #panes.quad .current { outline:1px solid var(--accent); outline-offset:-1px; border-radius:var(--radius-m); }
-body.focusMode :is(#bar,#side,#left,footer,#sessionTools) { display:none; }
+body.focusMode :is(#side,#left,footer,#sessionTools,#bar > :not(#tabs)) { display:none; }
 .twin,.changePair { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
 .twin { height:100%; padding:10px; }
 .remotePane { display:flex; flex-direction:column; gap:4px; padding:12px; overflow:auto; background:var(--surface-2); }
@@ -241,11 +240,13 @@ dialog:has(.logList) form { height:100%; gap:12px; }
 #files .row { flex-wrap:nowrap; }
 .filesBar,.filesTools { padding:6px 8px; }
 .filesTools { padding-top:0; }
-#files :is(.filesBar,.filesTools) { gap:2px; }
-#files :is(.filesBar,.filesTools) button { color:var(--text-secondary); width:28px; height:28px; }
+#files .filesBar { gap:2px; }
+#files .filesTools { gap:6px; }
+#files .toolGroup button { width:27px; height:26px; }
+#files :is(.filesBar,.filesTools) button { color:var(--text-secondary); width:28px; height:28px; border-radius:14px; }
 #files :is(.filesBar,.filesTools) button:hover:not(:disabled) { color:var(--text-primary); }
 #files :is(.filesBar,.filesTools) button:disabled { opacity:.45; }
-#files :is(.filesBar,.filesTools) input { height:28px; background:var(--fill); border-color:transparent; margin-inline:2px; min-width:60px; }
+#files :is(.filesBar,.filesTools) input { height:28px; background:var(--fill); border-color:transparent; border-radius:14px; min-width:60px; }
 #files .filesBar input { font-size:12px; }
 #files .filesTools button.pressed { color:var(--accent); }
 #files table { user-select:none; border-spacing:0; border-collapse:separate; }
@@ -254,10 +255,11 @@ dialog:has(.logList) form { height:100%; gap:12px; }
 #files th button { height:24px; gap:3px; color:var(--text-secondary); font-weight:400; background:none; width:auto; }
 #files th button svg { width:12px; height:12px; }
 #files th.size button { margin-left:auto; }
-#files td { height:28px; border:0; padding:0 6px; }
+#files td { height:30px; border:0; padding:0 6px; }
 #files :is(td,th):first-child { padding-left:8px; }
 #files .fileName { display:flex; align-items:center; gap:8px; }
-#files .fileName svg { color:var(--hint); width:15px; height:15px; }
+#files .fileName svg { color:var(--hint); width:16px; height:16px; }
+#files .folder .fileName svg { color:var(--code); fill:color-mix(in srgb,var(--code) 30%,transparent); }
 #files .size { text-align:right; font-variant-numeric:tabular-nums; }
 #files td:is(.size,.meta) { color:var(--text-secondary); font-size:12px; }
 #files tr { cursor:default; outline-offset:-2px; }

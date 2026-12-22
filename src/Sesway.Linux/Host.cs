@@ -285,7 +285,7 @@ internal sealed class Host(Gtk.Application application)
           } });
           Object.defineProperty(window, '__seswayReceive', { value: data => target.dispatchEvent(new MessageEvent('message', { data })) });
           // The title bar is part of the page: dragging it moves the window, a double click maximizes.
-          const free = 'button,input,select,textarea,a,label,[role=button],[contenteditable],.address';
+          const free = 'button,input,select,textarea,a,label,[role=button],[contenteditable],.address,.tab';
           addEventListener('mousedown', e => {
             if (e.button === 0 && e.detail === 1 && e.target.closest?.('header') && !e.target.closest(free))
               handler.postMessage(JSON.stringify({ op: 'windowDrag' }));

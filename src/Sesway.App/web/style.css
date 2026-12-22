@@ -21,14 +21,11 @@ body.light { --hint:var(--text-muted-alt); --danger:var(--error); }
 * { scrollbar-color:var(--border-strong) transparent; scrollbar-width:thin; }
 header,footer,main,nav,button,.row,#tabs,#heading,#actions,#notice { display:flex; align-items:center; gap:8px; }
 header {
-  background:var(--header-bg); color:var(--header-text); height:40px; padding-left:8px;
+  background:var(--header-bg); color:var(--header-text);
   flex:none; app-region:drag; -webkit-app-region:drag; gap:4px;
 }
-header strong { font-size:14px; letter-spacing:.2px; margin:0 20px 0 4px; }
 header button,header input { app-region:no-drag; -webkit-app-region:no-drag; }
-header input { flex:1; max-width:420px; background:transparent; color:inherit; border-color:var(--header-text2); }
 header input::placeholder { color:var(--header-text2); }
-header .space { flex:1; }
 button {
   justify-content:center; font:inherit; color:inherit; border:0;
   background:var(--fill); height:30px; padding:0 13px; border-radius:var(--radius-m); font-weight:500; white-space:nowrap; cursor:default;
@@ -38,7 +35,6 @@ button:hover { background:var(--fill-strong); }
 button.primary,button.primary:hover,button.primary:active {
   color:var(--button-primary-text); background:var(--button-primary-bg);
 }
-header button.caption { height:40px; width:40px; border-radius:0; }
 button.danger,button.danger:hover { color:var(--button-danger-text); background:var(--button-danger-bg); }
 button:active { background:var(--fill-strong); }
 .pane.bell { outline:2px solid var(--warning); outline-offset:-2px; }
@@ -125,15 +121,9 @@ details > summary { cursor:pointer; padding:4px 0; }
 .warning { color:var(--warning); }
 pre,.mono { font:13px "Cascadia Mono",Consolas,monospace; user-select:text; }
 pre { white-space:pre-wrap; overflow-wrap:anywhere; margin:0; padding:10px 12px; border-radius:var(--radius-m); background:var(--group); max-height:32vh; overflow:auto; }
-@media(max-width:980px) {
-  header .space { flex:0; }
-}
 @media(max-width:768px) {
   #side { position:absolute; inset:0 auto 0 0; z-index:4; max-width:calc(100% - 16px); box-shadow:var(--lift); }
-  #left, header strong { display:none; }
-  header button.caption { width:28px; }
-  header { gap:1px; padding-left:4px; }
-  header input { max-width:none; }
+  #left { display:none; }
   dialog { padding:12px; }
 }
 textarea {

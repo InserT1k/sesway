@@ -10,14 +10,19 @@ body {
   --card:var(--surface-2); --raised:color-mix(in srgb,var(--text-primary) 16%,var(--surface-2));
   --material:color-mix(in srgb,var(--surface-3) 82%,transparent);
   /* Nested corners stay concentric: panel, control inside it, row inside a menu. */
-  --radius-l:14px; --radius-m:8px; --radius-s:6px;
-  --dim:50%;
+  --radius-l:20px; --radius-m:10px; --radius-s:7px;
+  /* Liquid Glass for the control layer: see-through fill, lit upper edge, soft shadow under it. */
+  --glass:color-mix(in srgb,var(--shine) 9%,transparent);
+  --rim:inset 0 .5px 0 color-mix(in srgb,var(--shine) 34%,transparent),inset 0 0 0 .5px color-mix(in srgb,var(--shine) 13%,transparent),0 2px 8px color-mix(in srgb,var(--shade) 22%,transparent);
+  --deep:62%; --dim:50%;
   --lift:0 0 0 .5px color-mix(in srgb,var(--shade) 40%,transparent),0 12px 36px color-mix(in srgb,var(--shade) 38%,transparent);
   --rest:0 1px 2px color-mix(in srgb,var(--shade) 28%,transparent);
 }
 body.light {
   --group:var(--surface-1); --groupSolid:var(--surface-1); --raised:var(--surface-1);
-  --material:color-mix(in srgb,var(--surface-1) 84%,transparent); --dim:24%;
+  --material:color-mix(in srgb,var(--surface-1) 84%,transparent); --deep:100%; --dim:24%;
+  --glass:color-mix(in srgb,var(--shine) 72%,var(--surface-3));
+  --rim:inset 0 1px 0 var(--shine),0 0 0 .5px color-mix(in srgb,var(--shade) 10%,transparent),0 2px 8px color-mix(in srgb,var(--shade) 9%,transparent);
   --lift:0 0 0 .5px color-mix(in srgb,var(--shade) 12%,transparent),0 12px 36px color-mix(in srgb,var(--shade) 18%,transparent);
   --rest:0 0 0 .5px color-mix(in srgb,var(--shade) 8%,transparent),0 1px 2px color-mix(in srgb,var(--shade) 14%,transparent);
 }
@@ -34,37 +39,52 @@ button.primary { font-weight:600; }
 button.primary:hover,button.danger:hover { filter:brightness(1.08); }
 button.link { color:var(--accent); background:none; }
 button.link:hover { background:var(--selection-bg); }
-header { height:44px; gap:6px; padding:0 0 0 20px; }
-.brand,.address,.logo,.glyph,.hostRow,.diagram { display:flex; align-items:center; }
-.brand { gap:9px; width:calc(var(--sidebar) - 62px); min-width:130px; }
-.brand strong { font-size:15px; letter-spacing:-.2px; margin:0; }
+/* Title bar: a transparent layer over the sidebar and the content, so both reach the top of the window. */
+header { height:48px; gap:8px; background:none; padding:0 0 0 22px; position:relative; z-index:5; isolation:isolate; }
+.brand,.address,.logo,.glyph,.diagram { display:flex; align-items:center; }
+.brand { gap:9px; flex:none; width:calc(var(--sidebar) - 74px); }
+body:has(#side[hidden]) .brand { width:auto; margin-right:6px; }
+.brand strong { font-size:15px; font-weight:700; letter-spacing:-.2px; margin:0; }
 .logo,.glyph { flex:none; justify-content:center; border-radius:var(--radius-m); }
 .logo { width:22px; height:22px; border-radius:var(--radius-s); background:var(--brand); color:var(--ink); }
 .logo svg { stroke-width:3.2; width:16px; height:16px; }
-header button.icon { color:var(--header-text2); }
+header button.icon { color:var(--header-text2); border-radius:15px; }
 header button.icon:hover { color:var(--header-text); }
-header button.caption { height:44px; width:44px; }
+header > .toolGroup button { height:28px; border-radius:14px; }
+header button.caption { height:48px; width:44px; border-radius:0; margin-left:-8px; }
+header .toolGroup + button.caption { margin-left:0; }
 header button.caption:last-child:hover { background:var(--button-danger-bg); color:var(--button-danger-text); }
-.address { min-width:0; flex:3; max-width:540px; background:var(--fill); border:1px solid transparent; border-radius:15px;
-  padding:0 2px 0 11px; gap:6px; margin:0 10px 0 6px; height:30px; color:var(--header-text2); -webkit-app-region:no-drag; app-region:no-drag; }
-.address > svg { width:14px; }
-.address input { height:28px; font:13px var(--font); color:var(--header-text); background:transparent; border:0; padding:0 3px; max-width:none; }
+header .space { flex:0 1 0; margin-left:auto; }
+.address { position:relative; flex:0 4 360px; min-width:180px; background:var(--glass); box-shadow:var(--rim); border-radius:16px;
+  padding:0 3px 0 12px; gap:6px; height:32px; color:var(--header-text2); -webkit-app-region:no-drag; app-region:no-drag; }
+.address > svg { width:15px; }
+.address input { flex:1; height:30px; font:13px var(--font); color:var(--header-text); background:transparent; border:0; padding:0 3px; max-width:none; }
 .address input:focus { outline:0; }
-.address:focus-within { border-color:var(--accent); }
-.address button.icon { width:26px; height:24px; border-radius:12px; }
+.address:focus-within { outline:2px solid var(--accent); }
+.address button.icon { width:26px; height:26px; border-radius:13px; }
+@media (min-width:769px) {
+  .address.folded:not(:focus-within) { flex:none; width:32px; min-width:0; padding:0; justify-content:center; }
+  .address.folded:not(:focus-within) :is(kbd,button) { display:none; }
+  .address.folded:not(:focus-within) input { position:absolute; inset:0; width:32px; opacity:0; cursor:default; }
+  .address.folded:focus-within { flex:none; width:320px; }
+}
 kbd { padding:1px 6px; border-radius:var(--radius-s); background:var(--fill); font:11px var(--font); white-space:nowrap; }
-/* Navigation and the side panel for files float inset from the window edge. */
-#side,#files { margin-bottom:8px; background:var(--sidebar-bg); border-radius:var(--radius-l); overflow:hidden; }
-#side { margin-left:8px; width:calc(var(--sidebar) - 8px); }
-#files { margin-right:8px; width:calc(var(--files) - 8px); }
-nav { padding:8px 0 8px 8px; gap:4px; }
-nav button.icon { width:32px; height:32px; color:var(--text-secondary); }
-nav .icon svg { width:18px; height:18px; }
-nav .icon:hover { color:var(--text-primary); background:var(--fill); }
-nav .icon:last-child { margin-top:auto; }
+/* The sidebar is a sheet of glass from the top edge down. Nothing colourful lies under it in this
+   window, so a faint tint stands in for the wallpaper macOS would let through. */
+#side,#files { margin-bottom:8px; border-radius:var(--radius-l); overflow:hidden; box-shadow:var(--rim); }
+#side { flex-direction:column; margin:-40px 0 8px 8px; padding-top:42px; width:calc(var(--sidebar) - 8px);
+  background:radial-gradient(120% 40% at 0 0,color-mix(in srgb,var(--brand) 13%,transparent),transparent),
+    radial-gradient(120% 45% at 100% 100%,color-mix(in srgb,var(--code) 13%,transparent),transparent),var(--sidebar-bg); }
+#files { margin-right:8px; width:calc(var(--files) - 8px); background:var(--sidebar-bg); }
+/* The four places of the app: names beside icons, two in a row. */
+nav { display:grid; grid-template-columns:minmax(0,1fr) minmax(max-content,1fr); gap:6px; padding:4px 8px 6px; }
+nav button { justify-content:flex-start; gap:7px; height:34px; padding:0 9px; font-size:12px; overflow:hidden; background:var(--glass); box-shadow:var(--rim); }
+nav button svg { color:var(--accent); width:17px; height:17px; }
+body:has(#empty:not([hidden])) nav button:first-child { background:var(--button-primary-bg); color:var(--button-primary-text); }
+body:has(#empty:not([hidden])) nav button:first-child svg { color:inherit; }
 #heading { gap:2px; padding:9px 8px 8px; flex:none; }
 #heading button { color:var(--text-secondary); width:28px; }
-#filter { flex:1; min-width:0; margin-right:4px; background:var(--fill); }
+#filter { border-radius:15px; flex:1; min-width:0; margin-right:4px; background:var(--fill); }
 #filter:not(:focus) { border-color:transparent; }
 #tree { padding:0 8px; }
 #tree summary { display:flex; align-items:center; padding:0 6px; gap:6px; height:28px; border-radius:var(--radius-s); font-weight:600; font-size:12px; }
@@ -84,7 +104,7 @@ nav .icon:last-child { margin-top:auto; }
 #tree details.drop { outline:1px dashed var(--accent); }
 #actions { padding:6px 8px 8px; gap:2px; }
 #actions button { color:var(--text-secondary); justify-content:flex-start; }
-#actions button:first-child { justify-content:center; color:var(--text-primary); }
+#actions button:first-child { border-radius:15px; justify-content:center; color:var(--text-primary); }
 #actions button:hover { color:var(--text-primary); }
 #actions:empty { display:none; }
 .splitter:not(.sessionDivider) { width:1px; position:relative; }
@@ -125,43 +145,56 @@ nav .icon:last-child { margin-top:auto; }
 .fileActions button.danger { color:var(--danger); background:none; }
 .fileActions button.danger svg { color:var(--danger); }
 .fileActions button.danger:hover,.fileActions button.danger:focus-visible { background:color-mix(in srgb,var(--danger) 12%,transparent); }
-/* Connections overview */
+/* Connections overview: servers as cards, folder by folder. */
 article { container-type:inline-size; }
-#empty { width:100%; max-width:1100px; margin:0 auto; padding:clamp(12px,3cqw,28px); height:100%; }
-#empty h1 { font-size:24px; font-weight:700; letter-spacing:-.4px; margin:0; }
-#empty > .row { margin:0 0 16px; }
-.launchers { display:flex; flex-wrap:wrap; gap:8px; }
-.launcher { gap:8px; padding:0 12px; }
+#empty { width:100%; max-width:1180px; margin:0 auto; padding:18px clamp(14px,3cqw,32px) 24px; height:100%; }
+#empty h1 { font-size:30px; font-weight:700; letter-spacing:-.6px; margin:0; }
+#empty > .row { margin:0 0 14px; }
+#empty > .row .primary { height:34px; padding:0 16px; }
+.homeBar { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px; margin-bottom:8px; }
+.launchers { display:flex; max-width:100%; overflow-x:auto; scrollbar-width:none; padding:2px; gap:1px; border-radius:17px; background:var(--glass); box-shadow:var(--rim); }
+.launcher { gap:7px; height:28px; padding:0 11px; font-size:12px; background:none; border-radius:14px; }
 .launcher svg { color:var(--text-secondary); }
 .launcher:hover svg { color:var(--text-primary); }
-.hostRow small { display:block; font-size:12px; font-weight:400; margin-top:2px; color:var(--text-secondary); }
 .glyph { color:var(--text-secondary); background:var(--fill); width:32px; height:32px; }
 .glyph svg { width:18px; height:18px; }
-.homeTabs { margin:24px 0 10px; }
+.homeSection { margin:22px 2px 10px; font-size:15px; font-weight:700; letter-spacing:-.1px; }
+.homeSection ~ .homeSection { margin-top:26px; }
+.homeList > .cards:first-child { margin-top:20px; }
+.cards { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(100%,264px),1fr)); gap:10px; }
+.hostCard { position:relative; display:flex; align-items:center; gap:12px; min-height:64px; padding:10px 8px 10px 12px; border-radius:16px; background:var(--card); cursor:default; }
+.hostCard:hover,.hostCard:focus-within { background:var(--surface-3); }
+.hostCard strong { display:block; font-size:14px; font-weight:600; }
+.hostCard > .grow small { display:block; margin-top:3px; font-size:12px; color:var(--text-secondary); }
+.hostCard > small { flex:none; font-size:11px; font-weight:600; }
+.hostCard button { display:none; height:28px; width:28px; border-radius:14px; color:var(--text-secondary); }
+.hostCard:is(:hover,:focus-within) button { display:flex; }
+.hostCard:is(:hover,:focus-within) > small { display:none; }
+.hostCard .go,.hostCard .go:hover { color:var(--button-primary-text); background:var(--button-primary-bg); }
+.hostCard .go svg { width:14px; height:14px; fill:currentColor; }
+@media (hover:none) { .hostCard button { display:flex; } }
+/* The tile tells the kind of connection by colour as well as by icon. */
+.tile { --tone:var(--text-secondary); flex:none; display:grid; place-items:center; width:40px; height:40px; border-radius:11px;
+  color:var(--tone); background:color-mix(in srgb,var(--tone) 17%,transparent); box-shadow:inset 0 .5px 0 color-mix(in srgb,var(--tone) 40%,transparent); }
+.tile svg { width:20px; height:20px; }
+.tile[data-kind=SSH] { --tone:var(--accent); }
+.tile:is([data-kind=RDP],[data-kind=PS],[data-kind=WinRM]) { --tone:var(--code); }
+.tile:is([data-kind=VNC],[data-kind=WSL]) { --tone:var(--warning); }
 /* An empty list says so in the middle, where the content will be. */
-.welcome { padding:clamp(24px,12vh,110px) 0; display:flex; flex-direction:column; align-items:center; text-align:center; }
-.welcome h2 { margin:0 0 6px; font-size:17px; }
+.welcome { padding:clamp(24px,14vh,120px) 0; display:flex; flex-direction:column; align-items:center; text-align:center; }
+.welcome h2 { margin:0 0 6px; font-size:20px; font-weight:700; letter-spacing:-.3px; }
 .welcome p { max-width:420px; margin-bottom:16px; }
-.hostRow { position:relative; gap:12px; padding:6px 10px; min-height:46px; border-radius:var(--radius-m); }
-.hostRow:hover { background:var(--fill); }
-/* The rule starts at the text, not at the icon. */
-.hostRow + .hostRow::before { content:""; position:absolute; inset:0 10px auto 38px; height:1px; background:var(--hairline); }
-.hostRow:hover::before,.hostRow:hover + .hostRow::before { opacity:0; }
-.hostRow > svg { color:var(--text-secondary); }
-.hostRow strong { display:block; font-weight:600; }
-.hostRow button { color:var(--text-secondary); }
-.hostRow .link { opacity:0; }
-.hostRow:is(:hover,:focus-within) .link { opacity:1; color:var(--accent); }
-.protocol { font-size:12px; color:var(--text-secondary); width:76px; }
-.groupName { width:20%; color:var(--text-secondary); font-size:12px; }
-/* Session tabs: the open one is a filled shape, the rest are text. */
-#tabs { height:38px; padding:0 8px 6px; gap:4px; }
-.tab { height:32px; border-radius:var(--radius-m); padding-right:3px; color:var(--text-secondary); }
+.welcome button { border-radius:15px; }
+/* Session tabs sit in the title bar; the open one is a glass capsule, the rest are text. */
+#tabs { flex:0 1 auto; min-width:0; height:36px; gap:2px; margin-left:4px; }
+#tabs > .icon { flex:none; }
+.tab { -webkit-app-region:no-drag; app-region:no-drag; height:32px; border-radius:16px; padding-right:4px; color:var(--text-secondary); }
 .tab:hover { background:var(--fill); }
-.tab.active { background:var(--fill-strong); color:var(--text-primary); }
-.tab button { max-width:260px; padding:0 8px 0 12px; font-weight:500; }
+.tab.active { background:var(--glass); box-shadow:var(--rim); color:var(--text-primary); }
+.tab button { max-width:220px; padding:0 6px 0 13px; font-weight:500; }
+.tab.active button { font-weight:600; }
 .tab button:hover { background:none; }
-.tab button.icon { width:24px; height:24px; padding:0; border-radius:var(--radius-s); color:var(--text-secondary); }
+.tab button.icon { width:24px; height:24px; padding:0; border-radius:12px; color:var(--text-secondary); }
 .tab button.icon:hover { background:var(--fill-strong); color:var(--text-primary); }
 .tab button.icon svg { width:14px; height:14px; }
 footer svg:first-child { color:var(--accent); }
@@ -177,8 +210,10 @@ dialog { background:var(--surface-2); border:1px solid var(--hairline); border-r
 dialog:has(.protocols),dialog:has(.segments) { width:min(570px,94vw); }
 dialog form,.stack { display:flex; flex-direction:column; gap:15px; }
 .stack > button { align-self:flex-start; }
-dialog h2 { font-size:17px; letter-spacing:-.1px; }
+dialog h2 { font-size:20px; font-weight:700; letter-spacing:-.3px; }
 dialog .buttons { padding-top:8px; }
+/* Actions that end a task are capsules; dense controls stay rounded rectangles. */
+dialog .buttons button,button.primary,.connectionActions button { border-radius:18px; }
 dialog .buttons button { min-width:98px; }
 dialog summary { color:var(--accent); }
 dialog details[open] summary { margin-bottom:12px; }
@@ -191,15 +226,28 @@ input[type=checkbox] { width:16px; height:16px; }
 .error:empty { display:none; }
 /* Profile editor: short labels, address and port in one row. */
 dialog:has(.protocols) form { gap:14px; }
-dialog:has(.protocols) .fields { column-gap:12px; row-gap:12px; grid-template-columns:repeat(2,minmax(0,1fr)); }
-dialog:has(.protocols) label { font-size:12px; gap:5px; }
-dialog:has(.protocols) label input,dialog:has(.protocols) label select { font-size:13px; }
-dialog:has(.protocols) label.row { font-size:13px; gap:8px; align-items:center; }
+/* The kind of connection comes first, as large targets with the icon over the name. */
+.protocols { padding:3px; border-radius:var(--radius-m); }
+.protocols button { flex:1 1 0; flex-direction:column; gap:4px; height:52px; padding:0 4px; font-size:12px; white-space:normal; }
+.protocols button svg { width:19px; height:19px; }
+/* Fields are rows of one group: the name on the left, the value on the right. */
+dialog:has(.protocols) .fields { display:block; overflow:clip; /* hides the line above the first row */ border-radius:var(--radius-m); background:var(--group); }
+dialog:has(.protocols) .fields .fields { background:none; overflow:visible; }
+dialog:has(.protocols) .fields label { display:flex; flex-direction:row; flex-wrap:wrap; align-items:center; gap:0 12px; min-height:40px; padding:4px 6px 4px 14px; font-size:13px; color:var(--text-primary); border-top:1px solid var(--hairline); margin-top:-1px; }
+dialog:has(.protocols) .fields label > :is(input:not([type=checkbox]),select,.nameRow,.row) { flex:0 1 62%; margin-left:auto; }
+dialog:has(.protocols) .fields label:has(input[type=checkbox]) { flex-wrap:nowrap; flex-direction:row-reverse; justify-content:space-between; padding-right:14px; }
+dialog:has(.protocols) .fields :is(input:not([type=checkbox]),select) { background-color:transparent; border-color:transparent; }
+dialog:has(.protocols) .fields :is(input:not([type=checkbox]),select):hover { background-color:var(--fill); }
+dialog:has(.protocols) .fields label > .error:not(:empty) { flex:1 0 100%; font-size:12px; padding-bottom:4px; }
+dialog:has(.protocols) .fields label > .hint { flex:1 0 100%; font-size:12px; padding-bottom:6px; }
+dialog:has(.protocols) .fields > .hint { padding:8px 14px; font-size:12px; }
 .protocolHint { font-size:12px; margin-top:-6px; }
 .linuxTip { font-size:12px; margin-top:-8px; }
 .linuxTip > summary { width:max-content; padding:2px 0; }
 .linuxTip > p { white-space:pre-line; margin-top:4px; }
-.endpoint { display:grid; grid-template-columns:minmax(0,1fr) 92px; gap:12px; }
+.endpoint { display:grid; grid-template-columns:minmax(0,1fr) 150px; }
+dialog:has(.protocols) .fields .endpoint > label:first-child > input { flex:none; width:calc(62% - 57px); margin-left:auto; }
+dialog:has(.protocols) .fields .endpoint > label:last-child > input { flex-basis:70px; }
 .more > summary { list-style:none; display:flex; align-items:center; gap:7px; width:max-content; color:var(--text-secondary); font-weight:500; }
 .more > summary::-webkit-details-marker { display:none; }
 .more > summary::before { content:""; width:6px; height:6px; border:solid currentColor; border-width:0 1.6px 1.6px 0; transform:rotate(-45deg); transition:transform .15s; }
@@ -208,34 +256,36 @@ dialog:has(.protocols) label.row { font-size:13px; gap:8px; align-items:center; 
 .buttons .quiet { background:none; color:var(--text-secondary); }
 .buttons .quiet:hover { color:var(--text-primary); }
 .options { min-height:218px; }
-@container (max-width:700px) {
-  .groupName { display:none; }
-}
-@container (max-width:510px) {
-  .hostRow { gap:8px; padding-inline:0; }
-  .hostRow .link { padding:0 4px; opacity:1; }
-  .hostRow .protocol { display:none; }
+@media (max-width:1040px) {
+  body:has(#files:not([hidden])) .brand { width:auto; margin-right:6px; }
 }
 @media (max-width:950px) {
-  .brand { width:auto; }
-  header .space { flex:0; }
-  .address { margin:0 4px; }
   .address kbd { display:none; }
+  .address { flex-basis:240px; }
 }
 @media (max-width:768px) {
-  header { gap:1px; padding-left:4px; }
+  /* Two rows: controls first, tabs under them. */
+  header { flex-wrap:wrap; height:auto; gap:0 6px; padding-left:8px; }
   .brand { display:none; }
-  header button.caption { width:27px; }
-  .address { padding-left:2px; }
+  header > :not(#tabs) { margin-block:8px; }
+  header button.caption { width:28px; height:32px; margin-left:-6px; }
+  header > .toolGroup button { width:26px; }
+  #tabs { order:9; flex:1 0 100%; margin:0; padding-right:8px; }
+  header .space { display:none; }
+  .address { flex:1 1 60px; min-width:0; padding-left:8px; }
   .address > svg { display:none; }
+  #side { margin:0; padding-top:6px; }
   dialog { padding:16px; }
 }
 @media (max-width:500px) {
-  header button.icon:not(.caption) { width:26px; }
+  dialog .settingsLayout { grid-template-columns:minmax(0,1fr); gap:12px; }
+  dialog .settingsNav { flex-direction:row; flex-wrap:wrap; }
+  dialog .settingsNav button { padding:0 10px 0 6px; }
   .fields { grid-template-columns:minmax(0,1fr); }
-  .protocols button svg { display:none; }
-  .endpoint { grid-template-columns:minmax(0,1fr) 78px; }
+  .protocols button { font-size:11px; }
   .segments button { font-size:12px; padding:0 6px; }
+  .endpoint { grid-template-columns:minmax(0,1fr); }
+  dialog:has(.protocols) .fields .endpoint > label > input:is(input) { flex:0 1 62%; }
   dialog .buttons { position:sticky; bottom:-16px; background:var(--surface-2); padding-bottom:12px; }
 }
 form[aria-busy=true] { cursor:progress; }
@@ -359,6 +409,18 @@ form[aria-busy=true] { cursor:progress; }
   .rdpIdentity { grid-template-columns:1fr; gap:4px; }
 }
 /* Settings: rows in one rounded group, the name on the left, its control on the right. */
+/* Settings like the system ones: sections on the left, grouped rows on the right. */
+dialog:has(.settingsNav) { width:min(740px,94vw); }
+.settingsLayout { display:grid; grid-template-columns:184px minmax(0,1fr); gap:20px; }
+.settingsNav { display:flex; flex-direction:column; gap:2px; }
+.settingsNav button { justify-content:flex-start; gap:9px; height:32px; padding:0 8px; background:none; border-radius:var(--radius-m); }
+.settingsNav button:hover { background:var(--fill); }
+.settingsNav button.chosen { background:var(--fill-strong); }
+.settingsNav svg { width:20px; height:20px; padding:3px; border-radius:6px; color:var(--button-danger-text); background:var(--tone); }
+.settingsNav button:nth-child(1) { --tone:var(--border-strong); }
+.settingsNav button:nth-child(2) { --tone:color-mix(in srgb,var(--code) var(--deep),var(--shade)); }
+.settingsNav button:nth-child(3) { --tone:color-mix(in srgb,var(--accent) var(--deep),var(--shade)); }
+.settingsNav button:nth-child(4) { --tone:color-mix(in srgb,var(--warning) var(--deep),var(--shade)); }
 .group { border-radius:var(--radius-m); background:var(--group); }
 .group > .row { justify-content:space-between; gap:16px; min-height:42px; padding:6px 12px; color:var(--text-primary); }
 .group > .row + .row { border-top:1px solid var(--hairline); }
