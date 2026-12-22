@@ -16,13 +16,13 @@ export const links = {
 export const en = {
   lang: 'en', path: '/', other: { lang: 'uk', path: '/uk/', label: 'Українська' },
   title: 'Sesway: SSH, RDP and SFTP client for Windows, Linux and macOS',
-  description: 'Free, open-source admin console for Windows, Linux and macOS. Keep your server profiles in one place and open SSH, RDP, WSL and PowerShell sessions as tabs, with SFTP, a password vault and server tools.',
+  description: 'Free, open-source admin console for Windows, Linux and macOS. Keep your server profiles in one place and open SSH, RDP, VNC, WSL and PowerShell sessions as tabs, with SFTP, a password vault and server tools.',
   ogAlt: 'Sesway admin console with an SSH session and the SFTP panel open',
   skip: 'Skip to content',
   nav: { features: 'Features', security: 'Security', download: 'Download', faq: 'Questions', github: 'GitHub' },
   hero: {
     h1: 'SSH, RDP and SFTP in one window',
-    lede: 'Sesway is a free admin console for Windows, Linux and macOS. Keep server profiles in one place and open SSH, RDP, WSL and PowerShell sessions as tabs, with file transfer, a password vault and server tools right next to the terminal.',
+    lede: 'Sesway is a free admin console for Windows, Linux and macOS. Keep server profiles in one place and open SSH, RDP, VNC, WSL and PowerShell sessions as tabs, with file transfer, a password vault and server tools right next to the terminal.',
     download: { windows: 'Download for Windows', linux: 'Download for Linux', macos: 'Download for macOS' },
     source: 'Source code on GitHub',
     facts: ['Free and open source, GPL-3.0', 'Windows, Linux and macOS', 'Preview build'],
@@ -30,9 +30,10 @@ export const en = {
   },
   tour: {
     h2: 'Inside a session',
-    lede: 'Connect to a server and the tools you need for it are one click away. These screens are from the current build.',
+    lede: 'Your servers wait on the home screen as cards, and once you connect, the tools for that server are one click away. These screens are from the current build.',
     tabs: [
       { id: 'sftp', label: 'Files', text: 'SFTP panel beside the terminal, with a transfer queue, conflict handling and a built-in editor for remote text files.' },
+      { id: 'home', label: 'Servers', text: 'The home screen shows your servers as cards grouped by folder. Search, folders and quick actions live in the glass sidebar.' },
       { id: 'monitor', label: 'Monitor', text: 'CPU, memory, disks and signed-in users, refreshed on the interval you choose. Thresholds turn the status bar amber or red.' },
       { id: 'docker', label: 'Docker', text: 'Containers with their CPU and memory, logs, a shell inside, restart and stop, Compose projects and cleanup.' },
       { id: 'audit', label: 'Linux audit', text: 'Twenty-two read-only checks mapped to CIS Controls 8.0 topics. Results export to JSON.' },
@@ -43,11 +44,11 @@ export const en = {
   features: {
     h2: 'What it does',
     items: [
-      ['Sessions in tabs', 'SSH with an xterm-256color terminal, a local shell, PowerShell, and RDP and VNC right inside the tab. On Windows also WSL distributions and remote PowerShell over WinRM. Put two tabs side by side or arrange several terminals in a grid.'],
+      ['Sessions in tabs', 'SSH with an xterm-256color terminal, a local shell, PowerShell, and RDP and VNC right inside the tab. On Windows also WSL distributions and remote PowerShell over WinRM. Put tabs side by side, arrange terminals in a grid and type into several at once.'],
       ['Windows, Linux and macOS', 'The same interface and the same profiles on every system. On Linux and macOS RDP opens in the tab too, as a preview, or in FreeRDP, Remmina or Microsoft\u2019s Windows App if you prefer, and the local terminal starts your own shell.'],
       ['Bastion hosts on their own', 'A profile can go through an SSH bastion. If the bastion is not open yet, Sesway connects to it first and closes it with the tab.'],
       ['Bring your servers', 'Import from PuTTY, mRemoteNG, Remote Desktop Connection Manager, .rdp files, OpenSSH config with ProxyJump, and known_hosts. Passwords are never imported.'],
-      ['Server tools', 'Resource monitor, systemd and file logs, processes, services, Nginx, Docker and Kubernetes views, database tunnels, saved commands and diagnostics across a group of servers at once.'],
+      ['Server tools', 'Resource monitor, systemd and file logs, processes, services, Nginx, Docker and Kubernetes views, database tunnels, saved commands, Ansible on a whole folder of hosts and diagnostics across a group of servers at once.'],
       ['For administrators', 'MSI and ADMX policy templates for Windows fleets, apt and dnf repositories for Debian, Ubuntu and Fedora, and a guide for networks without internet access.'],
     ],
   },
@@ -131,13 +132,13 @@ export const en = {
 export const uk = {
   lang: 'uk', path: '/uk/', other: { lang: 'en', path: '/', label: 'English' },
   title: 'Sesway: клієнт SSH, RDP і SFTP для Windows, Linux і macOS',
-  description: 'Безкоштовна консоль адміністратора з відкритим кодом для Windows, Linux і macOS. Профілі серверів в одному місці, сесії SSH, RDP, WSL і PowerShell у вкладках, SFTP, сейф паролів та інструменти сервера.',
+  description: 'Безкоштовна консоль адміністратора з відкритим кодом для Windows, Linux і macOS. Профілі серверів в одному місці, сесії SSH, RDP, VNC, WSL і PowerShell у вкладках, SFTP, сейф паролів та інструменти сервера.',
   ogAlt: 'Консоль Sesway з відкритою сесією SSH і панеллю SFTP',
   skip: 'Перейти до вмісту',
   nav: { features: 'Можливості', security: 'Безпека', download: 'Завантажити', faq: 'Питання', github: 'GitHub' },
   hero: {
     h1: 'SSH, RDP і SFTP в одному вікні',
-    lede: 'Sesway — безкоштовна консоль адміністратора для Windows, Linux і macOS. Профілі серверів зберігаються в одному місці, а сесії SSH, RDP, WSL і PowerShell відкриваються у вкладках. Поруч із терміналом є передача файлів, сейф паролів та інструменти сервера.',
+    lede: 'Sesway — безкоштовна консоль адміністратора для Windows, Linux і macOS. Профілі серверів зберігаються в одному місці, а сесії SSH, RDP, VNC, WSL і PowerShell відкриваються у вкладках. Поруч із терміналом є передача файлів, сейф паролів та інструменти сервера.',
     download: { windows: 'Завантажити для Windows', linux: 'Завантажити для Linux', macos: 'Завантажити для macOS' },
     source: 'Код на GitHub',
     facts: ['Безкоштовно, відкритий код, GPL-3.0', 'Windows, Linux і macOS', 'Попередня версія'],
@@ -145,9 +146,10 @@ export const uk = {
   },
   tour: {
     h2: 'Як виглядає сесія',
-    lede: 'Підключіться до сервера, і потрібні для нього інструменти будуть за один клік. Це екрани з поточної збірки.',
+    lede: 'Сервери чекають на головній картками, а після підключення інструменти для сервера за один клік. Це екрани з поточної збірки.',
     tabs: [
       { id: 'sftp', label: 'Файли', text: 'Панель SFTP поруч із терміналом: черга передач, вирішення конфліктів і вбудований редактор віддалених текстових файлів.' },
+      { id: 'home', label: 'Сервери', text: 'Головна показує сервери картками за папками. Пошук, папки й швидкі дії в скляній бічній панелі.' },
       { id: 'monitor', label: 'Монітор', text: 'Процесор, пам’ять, диски й активні користувачі з оновленням через вибраний інтервал. Пороги фарбують рядок стану в жовтий або червоний.' },
       { id: 'docker', label: 'Docker', text: 'Контейнери з навантаженням на процесор і пам’ять, логи, оболонка всередині, перезапуск і зупинка, проєкти Compose та очищення.' },
       { id: 'audit', label: 'Аудит Linux', text: 'Двадцять дві перевірки лише на читання за темами CIS Controls 8.0. Результат експортується в JSON.' },
@@ -158,11 +160,11 @@ export const uk = {
   features: {
     h2: 'Що вміє',
     items: [
-      ['Сесії у вкладках', 'SSH із терміналом xterm-256color, локальна оболонка, PowerShell, а також RDP і VNC просто у вкладці. На Windows ще дистрибутиви WSL і віддалений PowerShell через WinRM. Дві вкладки можна поставити поруч або розкласти кілька терміналів сіткою.'],
+      ['Сесії у вкладках', 'SSH із терміналом xterm-256color, локальна оболонка, PowerShell, а також RDP і VNC просто у вкладці. На Windows ще дистрибутиви WSL і віддалений PowerShell через WinRM. Вкладки можна ставити поруч, термінали розкладати сіткою й друкувати в кілька одразу.'],
       ['Windows, Linux і macOS', 'Той самий інтерфейс і ті самі профілі на кожній системі. На Linux і macOS RDP теж відкривається у вкладці (попередня версія) або, якщо зручніше, у FreeRDP, Remmina чи Windows App від Microsoft, а локальний термінал запускає вашу оболонку.'],
       ['Bastion без зайвих кроків', 'Профіль може підключатися через SSH bastion. Якщо bastion ще не відкритий, Sesway підключиться до нього сам і закриє разом із вкладкою.'],
       ['Перенесення серверів', 'Імпорт із PuTTY, mRemoteNG, Remote Desktop Connection Manager, файлів .rdp, OpenSSH config разом із ProxyJump і known_hosts. Паролі ніколи не імпортуються.'],
-      ['Інструменти сервера', 'Монітор ресурсів, логи systemd і файлів, процеси, служби, Nginx, Docker, Kubernetes, тунелі до баз даних, збережені команди й діагностика одразу для групи серверів.'],
+      ['Інструменти сервера', 'Монітор ресурсів, логи systemd і файлів, процеси, служби, Nginx, Docker, Kubernetes, тунелі до баз даних, збережені команди, Ansible на цілу папку хостів і діагностика одразу для групи серверів.'],
       ['Для адміністраторів', 'MSI і шаблони політик ADMX для парку Windows, репозиторії apt і dnf для Debian, Ubuntu і Fedora та посібник для мереж без доступу до інтернету.'],
     ],
   },
