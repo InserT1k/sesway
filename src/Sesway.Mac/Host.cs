@@ -21,8 +21,8 @@ internal sealed class Host
     private const string Origin = "sesway://app/";
     private const string Address = Origin + "index.html";
     private const string Terminal = Origin + "terminal.html";
-    // The page draws its own title bar; the traffic lights sit inside it, centred on its 52 px.
-    private const double HeaderHeight = 52;
+    // The page draws its own title bar; the traffic lights sit inside it, centred on its 44 px.
+    private const double HeaderHeight = 44;
     public static readonly string Assets = Path.Combine(NSBundle.MainBundle.ResourcePath,"web");
 
     private NSWindow? window;

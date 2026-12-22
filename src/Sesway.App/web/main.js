@@ -708,10 +708,10 @@ async function preferences(section = "general") {
   const theme = select({ dark:t('themeDark'),light:t('themeLight') },state.theme);
   theme.onchange = () => settings({ theme:theme.value });
   const pages = {
-    general:el('div','stack',el('div','settingsPair',el('label','',t('language'),language),el('label','',t('themeLabel'),theme)),
-    el('div','row settingLine',el('span','grow',t('bindingsLabel')),button('edit',editBindings,'Keyboard')),el('label','row',dark,t('darkTerminal')),
-    el('label','row',pasteGuard,t('pasteProtection') + (pasteGuard.disabled ? ' · ' + t('managedPolicy') : '')),
-    updateToggle(policy)),
+    general:el('div','stack',
+      el('div','group',el('label','row',t('language'),language),el('label','row',t('themeLabel'),theme),el('label','row',t('darkTerminal'),dark)),
+      el('div','group',el('div','row',el('span','grow',t('bindingsLabel')),button('edit',editBindings)),
+        el('label','row',t('pasteProtection') + (pasteGuard.disabled ? ' · ' + t('managedPolicy') : ''),pasteGuard),updateToggle(policy))),
     vault:await securityPane(policy),
     known:el('div','stack',el('div','row',button('knownImport',async () => {
       if (!await confirmAction('knownImport',t('importWarning'),'import')) return;
@@ -776,7 +776,7 @@ function render() {
   quick = field;
   field.value = headerValue;
   field.oninput = () => { headerValue = field.value; };
-  const files = button('files',() => toggleFiles(active),'FolderOpen',innerWidth > 920 ? 'sftp' : 'icon','Ctrl+Shift+S');
+  const files = button('files',() => toggleFiles(active),'FolderOpen','keep','Ctrl+Shift+S');
   files.disabled = !active?.files || active.status !== 'connected';
   if (active && files.disabled) files.title = t('noFiles');
   const brand = el('div','brand',el('span','logo',logo()),el('strong','','Sesway'));
@@ -785,6 +785,8 @@ function render() {
     address,el('div','space'),button('commands',palette,'Command','icon','Ctrl+Shift+P'),
     button('lock',lock,'LockKeyhole','icon','Ctrl+Shift+K'),button('theme',toggleTheme,state.theme === 'dark' ? 'Sun' : 'Moon','icon','Ctrl+Shift+L'));
   const strip = $('#sessionTools');
+  // Buttons that do related work share one background.
+  const group = (...items) => { if (items.length) strip.append(el('div','toolGroup',...items)); };
   // An embedded RDP desktop keeps the whole tab: its controls (key combinations the local system
   // keeps for itself, full screen) sit in the status line, not in a strip above the desktop.
   const remoteDesktop = active?.profile.rdp && !active.term && active.status === 'connected';
@@ -804,20 +806,10 @@ function render() {
   const remoteFull = !!remoteDesktop && document.body.classList.contains('focusMode');
   document.body.classList.toggle('remoteFull',remoteFull);
   screenExit().hidden = !remoteFull;
-  if (screenTools.length) strip.append(...screenTools);
+  if (screenTools.length) strip.append(el('div','toolGroup',...screenTools));
   else if (!strip.hidden) {
     const tab = active;
-    if (!policy.disableTools && canElevate(tab.profile)) strip.append(sudoButton(tab));
-    if (active.files) {
-      files.className = 'keep';
-      if (tab.queue) files.append(tab.queue.badge);
-      strip.append(files);
-    }
-    if (!tab.profile.powerShell && !policy.disableTools) strip.append(
-      button('resources',() => monitor(tab),'Activity','keep'),
-      button('liveLogs',() => logs(tab,'systemd',{ action:'journal' }),'ScrollText','keep'),
-      button('linuxAdmin',() => admin(tab),'ServerCog'),button('linuxAudit',() => securityCheck(tab),'ShieldCheck'),
-      button('Docker',() => docker(tab),'Boxes'),button('Kubernetes',() => kube(tab),'Network'));
+    const linux = !tab.profile.powerShell && !policy.disableTools;
     const color = button('highlight',() => {
       toggleHighlight();
       color.classList.toggle('accent',highlightOn());
@@ -825,10 +817,19 @@ function render() {
     },'Highlighter','icon');
     color.classList.toggle('accent',highlightOn());
     color.setAttribute('aria-pressed',highlightOn());
-    if (!tab.profile.powerShell && !policy.disableTools) strip.append(button('snippets',() => snippets(tab),'NotebookTabs','icon'));
-    if (!tab.profile.powerShell && !tab.profile.wsl && !tab.profile.legacy && !policy.disableTools) strip.append(button('tunnels',() => tunnels(tab),'Cable','icon'));
-    if (!tab.profile.powerShell && !policy.disableTools) strip.append(button('library',() => library(tab),'BookOpen','icon'));
-    strip.append(el('span','grow'),button('compose',() => compose(tab),'CodeXml'),color,
+    if (tab.files && tab.queue) files.append(tab.queue.badge);
+    group(...(tab.files ? [files] : []),...(linux ? [
+      button('resources',() => monitor(tab),'Activity','keep'),
+      button('liveLogs',() => logs(tab,'systemd',{ action:'journal' }),'ScrollText','keep')] : []));
+    group(...(!policy.disableTools && canElevate(tab.profile) ? [sudoButton(tab)] : []),...(linux ? [
+      button('linuxAdmin',() => admin(tab),'ServerCog'),button('linuxAudit',() => securityCheck(tab),'ShieldCheck'),
+      button('Docker',() => docker(tab),'Boxes'),button('Kubernetes',() => kube(tab),'Network')] : []));
+    group(...(linux ? [
+      button('snippets',() => snippets(tab),'NotebookTabs','icon'),
+      ...(!tab.profile.wsl && !tab.profile.legacy ? [button('tunnels',() => tunnels(tab),'Cable','icon')] : []),
+      button('library',() => library(tab),'BookOpen','icon')] : []));
+    strip.append(el('span','grow'));
+    group(button('compose',() => compose(tab),'CodeXml'),color,
       button('search',() => shortcut('KeyF'),'Search','icon','Ctrl+Shift+F'));
   }
   fitTools();

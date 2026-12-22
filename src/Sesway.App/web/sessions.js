@@ -425,7 +425,11 @@ export function renderTabs() {
     tab.pane.hidden = !tab.floating && !current && !visible.includes(tab) && !(divided && tab === companion);
     tab.pane.classList.toggle('current',current);
     tab.pane.classList.toggle('broadcasting',joined(tab));
-    if (tab.term) tab.term.options.theme = theme();
+    if (tab.term) {
+      const look = tab.term.options.theme = theme();
+      tab.pane.classList.toggle('darkPane',state.darkTerminal && state.theme === 'light');
+      tab.pane.style.setProperty('--terminal',look.background);
+    }
     connectionPanel(tab);
   }
   drawBar();

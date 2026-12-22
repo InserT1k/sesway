@@ -43,7 +43,7 @@ export async function securityPane(policy) {
       catch (e) { privacy.checked = !privacy.checked; error.textContent = t(e); }
       finally { privacy.disabled = false; }
     };
-    if (system.capturePrivacy) pane.append(el('label','row',privacy,t('capturePrivacy')),el('p','hint',t('privacyHint')));
+    if (system.capturePrivacy) pane.append(el('div','group',el('label','row',t('capturePrivacy'),privacy)),el('p','hint',t('privacyHint')));
     pane.append(error);
     if (!policy.disableProfiles) pane.append(el('div','row',
       ...['backupSettings','restoreSettings'].map(op => button(op,async () => {
@@ -74,12 +74,11 @@ export async function securityPane(policy) {
       catch(e) { hello.checked = !hello.checked; error.textContent = t(e); }
       finally { hello.disabled = false; }
     };
-    if (system.hello) pane.append(el('label','row',hello,t('useHello')));
     const minutes = el('select');
     for (const n of [0,1,5,10,15,30,60]) minutes.add(new Option(n ? n+' '+t('minutes') : t('manual'),n));
     minutes.value = state.lockMinutes;
     minutes.onchange = () => settings({ lockMinutes:Number(minutes.value) });
-    pane.append(el('label','',t('idle'),minutes),button('lock',lock,'LockKeyhole'),el('h3','',t('stored')));
+    pane.append(el('div','group',...(system.hello ? [el('label','row',t('useHello'),hello)] : []),el('label','row',t('idle'),minutes)),button('lock',lock,'LockKeyhole'),el('h3','',t('stored')));
     if (policy.disablePasswordSaving) pane.append(el('p','warning',t('managedPolicy')));
     for (const profileId of sudo) {
       const name = state.profiles.find(p => p.id === profileId)?.name || profileId;
