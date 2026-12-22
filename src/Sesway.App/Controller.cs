@@ -89,6 +89,7 @@ internal sealed class Controller(Store store, string local, Action<object> send,
         public volatile string? ScreenState;
         public Profile? Profile;
         public CancellationTokenSource? Transfer;
+        public readonly SemaphoreSlim FilesGate = new(1);
         public readonly ConcurrentDictionary<string,CancellationTokenSource> Tools = new();
         public Transfers Queue = new();
         public readonly Privileges Privileges = new(owner.ProtectSession,owner.UnprotectSession);
@@ -189,6 +190,7 @@ internal sealed class Controller(Store store, string local, Action<object> send,
         IOException { Message: "updateFailed" } => "updateFailed",
         IOException { Message: "keyInstallFailed" } => "keyInstallFailed",
         InvalidOperationException { Message: "updateOpenSessions" } => "updateOpenSessions",
+        InvalidOperationException { Message: "busy" } => "busy",
         InvalidOperationException { Message: "agent" } => "agentError",
         InvalidOperationException { Message: "duplicate" } => "duplicateName",
         InvalidOperationException { Message: "importEncrypted" } => "importEncrypted",
@@ -1409,7 +1411,9 @@ internal sealed class Controller(Store store, string local, Action<object> send,
 
     private async Task<object?> Transfer(string id, Tab tab, string op, JsonElement message)
     {
-        if (tab.Transfer != null) throw new InvalidOperationException();
+        // One operation at a time per session. The panel reloads its list after every save, so the next
+        // save or file waits for that instead of failing; only a long copy between servers outlasts the wait.
+        if (!await tab.FilesGate.WaitAsync(TimeSpan.FromSeconds(15),tab.Lifetime.Token)) throw new InvalidOperationException("busy");
         using var cancel = CancellationTokenSource.CreateLinkedTokenSource(tab.Lifetime.Token);
         tab.Transfer = cancel;
         var token = cancel.Token;
@@ -1431,9 +1435,11 @@ internal sealed class Controller(Store store, string local, Action<object> send,
             {
                 string Field(string name) => message.GetProperty(name).GetString()!;
                 if (!tabs.TryGetValue(Field("destination"),out var other) || other == tab ||
-                    other.Connection?.Files is not {} output || other.Transfer != null) throw new IOException();
+                    other.Connection?.Files is not {} output) throw new IOException();
                 if (files.Directory != Field("folder") || output.Directory != Field("targetFolder"))
                     throw new IOException("remoteChanged");
+                // No waiting here: two copies in opposite directions would wait for each other.
+                if (!other.FilesGate.Wait(0)) throw new InvalidOperationException("busy");
                 other.Transfer = cancel;
                 try
                 {
@@ -1442,7 +1448,7 @@ internal sealed class Controller(Store store, string local, Action<object> send,
                         (done,total) => send(new { kind="relayProgress",id,done,total }),token),token);
                     return null;
                 }
-                finally { other.Transfer = null; }
+                finally { other.Transfer = null; other.FilesGate.Release(); }
             }
             if (op == "list")
             {
@@ -1453,6 +1459,6 @@ internal sealed class Controller(Store store, string local, Action<object> send,
                 message.GetProperty("name").GetString()!,message.GetProperty("value").GetString()!,token),token);
             return null;
         }
-        finally { tab.Transfer = null; }
+        finally { tab.Transfer = null; tab.FilesGate.Release(); }
     }
 }

@@ -503,6 +503,14 @@ try {
   await page.keyboard.press('Control+s');
   await page.locator('.workFeedback').getByText('Збережено',{exact:true}).waitFor();
   assert.ok(readFileSync(join(remote,'big.log'),'utf8').startsWith('edited line'));
+  // The panel reloads its list after a save; opening or saving a file meanwhile waits instead of failing.
+  assert.deepEqual(await page.evaluate(async () => {
+    const { call } = await import('./ui.js');
+    const tab = (await import('./sessions.js')).sessions().find(session => session.files && session.entries);
+    const read = () => call('readDocument',{ id:tab.id,folder:tab.path,name:'big.log',tail:false });
+    const [list,...files] = await Promise.all([call('list',{ id:tab.id,path:tab.path }),read(),read()]);
+    return [list.path === tab.path,...files.map(file => file.text.startsWith('edited line'))];
+  }),[true,true,true]);
   await dismiss();
   // Ctrl adds to the selection, a folder downloads whole, and both are deleted together.
   await fileRow('site').click();
