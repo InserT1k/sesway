@@ -15,7 +15,7 @@
     <SupportedOSPlatformVersion>13.0</SupportedOSPlatformVersion>
     <ApplicationId>com.sesway.Sesway</ApplicationId>
     <ApplicationTitle>Sesway</ApplicationTitle>
-    <Version>0.14.0</Version>
+    <Version>0.15.0</Version>
     <ApplicationDisplayVersion>$(Version)</ApplicationDisplayVersion>
     <ApplicationVersion>$(Version)</ApplicationVersion>
     <SatelliteResourceLanguages>uk;en</SatelliteResourceLanguages>
