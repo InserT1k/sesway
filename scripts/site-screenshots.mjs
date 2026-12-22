@@ -63,6 +63,9 @@ async function run(lang) {
     await click('Зберегти');
     await page.locator('#tree .item').filter({ hasText: name }).dragTo(page.locator('#tree').getByText('Production'));
   }
+  await page.mouse.move(0, 0);
+  await page.waitForTimeout(300);
+  await shot('home');
   await page.locator('#tree .item').filter({ hasText: 'web-01' }).dblclick();
   await page.locator('input[type=password]').fill(password);
   await page.locator('dialog button.primary').click();
