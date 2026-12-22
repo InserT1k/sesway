@@ -53,14 +53,16 @@ internal static class Smoke
         var window = host.Window!;
         var frame = window.ContentView!.Frame;
         var root = window.ContentView.Superview!;
+        // The page's own header decides where its middle is, so the two cannot drift apart.
+        var middle = double.Parse(await Eval(view,"String(document.querySelector('header').offsetHeight / 2)"),System.Globalization.CultureInfo.InvariantCulture);
         foreach (var x in new[] { 300.0,frame.Width / 2,frame.Width - 60 })
         {
-            var hit = root.HitTest(new CGPoint(x,frame.Height - 26));
+            var hit = root.HitTest(new CGPoint(x,frame.Height - middle));
             Check(hit != null && (hit == view || hit.IsDescendantOf(view)),"header click at x=" + x + " goes to the page (" + hit?.GetType().Name + ")");
         }
         var close = window.StandardWindowButton(NSWindowButton.CloseButton)!;
         var center = close.ConvertPointToView(new CGPoint(close.Bounds.Width / 2,close.Bounds.Height / 2),null);
-        Check(Math.Abs(center.Y - (frame.Height - 26)) <= 2,"traffic lights centred in the header (y=" + center.Y + ")");
+        Check(Math.Abs(center.Y - (frame.Height - middle)) <= 1,"traffic lights centred in the header (y=" + center.Y + ")");
 
         // 3. Navigation away from the interface is refused.
         await Eval(view,"location.href = 'https://example.com/'; 'ok'");
