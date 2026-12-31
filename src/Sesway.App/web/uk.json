@@ -973,5 +973,11 @@
   "moreTools": "Ще",
   "profileMenu": "Дії з профілями",
   "filesHintFull": "подвійний клік відкриває, Ctrl і Shift вибирають кілька",
-  "filterShort": "Фільтр"
+  "filterShort": "Фільтр",
+  "importMobaxterm": "Імпортувати з MobaXterm",
+  "importMobaHint": "У MobaXterm: Settings → Configuration → Export, або правою кнопкою на User sessions → Export all sessions.",
+  "importKeys": "Перенести шляхи до файлів ключів",
+  "importUpdates": "замінить наявний",
+  "importRoot": "Без папки",
+  "importAll": "Усі сервери"
 }

@@ -496,6 +496,20 @@ dialog:has(.sources) h3 { font-size:12px; font-weight:600; color:var(--text-seco
 .sources { display:grid; grid-template-columns:repeat(auto-fill,minmax(140px,1fr)); gap:8px; }
 .sources button { justify-content:flex-start; gap:8px; height:36px; padding:0 10px; }
 .sources button svg { color:var(--text-secondary); flex:none; }
+/* Import preview: tick boxes in a list grouped by folder. */
+.importPanel { display:grid; gap:12px; }
+dialog:has(.importList) { width:min(820px,calc(100vw - 32px)); }
+.importBar { position:sticky; bottom:36px; z-index:1; display:flex; align-items:center; justify-content:flex-end; gap:12px; padding:10px 0; background:var(--surface-2); }
+.importBar label { display:flex; flex-direction:row; align-items:center; gap:10px; }
+.importBar input { flex:none; margin:0; }
+.importList { display:grid; gap:14px; }
+.importHead { display:flex; flex-direction:row; align-items:center; gap:10px; min-height:28px; }
+.importHead input,.importRow input[type=checkbox] { flex:none; margin:0; }
+.importRow { display:grid; grid-template-columns:16px minmax(120px,2fr) minmax(0,3fr); align-items:center; gap:10px; padding:4px 0; border-top:1px solid var(--border); }
+.importRow > input { min-width:0; width:100%; }
+.importRow > input[type=checkbox] { width:16px; }
+.importInfo { display:flex; flex-direction:column; min-width:0; font-size:12px; }
+.importInfo > span { overflow-wrap:anywhere; }
 .exportRow { gap:12px; align-items:center; }
 .exportRow .hint { font-size:12px; }
 .exportRow button { flex:none; }

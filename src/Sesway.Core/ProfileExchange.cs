@@ -30,7 +30,8 @@ public sealed record ProfileExchange(int Version, Profile[] Profiles)
         return data with { Profiles = data.Profiles.Select(Portable).ToArray() };
     }
 
-    public static Workspace Merge(Workspace current, Profile[] incoming, string[] decisions, string?[]? jumps = null)
+    // keys: the operator asked to keep the key file paths shown in the preview.
+    public static Workspace Merge(Workspace current, Profile[] incoming, string[] decisions, string?[]? jumps = null, bool keys = false)
     {
         if (incoming.Length != decisions.Length || incoming.Length > 1000 || jumps != null && jumps.Length != incoming.Length)
             throw new InvalidDataException();
@@ -46,7 +47,9 @@ public sealed record ProfileExchange(int Version, Profile[] Profiles)
                 "replace" when match != null => match.Id,
                 _ => throw new InvalidOperationException("duplicate")
             };
-            current = current.Upsert(Portable(profile) with { Id = id });
+            var portable = Portable(profile) with { Id = id };
+            if (keys && portable.Auth == "key") portable = portable with { KeyPath = profile.KeyPath };
+            current = current.Upsert(portable);
         }
         return jumps == null ? current : Link(current, incoming, decisions, jumps);
     }

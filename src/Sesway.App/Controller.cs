@@ -835,6 +835,7 @@ internal sealed class Controller(Store store, string local, Action<object> send,
                         "ssh" => OpenSshConfig.Parse(OpenSshFiles.Expand(file), Environment.UserName),
                         "mremoteng" => ForeignImport.MRemoteNg(ForeignImport.ReadText(file), Environment.UserName),
                         "rdcman" => ForeignImport.Rdcman(ForeignImport.ReadText(file), Environment.UserName),
+                        "mobaxterm" => ForeignImport.MobaXterm(ForeignImport.ReadAnsiText(file), Environment.UserName),
                         "json" => new SshPreview(ProfileExchange.Parse(ProfileExchange.Read(file)).Profiles, []),
                         "ansible" => Ansible.Parse(ForeignImport.ReadText(file), Environment.UserName),
                         _ => throw new InvalidDataException()
@@ -845,7 +846,8 @@ internal sealed class Controller(Store store, string local, Action<object> send,
                     var decisions = message.GetProperty("decisions").Deserialize<string[]>()!;
                     var jumps = message.TryGetProperty("jumps",out var jumpList) && jumpList.ValueKind == JsonValueKind.Array
                         ? jumpList.Deserialize<string?[]>() : null;
-                    data = await Task.Run(() => store.Update(w => ProfileExchange.Merge(w, incoming, decisions, jumps)));
+                    var keepKeys = message.TryGetProperty("keys",out var keepList) && keepList.ValueKind == JsonValueKind.True;
+                    data = await Task.Run(() => store.Update(w => ProfileExchange.Merge(w, incoming, decisions, jumps, keepKeys)));
                     break;
                 case "export":
                     var output = desktop.SaveFile("Sesway.json");
