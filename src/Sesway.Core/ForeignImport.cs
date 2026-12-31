@@ -1,4 +1,5 @@
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Xml;
 using System.Xml.Linq;
 
@@ -18,7 +19,8 @@ public static class ForeignImport
         private readonly HashSet<string> names = new(StringComparer.OrdinalIgnoreCase);
         public string User { get; } = user;
 
-        public void Add(Profile profile, string source)
+        // The saved name, or null when Sesway cannot keep the profile.
+        public string? Add(Profile profile, string source)
         {
             if (Profiles.Count >= MaxProfiles) throw new InvalidDataException();
             var name = Clean(profile.Name);
@@ -47,8 +49,10 @@ public static class ForeignImport
             {
                 profile.Validate();
                 Profiles.Add(profile);
+                return unique;
             }
             catch (InvalidDataException) { Warnings.Add(source + " · ⚠"); }
+            return null;
         }
     }
 
@@ -289,4 +293,210 @@ public static class ForeignImport
         }
         return new(batch.Profiles.ToArray(), batch.Warnings.ToArray());
     }
+
+    // MobaXterm keeps its files in the Windows ANSI code page, newer ones may be UTF-8.
+    public static string ReadAnsiText(string path)
+    {
+        using var stream = File.OpenRead(path);
+        if (stream.Length > MaxBytes) throw new InvalidDataException();
+        var bytes = new byte[stream.Length];
+        stream.ReadExactly(bytes);
+        if (bytes.AsSpan().StartsWith(Encoding.Unicode.Preamble)) return Encoding.Unicode.GetString(bytes.AsSpan(2));
+        try { return new UTF8Encoding(false, true).GetString(bytes).TrimStart('\uFEFF'); }
+        catch (DecoderFallbackException)
+        {
+            // Code page 0 is the one this Windows uses. Elsewhere, or when that is UTF-8, assume Cyrillic Windows.
+            var ansi = CodePagesEncodingProvider.Instance.GetEncoding(0);
+            if (ansi == null || ansi.CodePage == Encoding.UTF8.CodePage) ansi = CodePagesEncodingProvider.Instance.GetEncoding(1251)!;
+            return ansi.GetString(bytes);
+        }
+    }
+
+    private static readonly string[] MobaTypes = ["SSH", "Telnet", "Rsh", "XDMCP", "RDP", "VNC", "FTP", "SFTP", "Serial",
+        "File", "Shell", "Browser", "Mosh", "AWS S3", "WSL"];
+
+    // RDP resolutions 2 and up as MobaXterm numbers them; 0 and 1 fit the window or the screen.
+    private static readonly string[] MobaScreens = ["", "", "640x480", "800x600", "1024x768", "1152x864", "1280x720", "1280x968",
+        "1280x1024", "1400x1050", "1600x1200", "1920x1080", "1276x936", "1916x988", "1920x1200", "1280x800", "1360x768",
+        "1366x768", "1440x900", "1536x864", "1600x900", "1680x1050", "2048x1152", "2560x1080", "2560x1440", "3440x1440", "3840x2160"];
+
+    private sealed record MobaHop(string Host, int Port, string User, string Key);
+
+    // The [Bookmarks] sections of MobaXterm.ini, .mobaconf, .mxtsessions and .moba files. One session is
+    // "name=#icon#type%host%port%user%…#terminal font and colors#start mode#comment#tab color".
+    // [Passwords] and the encrypted half of [Credentials] are never looked at.
+    public static SshPreview MobaXterm(string text, string user)
+    {
+        var batch = new Batch(user);
+        List<(string Source, string Folder, string Comment, string[] Fields)> sessions = [];
+        Dictionary<string, string> accounts = new(StringComparer.OrdinalIgnoreCase);
+        var section = "";
+        var folder = "";
+        var known = false;
+        foreach (var raw in text.Split('\n'))
+        {
+            var line = raw.Trim();
+            if (line.Length > 65536) continue;
+            if (line.StartsWith('[') && line.EndsWith(']'))
+            {
+                section = line[1..^1];
+                folder = "";
+                known |= section.StartsWith("Bookmarks", StringComparison.OrdinalIgnoreCase);
+                continue;
+            }
+            if (section.Equals("Credentials", StringComparison.OrdinalIgnoreCase))
+            {
+                // name=account:encrypted password. Only the account is kept.
+                var equals = line.IndexOf('=');
+                var colon = line.LastIndexOf(':');
+                if (equals > 0 && colon > equals) accounts.TryAdd(line[..equals].Trim(), line[(equals + 1)..colon].Trim());
+                continue;
+            }
+            // A .moba file is a single session line without any section.
+            if (section != "" && !section.StartsWith("Bookmarks", StringComparison.OrdinalIgnoreCase)) continue;
+            if (line.StartsWith("SubRep=", StringComparison.OrdinalIgnoreCase))
+            {
+                folder = line[7..].Trim().Replace('/', '-').Replace('\\', '/');
+                continue;
+            }
+            var mark = Regex.Match(line, @"^(.+?)=\s*(?:;[^#]*)?#\d+#");
+            if (!mark.Success) continue;
+            known = true;
+            if (sessions.Count >= MaxProfiles) throw new InvalidDataException();
+            var parts = line[mark.Length..].Split('#');
+            sessions.Add((Plain(mark.Groups[1].Value), folder, parts.Length > 3 ? Plain(parts[3]).Trim() : "", parts[0].Split('%')));
+        }
+        if (!known) throw new InvalidDataException();
+
+        string Account(string value)
+        {
+            value = value.Trim();
+            if (value.Equals("<default>", StringComparison.OrdinalIgnoreCase)) return "";
+            // "[name]" points to a saved credential.
+            return value.Length > 2 && value[0] == '[' && value[^1] == ']' ? accounts.GetValueOrDefault(value[1..^1], "") : value;
+        }
+        static string KeyFile(string value)
+        {
+            var path = Plain(value).Trim();
+            if (path.StartsWith("_CurrentDrive_", StringComparison.OrdinalIgnoreCase))
+                path = "C:" + path["_CurrentDrive_".Length..].TrimStart(':');
+            foreach (var (name, special) in new[] { ("_ProfileDir_", Environment.SpecialFolder.UserProfile),
+                ("_MyDocuments_", Environment.SpecialFolder.MyDocuments) })
+                if (OperatingSystem.IsWindows() && path.StartsWith(name, StringComparison.OrdinalIgnoreCase))
+                    path = Environment.GetFolderPath(special) + path[name.Length..];
+            return path;
+        }
+        // Another computer's path still tells which key it was, so it stays in the note.
+        static Profile WithKey(Profile profile, string key)
+        {
+            if (key == "") return profile;
+            var usable = key.Length <= 1024 && !key.Any(char.IsControl) && Path.IsPathFullyQualified(key)
+                && !key.StartsWith(@"\") && !key.StartsWith("//");
+            return profile with { Auth = "key", KeyPath = usable ? key : "",
+                Note = profile.Note + (profile.Note == "" ? "" : " · ") + "MobaXterm: " + key };
+        }
+
+        List<(string Name, MobaHop[] Hops)> routed = [];
+        Dictionary<(string, int, string), string> direct = [];
+        foreach (var (source, group, comment, fields) in sessions)
+        {
+            string Field(int index) => index < fields.Length ? fields[index].Trim() : "";
+            MobaHop[] Hops(int hosts, int ports, int users, int keys)
+            {
+                static string[] List(string value) => value.Split("__PIPE__");
+                var (host, port, login, key) = (List(Field(hosts)), List(Field(ports)), List(Field(users)), List(Field(keys)));
+                return host.Select((name, i) => new MobaHop(name.Trim(), Port(port.ElementAtOrDefault(i), 22),
+                    Account(login.ElementAtOrDefault(i) ?? ""), KeyFile(key.ElementAtOrDefault(i) ?? "")))
+                    .Where(hop => hop.Host != "").ToArray();
+            }
+            var type = int.TryParse(Field(0), out var number) && number >= 0 && number < MobaTypes.Length ? MobaTypes[number] : "?";
+            var host = Field(1);
+            if (type == "WSL")
+            {
+                // Only the distribution is known. MobaXterm writes "Default" for the standard one.
+                var name = WslOptions.ValidDistribution(host) && !host.Equals("Default", StringComparison.OrdinalIgnoreCase) ? host : "";
+                batch.Add(new Profile(source, "localhost", "WSL", Group: group, Note: comment, Wsl: new WslOptions(name)), source);
+                continue;
+            }
+            if (type is not ("SSH" or "SFTP" or "RDP" or "VNC"))
+            {
+                batch.Warnings.Add(source + " · " + type);
+                continue;
+            }
+            if (host.Length == 0) { batch.Warnings.Add(source + " · ⚠"); continue; }
+            Profile profile;
+            MobaHop[] hops = [];
+            switch (type)
+            {
+                case "SSH":
+                    profile = WithKey(new Profile(source, host, Account(Field(3)), Port(Field(2), 22), Group: group, Note: comment),
+                        KeyFile(Field(14)));
+                    hops = Hops(8, 9, 10, 15);
+                    if (Field(7) != "") batch.Warnings.Add(source + " · startup command");
+                    if (Field(19) is not ("" or "0")) batch.Warnings.Add(source + " · proxy");
+                    break;
+                case "SFTP":
+                    profile = WithKey(new Profile(source, host, Account(Field(3)), Port(Field(2), 22), Group: group, Note: comment),
+                        KeyFile(Field(9)));
+                    if (Field(6).StartsWith('/')) profile = profile with { Directory = Plain(Field(6)) };
+                    if (Field(10) is not ("" or "0")) batch.Warnings.Add(source + " · proxy");
+                    break;
+                case "RDP":
+                    var account = Account(Field(3));
+                    var domain = "";
+                    if (account.Contains('\\'))
+                    {
+                        domain = account[..account.IndexOf('\\')];
+                        account = account[(account.IndexOf('\\') + 1)..];
+                    }
+                    var rdp = new Rdp(domain, Field(20));
+                    if (int.TryParse(Field(10), out var size) && size > 1 && size < MobaScreens.Length) rdp = Screen(rdp, MobaScreens[size]);
+                    profile = new Profile(source, host, account, Port(Field(2), 3389), Group: group, Note: comment, Rdp: rdp);
+                    if (Field(13) != "") batch.Warnings.Add(source + " · SSH gateway");
+                    break;
+                default:
+                    profile = new Profile(source, host, "", Port(Field(2), 5900), Group: group, Note: comment,
+                        Vnc: new Vnc(ViewOnly: Field(4) == "-1"));
+                    hops = Hops(5, 6, 7, 8);
+                    break;
+            }
+            if (batch.Add(profile, source) is not { } saved) continue;
+            if (hops.Length > 0) routed.Add((saved, hops));
+            else if (type == "SSH") direct.TryAdd((host.ToLowerInvariant(), profile.Port, profile.User), saved);
+        }
+
+        // Gateways become bastion profiles: a session already in the list when it is reached directly,
+        // otherwise a new profile next to the first session that needs it.
+        Dictionary<string, string?> jumps = new(StringComparer.OrdinalIgnoreCase);
+        Dictionary<string, string> chains = [];
+        foreach (var (name, hops) in routed)
+        {
+            string? previous = null;
+            var chain = "";
+            foreach (var hop in hops)
+            {
+                chain += $"{hop.User}@{hop.Host.ToLowerInvariant()}:{hop.Port}\n";
+                if (!chains.TryGetValue(chain, out var gateway))
+                {
+                    if (previous != null || !direct.TryGetValue((hop.Host.ToLowerInvariant(), hop.Port, hop.User), out gateway))
+                    {
+                        var group = batch.Profiles.First(p => p.Name == name).Group;
+                        gateway = batch.Add(WithKey(new Profile("bastion " + hop.Host, hop.Host, hop.User, hop.Port, Group: group), hop.Key), hop.Host);
+                        if (gateway == null) { previous = null; break; }
+                        jumps[gateway] = previous;
+                    }
+                    chains[chain] = gateway;
+                }
+                previous = gateway;
+            }
+            if (previous == null) batch.Warnings.Add(name + " · SSH gateway");
+            jumps[name] = previous;
+        }
+        return new(batch.Profiles.ToArray(), batch.Warnings.ToArray(),
+            jumps.Count == 0 ? null : batch.Profiles.Select(p => jumps.GetValueOrDefault(p.Name)).ToArray());
+    }
+
+    // Characters that MobaXterm uses as separators are spelled out inside values.
+    private static string Plain(string value) => value.Replace("__DIEZE__", "#").Replace("__PERCENT__", "%")
+        .Replace("__PTVIRG__", ";").Replace("__DBLQUO__", "\"").Replace("__PIPE__", "|").Replace("__EQUAL__", "=");
 }

@@ -156,6 +156,78 @@ public class ForeignImportTests
         Assert.Contains(loop.Profiles, p => p.Via == null);
     }
 
+    private const string Look = "#MobaFont%10%0%0%-1%15%236,236,236%30,30,30%180,180,192%0%-1%0%%xterm%-1%0%_Std_Colors_0_%80%24%0%1%-1%<none>%%0%0%-1%0#0#";
+
+    [Fact]
+    public void MobaXtermKeepsFoldersAccountsAndBastionsButNoPasswords()
+    {
+        var key = Path.Combine(Path.GetTempPath(), "ops.ppk");
+        var preview = ForeignImport.MobaXterm(string.Join("\r\n",
+            "[Misc]", "Fake=#109#0%misc.example.test%22%x%",
+            "[Passwords]", "ssh22:ops@web.example.test=TOPSECRET",
+            "[Credentials]", "corp=LAB\\admin:TOPSECRET",
+            "[Bookmarks]", "SubRep=", "ImgNum=42",
+            "desk=#128#5%10.0.0.5%5901%-1%-1%%%%%-1%0%0%%0%%1080%%" + Look + " #-1",
+            "ubuntu=#105#14%Ubuntu-24.04%",
+            "router=#98#1%10.0.0.1%23%admin%%2%%%%%0%0%%1080%%%0%-1%0" + Look + " #-1",
+            "[Bookmarks_1]", "SubRep=Prod\\Web/EU", "ImgNum=41",
+            $"web=#109#0%web.example.test%2222%ops%%-1%-1%%%%%0%0%0%{key}%%-1%0%0%0%%1080%%0%0%1%%0%%%%0%-1%-1%0{Look}first __DIEZE__1#-1",
+            "gw=#109#0%gw.example.test%22%jump%%-1%-1%%%%%0%0%0%%%-1%0%0%0%%1080%" + Look + " #-1",
+            "app=#109#0%10.1.0.2%22%<default>%%-1%-1%%gw.example.test%22%jump%0%0%0%%%-1%0%0%0%%1080%" + Look + " #-1",
+            "deep=#109#0%10.1.0.3%22%ops%%-1%-1%uptime%gw.example.test__PIPE__10.1.0.9%22__PIPE__2200%jump__PIPE__hop%0%0%0%%__PIPE__%-1%0%0%5%%1080%" + Look + " #-1",
+            "files=#140#7%sftp.example.test%2022%ops%-1%0%/srv%0%0%%0%%1080%%%%0" + Look + " #-1",
+            "[Bookmarks_2]", "SubRep=Windows", "ImgNum=41",
+            "dc=#91#4%dc.example.test%3389%[corp]%0%-1%0%-1%-1%0%11%-1%%%%%0%0%%-1%%-1%-1%0%-1%0%-1%0%0%0%0" + Look + " #-1",
+            "web=#91#4%win.example.test%3390%CORP\\ops%0%0%0%0%-1%0%0%-1%%%%%0%0%%-1%rdgw.example.test%-1" + Look + " #-1"), "local");
+        Profile Named(string name) => preview.Profiles.Single(p => p.Name == name);
+        Assert.Equal(["desk", "ubuntu", "web", "gw", "app", "deep", "files", "dc", "web (2)", "bastion 10.1.0.9"],
+            preview.Profiles.Select(p => p.Name));
+        Assert.Equal(("", 5901, new Vnc(ViewOnly: true), ""), (Named("desk").User, Named("desk").Port, Named("desk").Vnc, Named("desk").Group));
+        Assert.Equal(new WslOptions("Ubuntu-24.04"), Named("ubuntu").Wsl);
+        var web = Named("web");
+        Assert.Equal(("web.example.test", "ops", 2222, "key", "Prod/Web-EU"), (web.Host, web.User, web.Port, web.Auth, web.Group));
+        Assert.Equal((key, "first #1 · MobaXterm: " + key), (web.KeyPath, web.Note));
+        Assert.Equal(("local", "password"), (Named("app").User, Named("app").Auth));
+        Assert.Equal(("/srv", 2022), (Named("files").Directory, Named("files").Port));
+        Assert.Equal(("admin", new Rdp("LAB", "", "window", 1920, 1080)), (Named("dc").User, Named("dc").Rdp));
+        Assert.Equal(("ops", 3390, new Rdp("CORP", "rdgw.example.test")), (Named("web (2)").User, Named("web (2)").Port, Named("web (2)").Rdp));
+        // The bastion is the session that already leads there; an unknown hop becomes its own profile.
+        var jumps = preview.Profiles.Select(p => p.Name).Zip(preview.Jumps!).ToDictionary();
+        Assert.Equal(("gw", "bastion 10.1.0.9", "gw", null), (jumps["app"], jumps["deep"], jumps["bastion 10.1.0.9"], jumps["gw"]));
+        Assert.Equal(("hop", 2200), (Named("bastion 10.1.0.9").User, Named("bastion 10.1.0.9").Port));
+        Assert.Equal(["router · Telnet", "deep · startup command", "deep · proxy"], preview.Warnings);
+        Assert.DoesNotContain("TOPSECRET", System.Text.Json.JsonSerializer.Serialize(preview));
+
+        // Key paths are kept only when the operator asks for it.
+        var add = preview.Profiles.Select(_ => "add").ToArray();
+        var plain = ProfileExchange.Merge(new Workspace(), preview.Profiles, add, preview.Jumps);
+        Assert.All(plain.Profiles, p => Assert.Equal("", p.KeyPath));
+        var kept = ProfileExchange.Merge(new Workspace(), preview.Profiles, add, preview.Jumps, true);
+        Assert.Equal(key, kept.Profiles.Single(p => p.Name == "web").KeyPath);
+        Assert.Equal(kept.Profiles.Single(p => p.Name == "gw").Id, kept.Profiles.Single(p => p.Name == "app").Via);
+    }
+
+    [Fact]
+    public void MobaXtermReadsAnsiFilesSingleSessionsAndForeignKeyPaths()
+    {
+        var file = Path.GetTempFileName();
+        try
+        {
+            var ansi = System.Text.CodePagesEncodingProvider.Instance.GetEncoding(1251)!;
+            File.WriteAllBytes(file, ansi.GetBytes("Сервер= #109#0%a.example.test%22%ops%%-1%-1%%%%%0%0%0%\\\\share\\k.ppk%" + Look + " #-1"));
+            var text = ForeignImport.ReadAnsiText(file);
+            // The name depends on the code page of this Windows, the rest does not.
+            var profile = Assert.Single(ForeignImport.MobaXterm(text, "local").Profiles);
+            if (!OperatingSystem.IsWindows()) Assert.Equal("Сервер", profile.Name);
+            Assert.Equal(("a.example.test", "key", "", @"MobaXterm: \\share\k.ppk"), (profile.Host, profile.Auth, profile.KeyPath, profile.Note));
+            File.WriteAllText(file, "[Bookmarks]\nSubRep=\nСервер=#109#0%a.example.test%22%ops%" + Look + " #-1");
+            Assert.Equal("Сервер", ForeignImport.MobaXterm(ForeignImport.ReadAnsiText(file), "local").Profiles.Single().Name);
+        }
+        finally { File.Delete(file); }
+        Assert.Empty(ForeignImport.MobaXterm("[Bookmarks]\nSubRep=\nImgNum=42\n", "local").Profiles);
+        Assert.Throws<InvalidDataException>(() => ForeignImport.MobaXterm("hello\n[Other]\na=b", "local"));
+    }
+
     [Fact]
     public void ReleaseNoticeOnlyAcceptsPublishedReleasesOfThisRepository()
     {

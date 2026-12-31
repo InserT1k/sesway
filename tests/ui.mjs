@@ -709,6 +709,27 @@ try {
   await page.locator('#tree').getByText('dc-01').waitFor();
   const foreign = JSON.parse(readFileSync(join(work,'workspace.json'),'utf8')).profiles.find(p => p.name === 'dc-01');
   assert.deepEqual([foreign.user,foreign.group,foreign.rdp.drives],['ops','Ops',false]);
+  await profileMenu('Імпорт і експорт');
+  const mobaKey = process.platform === 'win32' ? 'C:\\Keys\\ops.ppk' : '/keys/ops.ppk';
+  writeFileSync(join(work,'payload.bin'),'[Passwords]\r\nssh22:ops@moba.example.test=TOPSECRET\r\n[Bookmarks]\r\nSubRep=\r\nImgNum=42\r\n'+
+    '[Bookmarks_1]\r\nSubRep=Moba\\Web\r\nImgNum=41\r\n'+
+    `moba-web=#109#0%moba.example.test%2222%ops%%-1%-1%%%%%0%0%0%${mobaKey}%#MobaFont%10#0# #-1\r\n`+
+    'moba-app=#109#0%10.8.0.2%22%ops%%-1%-1%%moba-gw.example.test%22%jump%0%0%0%%#MobaFont%10#0# #-1\r\n'+
+    'moba-skip=#91#4%10.8.0.3%3389%LAB\\ops%0#MobaFont%10#0# #-1\r\nmoba-tel=#98#1%10.8.0.4%23%ops#MobaFont%10#0# #-1\r\n');
+  await click('Імпортувати з MobaXterm');
+  await page.getByText('moba-tel · Telnet').waitFor();
+  await page.locator('dialog[open]').getByText('4 / 4').waitFor();
+  await page.getByRole('checkbox',{name:'moba-skip'}).uncheck();
+  await page.locator('dialog[open]').getByText('3 / 4').waitFor();
+  await page.getByLabel('Перенести шляхи до файлів ключів').check();
+  await capture('import-mobaxterm');
+  await click('Імпортувати');
+  await page.locator('#tree').getByText('moba-app').waitFor();
+  const moba = JSON.parse(readFileSync(join(work,'workspace.json'),'utf8')).profiles;
+  const mobaApp = moba.find(p => p.name === 'moba-app');
+  assert.deepEqual([mobaApp.group,mobaApp.via],['Moba/Web',moba.find(p => p.name === 'bastion moba-gw.example.test').id]);
+  assert.equal(moba.find(p => p.name === 'moba-web').keyPath,mobaKey);
+  assert.ok(!moba.some(p => p.name === 'moba-skip') && !JSON.stringify(moba).includes('TOPSECRET'));
   // Ansible: an INI inventory becomes profiles in a folder, and that folder goes back out as YAML without secrets.
   await profileMenu('Імпорт і експорт');
   writeFileSync(join(work,'payload.bin'),'[lab]\nansible-gw ansible_host=gw.example.test ansible_user=ops\n'+
